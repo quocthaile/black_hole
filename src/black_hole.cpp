@@ -1,6 +1,7 @@
 #include <GL/glew.h>
 #include <GLFW/glfw3.h>
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdlib>
 #include <glm/glm.hpp>
@@ -191,11 +192,14 @@ struct Engine
     GLuint cameraUBO = 0;
     GLuint diskUBO = 0;
     GLuint objectsUBO = 0;
-    // -- grid mess vars -- //
+    // -- Grid geometry and the objects used for the last upload -- //
+    GLint gridViewProjLocation = -1;
     GLuint gridVAO = 0;
     GLuint gridVBO = 0;
     GLuint gridEBO = 0;
     int gridIndexCount = 0;
+    std::vector<glm::vec3> gridVertices;
+    std::vector<ObjectData> gridObjects;
 
     int WIDTH = 800;               // Window width
     int HEIGHT = 600;              // Window height
@@ -236,6 +240,8 @@ struct Engine
         std::cout << "OpenGL " << glGetString(GL_VERSION) << "\n";
         this->shaderProgram = CreateShaderProgram();
         gridShaderProgram = CreateShaderProgram("grid.vert", "grid.frag");
+        // The uniform location stays valid until the program is linked again.
+        gridViewProjLocation = glGetUniformLocation(gridShaderProgram, "viewProj");
 
         computeProgram = CreateComputeProgram("geodesic.comp");
         glGenBuffers(1, &cameraUBO);
@@ -263,57 +269,34 @@ struct Engine
         this->quadVAO = result[0];
         this->texture = result[1];
     }
-    // Rebuild the warped grid from scene objects and upload vertices/indices each frame.
-    // This historical visualization is not a validated spacetime geometry solver.
-    void generateGrid(const std::vector<ObjectData> &objects)
+
+    // Build the fixed X-Z coordinates and line connections once per Engine.
+    void initGrid()
     {
-        const int gridSize = 25;
-        const float spacing = 1e10f; // tweak this
+        constexpr int gridSize = 25;
+        constexpr float spacing = 1e10f; // meters
 
-        std::vector<glm::vec3> vertices;
-        std::vector<GLuint> indices;
+        // Both axes share 26 evenly spaced samples. Keep B0's integer division
+        // so index 12 is zero and the range is [-12, 13] times spacing.
+        std::array<float, gridSize + 1> gridAxis{};
+        for (int i = 0; i <= gridSize; ++i)
+            gridAxis[i] = (i - gridSize / 2) * spacing;
 
+        gridVertices.reserve((gridSize + 1) * (gridSize + 1));
         for (int z = 0; z <= gridSize; ++z)
         {
+            const float worldZ = gridAxis[z];
             for (int x = 0; x <= gridSize; ++x)
             {
-                float worldX = (x - gridSize / 2) * spacing;
-                float worldZ = (z - gridSize / 2) * spacing;
-
-                float y = 0.0f;
-
-                // ✅ Warp grid using Schwarzschild geometry
-                for (const auto &obj : objects)
-                {
-                    glm::vec3 objPos = glm::vec3(obj.posRadius);
-                    double mass = obj.mass;
-                    double radius = obj.posRadius.w;
-
-                    double r_s = 2.0 * G * mass / (c * c);
-                    double dx = worldX - objPos.x;
-                    double dz = worldZ - objPos.z;
-                    double dist = std::sqrt(dx * dx + dz * dz);
-
-                    // prevent sqrt of negative or divide-by-zero (inside or at the black hole
-                    // center)
-                    if (dist > r_s)
-                    {
-                        double deltaY = 2.0 * std::sqrt(r_s * (dist - r_s));
-                        y += static_cast<float>(deltaY) - 3e10f;
-                    }
-                    else
-                    {
-                        // 🔴 For points inside or at r_s: make it dip down sharply
-                        y += 2.0f * static_cast<float>(std::sqrt(r_s * r_s)) -
-                             3e10f; // or add a deep pit
-                    }
-                }
-
-                vertices.emplace_back(worldX, y, worldZ);
+                const float worldX = gridAxis[x];
+                gridVertices.emplace_back(worldX, 0.0f, worldZ);
             }
         }
 
-        // 🧩 Add indices for GL_LINE rendering
+        // Each cell contributes two lines from i to its +X and +Z neighbors.
+        // Stop before the last row and column to keep the original open edges.
+        std::vector<GLuint> indices;
+        indices.reserve(gridSize * gridSize * 4);
         for (int z = 0; z < gridSize; ++z)
         {
             for (int x = 0; x < gridSize; ++x)
@@ -327,37 +310,94 @@ struct Engine
             }
         }
 
-        // 🔌 Upload to GPU
-        if (gridVAO == 0)
-            glGenVertexArrays(1, &gridVAO);
-        if (gridVBO == 0)
-            glGenBuffers(1, &gridVBO);
-        if (gridEBO == 0)
-            glGenBuffers(1, &gridEBO);
-
+        // The VAO remembers the vertex layout and the index buffer across frames.
+        glGenVertexArrays(1, &gridVAO);
+        glGenBuffers(1, &gridVBO);
+        glGenBuffers(1, &gridEBO);
         glBindVertexArray(gridVAO);
 
         glBindBuffer(GL_ARRAY_BUFFER, gridVBO);
-        glBufferData(GL_ARRAY_BUFFER, vertices.size() * sizeof(glm::vec3), vertices.data(),
-                     GL_DYNAMIC_DRAW);
+        glEnableVertexAttribArray(0);
+        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(glm::vec3), nullptr);
 
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, gridEBO);
         glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices.size() * sizeof(GLuint), indices.data(),
                      GL_STATIC_DRAW);
-
-        glEnableVertexAttribArray(0); // location = 0
-        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(glm::vec3), (void *)0);
-
-        gridIndexCount = indices.size();
-
+        gridIndexCount = static_cast<int>(indices.size());
         glBindVertexArray(0);
     }
-    // Draw the uploaded line grid using the supplied view-projection matrix.
+
+    // Only X, Z and mass affect the height. Compare in the original summation order.
+    bool gridChanged(const std::vector<ObjectData> &objects) const
+    {
+        if (objects.size() != gridObjects.size())
+            return true;
+
+        for (std::size_t i = 0; i < objects.size(); ++i)
+        {
+            const auto &obj = objects[i];
+            const auto &previous = gridObjects[i];
+            if (obj.posRadius.x != previous.posRadius.x ||
+                obj.posRadius.z != previous.posRadius.z ||
+                obj.mass != previous.mass)
+                return true;
+        }
+        return false;
+    }
+
+    // Update B0's visual approximation of the warp. Camera motion only affects drawGrid.
+    void generateGrid(const std::vector<ObjectData> &objects)
+    {
+        if (gridVAO == 0)
+            initGrid();
+        else if (!gridChanged(objects))
+            return;
+
+        // Start from the flat grid so the previous frame's warp never accumulates.
+        for (auto &vertex : gridVertices)
+            vertex.y = 0.0f;
+
+        // Compute the Schwarzschild radius once per object instead of once per vertex.
+        // Each vertex still sums the same contributions in the same object order.
+        for (const auto &obj : objects)
+        {
+            const glm::vec3 objPos = glm::vec3(obj.posRadius);
+            const double mass = obj.mass;
+            const double r_s = 2.0 * G * mass / (c * c);
+
+            for (auto &vertex : gridVertices)
+            {
+                const double dx = vertex.x - objPos.x;
+                const double dz = vertex.z - objPos.z;
+                const double dist = std::sqrt(dx * dx + dz * dz);
+
+                // Outside r_s the height depends on distance in the X-Z plane.
+                // At or inside r_s use B0's fixed height. Both branches subtract
+                // the 3e10 m offset for each object before adding to the vertex.
+                if (dist > r_s)
+                {
+                    const double deltaY = 2.0 * std::sqrt(r_s * (dist - r_s));
+                    vertex.y += static_cast<float>(deltaY) - 3e10f;
+                }
+                else
+                {
+                    vertex.y += 2.0f * static_cast<float>(std::sqrt(r_s * r_s)) - 3e10f;
+                }
+            }
+        }
+
+        // Upload the updated positions. The line indices stay in gridEBO.
+        glBindBuffer(GL_ARRAY_BUFFER, gridVBO);
+        glBufferData(GL_ARRAY_BUFFER, gridVertices.size() * sizeof(glm::vec3), gridVertices.data(),
+                     GL_DYNAMIC_DRAW);
+        gridObjects = objects;
+    }
+
+    // Update the camera matrix every frame and draw all grid lines in one call.
     void drawGrid(const glm::mat4 &viewProj)
     {
         glUseProgram(gridShaderProgram);
-        glUniformMatrix4fv(glGetUniformLocation(gridShaderProgram, "viewProj"), 1, GL_FALSE,
-                           glm::value_ptr(viewProj));
+        glUniformMatrix4fv(gridViewProjLocation, 1, GL_FALSE, glm::value_ptr(viewProj));
         glBindVertexArray(gridVAO);
 
         glDisable(GL_DEPTH_TEST);
@@ -793,9 +833,9 @@ int main()
         }
 
         // ---------- GRID ------------- //
-        // 2) rebuild grid mesh on CPU
+        // Update the mesh only if its inputs changed.
         engine.generateGrid(objects);
-        // 5) overlay the bent grid
+        // Draw the bent grid before the ray-traced image.
         glm::mat4 view = glm::lookAt(camera.position(), camera.target, glm::vec3(0, 1, 0));
         glm::mat4 proj = glm::perspective(
             glm::radians(60.0f), float(engine.COMPUTE_WIDTH) / engine.COMPUTE_HEIGHT, 1e9f, 1e14f);
