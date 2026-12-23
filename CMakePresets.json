@@ -21,14 +21,19 @@
 
   "buildPresets": [
     {
-      "name": "msvc-debug",
+      "name": "MSVC-Debug",
       "configurePreset": "msvc-vs2026",
       "configuration": "Debug"
     },
     {
-      "name": "msvc-release",
+      "name": "MSVC-Release",
       "configurePreset": "msvc-vs2026",
       "configuration": "Release"
+    },
+    {
+      "name": "MSVC-RelWithDebInfo",
+      "configurePreset": "msvc-vs2026",
+      "configuration": "RelWithDebInfo"
     }
   ]
 }

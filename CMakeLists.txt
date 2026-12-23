@@ -53,7 +53,7 @@ add_black_hole_shaders(BlackHole3D_cpu_hotpath src/cpu_hotpath)
 
 # Active development: keep the original target name for tools and presets.
 add_black_hole_executable(BlackHole3D src/black_hole.cpp)
-add_black_hole_shaders(BlackHole3D src/shaders)
+add_black_hole_shaders(BlackHole3D shaders)
 
 if(CMAKE_GENERATOR MATCHES "^Visual Studio")
     set_property(DIRECTORY PROPERTY VS_STARTUP_PROJECT BlackHole3D)
