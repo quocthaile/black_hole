@@ -5,7 +5,7 @@ project(BlackHoleSim LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-# Load the graphics libraries used by both implementations.
+# Load the graphics libraries shared by all three targets.
 find_package(OpenGL REQUIRED)
 find_package(GLEW CONFIG REQUIRED)
 find_package(glfw3 CONFIG REQUIRED)
@@ -43,14 +43,17 @@ function(add_black_hole_shaders target directory)
     add_dependencies(${target} ${target}_shaders)
 endfunction()
 
-# B1 development
-add_black_hole_executable(BlackHole3D src/black_hole.cpp)
-add_black_hole_shaders(BlackHole3D shaders)
-
-# B0 historical baseline
+# B0: historical baseline.
 add_black_hole_executable(BlackHole3D_baseline src/baseline/black_hole.cpp)
 add_black_hole_shaders(BlackHole3D_baseline src/baseline)
 
+# B1a: CPU hot path snapshot, with the original Euler shader.
+add_black_hole_executable(BlackHole3D_cpu_hotpath src/cpu_hotpath/black_hole.cpp)
+add_black_hole_shaders(BlackHole3D_cpu_hotpath src/cpu_hotpath)
+
+# Active development: keep the original target name for tools and presets.
+add_black_hole_executable(BlackHole3D src/black_hole.cpp)
+add_black_hole_shaders(BlackHole3D src/shaders)
 
 if(CMAKE_GENERATOR MATCHES "^Visual Studio")
     set_property(DIRECTORY PROPERTY VS_STARTUP_PROJECT BlackHole3D)
