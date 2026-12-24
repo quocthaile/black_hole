@@ -2,7 +2,7 @@
 
 ### Build Process
 
-The configure preset creates the Visual Studio build tree and runs dependency discovery. In vcpkg manifest mode, configuration also resolves and installs the declared packages. Choose a build configuration and build either executable target independently. Each target's build rules stage its own three GLSL source files beside the executable; the application loads and compiles those shaders through OpenGL at runtime.
+The configure preset creates the Visual Studio build tree and runs dependency discovery. In vcpkg manifest mode, configuration also resolves and installs the declared packages. Choose a build configuration and build any of the three executable targets independently. Each target stages three GLSL source files beside its executable. OpenGL compiles them at runtime.
 
 ```mermaid
 flowchart TD
@@ -17,16 +17,21 @@ flowchart TD
     H --> I
     I --> J["Resolve and install dependencies"]
     J --> K{"Configuration"}
-    K -->|"Debug"| L["Build: msvc-debug"]
-    K -->|"Release"| M["Build: msvc-release"]
-    L --> N{"Select executable target"}
+    K -->|"Debug"| L["MSVC-Debug"]
+    K -->|"Release"| M["MSVC-Release"]
+    K -->|"RelWithDebInfo"| U["MSVC-RelWithDebInfo"]
+    L --> N{"Select target"}
     M --> N
-    N -->|"B1"| O["BlackHole3D"]
+    U --> N
+    N -->|"Development"| O["BlackHole3D"]
     N -->|"B0"| P["BlackHole3D_baseline"]
-    O --> Q["Stage B1 shaders in target runtime directory"]
-    P --> R["Stage B0 shaders in target runtime directory"]
-    Q --> S["Run B1 from its runtime directory"]
-    R --> T["Run B0 from its runtime directory"]
+    N -->|"B1a"| Q["BlackHole3D_cpu_hotpath"]
+    O --> R["Stage shaders from shaders/"]
+    P --> S["Stage shaders from src/baseline/"]
+    Q --> T["Stage shaders from src/cpu_hotpath/"]
+    R --> V["Run from the target directory"]
+    S --> V
+    T --> V
 ```
 
 ### Build System Architecture
@@ -63,7 +68,8 @@ flowchart TD
     end
 
     subgraph Runtime_assets
-        S["B1: shaders/geodesic.comp, grid.vert, grid.frag"]
+        S["Development shaders in shaders/"]
+        Y["B1a shaders in src/cpu_hotpath/"]
         T["B0: src/baseline/geodesic.comp, grid.vert, grid.frag"]
         U["CMake shader staging rules"]
         V["OpenGL compiles GLSL at runtime"]
@@ -72,6 +78,7 @@ flowchart TD
     subgraph Application_targets
         W["BlackHole3D"]
         X["BlackHole3D_baseline"]
+        Z["BlackHole3D_cpu_hotpath"]
     end
 
     C --> D
@@ -97,16 +104,22 @@ flowchart TD
     Q --> R
     R --> W
     R --> X
+    R --> Z
     B --> U
     S --> U
     T --> U
+    Y --> U
     U --> W
     U --> X
+    U --> Z
     W --> V
     X --> V
+    Z --> V
 ```
 
-The two targets can be built independently. Their shader staging rules copy B1 files from `shaders/` and B0 files from `src/baseline/` into separate target runtime directories. MSVC compiles C++; GLSL compilation occurs when the application runs.
+See the [target and shader paths](../README.md#executables-and-runtime-assets).
+The development target still uses the B1a Euler shader. The proposed B1 solver
+is described in [B1 from B1a](B1_from_B1a.md).
 
 ### Build Configuration Summary
 
@@ -116,7 +129,7 @@ The two targets can be built independently. Their shader staging rules copy B1 f
 | Generator | Visual Studio 18 2026 | Generate Visual Studio projects |
 | Native build tool | MSBuild | Execute generated build rules |
 | Compiler | MSVC | Compile C++ source files |
-| Language standard | C++17 | C++ language requirements |
+| Language standard | C++20 | C++ language requirements |
 | Architecture | x64 | Target architecture |
 | Package manager | vcpkg manifest mode | Resolve and install external dependencies |
 | Triplet | `x64-windows` | Select target package configuration |

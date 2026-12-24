@@ -4,7 +4,7 @@ Scope: `origin/main` commit `0f74de4ae0fcb6436f95a7a5cd709aa023c93f67`.
 This audit supports B-01/B-03 and the initial FPS/Frame Time part of E-01/E-02
 in [AGENT_REQUIREMENTS.md](AGENT_REQUIREMENTS.md) (proposal pages 2-4, 6-7).
 It does not complete the wider numerical-reference or profiling requirements.
-The user explicitly limits this branch to baseline preservation, style and M0.
+This page describes the historical M0 snapshot. See the [current targets](../README.md#executables-and-runtime-assets) for B1a.
 
 ## Identity and build facts
 
@@ -13,7 +13,7 @@ root files at upstream [`dc263bb5a1b72f5a24190d2e38b84b5c8fe9a317`](https://gith
 They were compared as bytes, not inferred from names. The fork's original snapshot
 is that same commit; its reorganized snapshot is the M0 base above. Exact raw
 SHA-1/SHA-256 and normalized hashes are in
-[`baseline_manifest.json`](../benchmarks/baseline_manifest.json).
+[the archived M0 manifest](https://github.com/quocthaile/black_hole/blob/d1965d089ac594fa4c3d28a0450354c33515624c/benchmarks/baseline_manifest.json).
 The entire baseline directory remains immutable, including the non-built sources.
 
 | CMake target | Source | Runtime shaders |

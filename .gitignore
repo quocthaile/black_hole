@@ -152,6 +152,9 @@ build/*
 ###### Visual Studio
 .vs
 
-# Python benchmark bytecode
+# Keep existing local PresentMon captures private after removing the M0 scripts.
+/benchmarks/results/
+
+# Python bytecode
 __pycache__/
 *.pyc

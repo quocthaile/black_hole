@@ -1,8 +1,9 @@
 # black_hole
 
-Black hole simulation with independent development and preserved baseline executables.
-This restructuring is not a performance optimization: physics algorithms, numerical
-constants, shader precision, and GLSL versions are unchanged.
+This branch preserves B0 and the B1a CPU hot path in separate executables.
+The development target starts from B1a and still uses Forward Euler.
+[Design notes for B1](docs/B1_from_B1a.md) record the earlier fixed-step
+Dormand–Prince implementation, its test cases and the changes needed to reuse it.
 
 ## Source layout and baseline provenance
 
@@ -12,6 +13,11 @@ README.md
 vcpkg.json
 src/
   black_hole.cpp
+  cpu_hotpath/
+    black_hole.cpp
+    geodesic.comp
+    grid.vert
+    grid.frag
   baseline/
     black_hole.cpp
     2D_lensing.cpp
@@ -28,69 +34,57 @@ shaders/
 
 The baseline is preserved from [quocthaile/black_hole](https://github.com/quocthaile/black_hole)
 at commit [`dc263bb5a1b72f5a24190d2e38b84b5c8fe9a317`](https://github.com/quocthaile/black_hole/tree/dc263bb5a1b72f5a24190d2e38b84b5c8fe9a317),
-the `main` revision used for this restructuring. All seven baseline files retain
-the original contents. Development sources and shaders start as independent copies.
-Keep `src/baseline/` unchanged so future computational-cost benchmarks and numerical
-accuracy comparisons have a stable reference. No benchmark instrumentation is added.
+the original revision used for the B0 snapshot. All seven files in
+`src/baseline/` retain the original contents. Keep this directory and
+`src/cpu_hotpath/` unchanged when developing B1. Edit `src/black_hole.cpp`
+and `shaders/` for the development target.
 
-The source organization and small CMake target helper follow
-[gravity_sim](https://github.com/quocthaile/gravity_sim/tree/c98dcd55958420b88e6c5193e954e71ee3f8b574).
-This project retains its own C++17 requirement and dependencies.
-`CPU-geodesic.cpp` and `ray_tracing.cpp` remain reference sources without build targets.
-The historical `vs_code/` examples remain; use the CMake workflow below for this layout.
+## Checking B0 and B1a
 
-## Immutable B0 and M0 measurements
-
-The seven baseline files have been byte-compared with original upstream commit
-`dc263bb5a1b72f5a24190d2e38b84b5c8fe9a317`. Their exact Git blob identities and
-Windows line-ending policy are locked in
-[benchmarks/baseline_manifest.json](benchmarks/baseline_manifest.json).
-Development C++ uses explicit `std::`/`glm::` names and explanatory comments;
-the entire baseline directory and all six external shader files are unchanged.
+Compare both preserved directories with the B1a commit before the M0 cleanup.
+Run this in a checkout containing that commit. Git reports differences with
+exit code 1 and returns 0 for identical tracked contents.
 
 ```powershell
-python benchmarks/scripts/verify_baseline.py
-python -m unittest discover -s benchmarks/scripts -p 'test_*.py' -v
+git diff --exit-code d1965d089ac594fa4c3d28a0450354c33515624c -- src/baseline src/cpu_hotpath
+git ls-files --others --exclude-standard -- src/baseline src/cpu_hotpath
 ```
 
-See [the M0 workflow](benchmarks/README.md) for Release x64 builds, five-run
-PresentMon captures, raw CSV retention, frame-time statistics and presentation
-equivalence review. The initial configuration is a static original scene,
-800 x 600 window, 200 x 150 compute, gravity off, 10 s warm-up and 30 s capture.
-No numerical optimization or speedup is claimed; actual FPS capture remains
-unverified until the external tool and presentation conditions are available.
+The second command lists any additional untracked, non-ignored files.
+The [archived M0 tools and manifest](https://github.com/quocthaile/black_hole/tree/d1965d089ac594fa4c3d28a0450354c33515624c/benchmarks)
+remain available for reproducing historical PresentMon captures. They are
+independent of the CMake targets. The old integrity check also locked the
+development shaders, which need to change for B1.
 
-The historical GPU `rk4Step()` is **Forward Euler**, while the archived CPU file
-contains four-stage RK4. Neither is a validated physical reference. Read the
-[architecture](docs/baseline_architecture.md),
-[numerical limitations](docs/baseline_numerical_audit.md), and
-[executed checks and remaining limitations](docs/baseline_m0_verification.md).
-CPU reference creation and shader correction belong to future branches.
+In both snapshots, the GPU function `rk4Step()` performs one Forward Euler
+update. The archived CPU file uses four-stage RK4. See the historical
+[architecture](docs/baseline_architecture.md) and
+[numerical audit](docs/baseline_numerical_audit.md) for limitations.
 
 ## Build
 
-Requirements: CMake 3.21+, a C++17 compiler, GLFW, GLEW, GLM, and OpenGL.
-The 3D runtime requires OpenGL 4.3 with compute shaders. The 2D baseline uses legacy
-OpenGL rendering. MSVC builds use `/utf-8` to preserve original Unicode identifiers.
+The [build workflow](docs/build-workflow.md) uses CMake 4.2+, C++20, GLFW, GLEW, GLM and OpenGL.
+The 3D runtime requires OpenGL 4.3 with compute shaders. The 2D and CPU reference
+files are archived sources without build targets. MSVC builds use `/utf-8`
+to preserve original Unicode identifiers.
 
-Windows PowerShell with Visual Studio and vcpkg (adjust the vcpkg path):
+Use PowerShell with Visual Studio 2026 and set `VCPKG_ROOT` to your vcpkg installation.
 
 ```powershell
-git clone https://github.com/quocthaile/black_hole.git
+git clone --branch research/bottleneck-corrected https://github.com/quocthaile/black_hole.git
 cd black_hole
 $env:VCPKG_ROOT = 'C:/vcpkg'
-cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
-cmake --build build --config Release
+cmake --preset msvc-vs2026
+cmake --build --preset MSVC-Release
 ```
 
-The manifest installs the existing dependencies automatically. To select a generator
-explicitly, add e.g. `-G "Visual Studio 18 2026" -A x64` to configuration.
-Build any executable independently:
+The preset selects Visual Studio 18 2026 x64 and installs the manifest dependencies.
+To build a single executable, choose one of these commands.
 
 ```powershell
-cmake --build build --config Release --target BlackHole3D
-cmake --build build --config Release --target BlackHole3D_baseline
-cmake --build build --config Release --target BlackHole2D_baseline
+cmake --build --preset MSVC-Release --target BlackHole3D
+cmake --build --preset MSVC-Release --target BlackHole3D_baseline
+cmake --build --preset MSVC-Release --target BlackHole3D_cpu_hotpath
 ```
 
 For a single-configuration generator, run from a compiler-enabled shell (such as
@@ -98,14 +92,13 @@ Developer PowerShell for Visual Studio on Windows):
 
 ```powershell
 cmake -S . -B build-ninja -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
-cmake --build build-ninja --target BlackHole3D BlackHole3D_baseline BlackHole2D_baseline
+cmake --build build-ninja --target BlackHole3D BlackHole3D_baseline BlackHole3D_cpu_hotpath
 ```
 
-On Debian/Ubuntu, native packages can replace vcpkg:
+On Debian/Ubuntu, use a CMake 4.2+ installation and packages providing the
+CMake config files required by `find_package`, including `GLEWConfig.cmake`.
 
 ```bash
-sudo apt update
-sudo apt install build-essential cmake libglew-dev libglfw3-dev libglm-dev libgl1-mesa-dev
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ```
@@ -116,33 +109,34 @@ cmake --build build
 | --- | --- | --- |
 | `BlackHole3D` | `src/black_hole.cpp` | `shaders/` |
 | `BlackHole3D_baseline` | `src/baseline/black_hole.cpp` | `src/baseline/` |
-| `BlackHole2D_baseline` | `src/baseline/2D_lensing.cpp` | None |
+| `BlackHole3D_cpu_hotpath` | `src/cpu_hotpath/black_hole.cpp` | `src/cpu_hotpath/` |
 
 Every target links dependencies independently. Executables are placed in
 `<build>/bin/<configuration>/<target>/`, including for single-configuration builds
 with `CMAKE_BUILD_TYPE` set. If that setting is empty, the configuration segment is
 omitted. Each 3D target stages its own three shaders beside its executable using
-`copy_if_different` and a target-specific `POST_BUILD` command. A staging dependency
-also refreshes shaders on builds where only shader files changed and no relink occurs.
-Development and baseline runtime assets never share an output directory.
+`copy_if_different` in a target-specific `<target>_shaders` dependency. This
+refreshes shaders on builds where only shader files changed and no relink occurs.
+All three targets use separate runtime directories.
 
 Shader loading still uses the original relative filenames. **Run each executable
 with its own executable directory as the working directory.** Generated Visual Studio
 projects set `VS_DEBUGGER_WORKING_DIRECTORY` accordingly. For other IDE/debug launch
 configurations, set the working directory explicitly to the same directory.
 
-Run and smoke-test both 3D variants in PowerShell (close each window to continue):
+Run and smoke-test all three 3D variants in PowerShell (close each window to continue):
 
 ```powershell
-Push-Location build/bin/Release/BlackHole3D
+Push-Location build/msvc-vs2026/bin/Release/BlackHole3D
 try { ./BlackHole3D.exe } finally { Pop-Location }
-Push-Location build/bin/Release/BlackHole3D_baseline
+Push-Location build/msvc-vs2026/bin/Release/BlackHole3D_baseline
 try { ./BlackHole3D_baseline.exe } finally { Pop-Location }
+Push-Location build/msvc-vs2026/bin/Release/BlackHole3D_cpu_hotpath
+try { ./BlackHole3D_cpu_hotpath.exe } finally { Pop-Location }
 ```
 
-For Ninja, replace `build` with `build-ninja`; on Linux omit `.exe`.
-The 2D baseline can be launched from its target directory. Its preserved scene
-initially has no rays because its original ray initialization is commented out.
-Check both 3D windows render and that their consoles show an OpenGL version without
+For Ninja, replace `build/msvc-vs2026` with `build-ninja`. For the Linux example,
+use `build` and omit `.exe`.
+Check all three 3D windows render and that their consoles show an OpenGL version without
 file-loading, shader-compilation, or shader-link errors. Building successfully alone
 does not validate graphics runtime behavior or numerical accuracy.
