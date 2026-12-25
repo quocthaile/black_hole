@@ -1,0 +1,1 @@
+pair_id,run_id,variant,scene,config,input_sha256,shader_sha256,frame,mode,trace,cpu_grid_ns,frame_ms,gpu_ms,grid_rebuilt

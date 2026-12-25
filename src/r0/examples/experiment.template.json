@@ -1,0 +1,11 @@
+{
+  "protocol":"R0-sketch-1",
+  "scene":"static",
+  "os":"", "cpu":"", "gpu":"", "driver":"", "build":"",
+  "compute":[200,150], "vsync":false, "replay":"",
+  "clock":"", "grid_floor_ns":null, "frame_scope":"",
+  "input_sha256":"", "shader_sha256":"",
+  "B0":{"target":"BlackHole3D_baseline","commit":"","config":""},
+  "B1":{"target":"BlackHole3D_cpu_hotpath","commit":"","config":""},
+  "diagnostic":"diagnostic.csv", "original":"original.csv", "frames":"frames.csv"
+}

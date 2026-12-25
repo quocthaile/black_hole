@@ -1,0 +1,107 @@
+# R0 trong kiến trúc Black Hole
+
+**Đề xuất đặt `black_hole/r0/` ngang hàng với `black_hole/src/`, `black_hole/shaders/` và `black_hole/docs/`.** Python đọc tệp đã đóng sau lượt chạy, hoặc tự sinh nghiệm tham chiếu trên CPU. Renderer không cần gọi trình thông dịch Python trong vòng lặp khung hình. Các target C++ và quy trình build hiện tại giữ nguyên.
+
+## 1. Mã nguồn đang có
+
+Đã đối chiếu bản mã nguồn của nhánh `research/bottleneck-corrected` tại [f5fef575128729595c6e8fa7d01d06db9240570c](https://github.com/quocthaile/black_hole/tree/f5fef575128729595c6e8fa7d01d06db9240570c), gồm cấu hình CMake, hai bản mốc, shader thực sự được CMake sao chép và tài liệu yêu cầu. Tên B0–B3 theo khung khóa luận ngày 25/12/2026. Ghi chú DP5 cũ dùng B1 cho một hướng phát triển mà khung hiện tại gọi là B2.
+
+| Mốc | Bằng chứng trong repo | Hệ quả đối với R0 |
+|---|---|---|
+| B0 · `BlackHole3D_baseline` | [generateGrid và drawGrid, dòng 229–311](https://github.com/quocthaile/black_hole/blob/f5fef575128729595c6e8fa7d01d06db9240570c/src/baseline/black_hole.cpp#L229-L311) dựng đỉnh, chỉ số, ghi hai buffer và tra `viewProj` mỗi khung | Dùng làm đối chứng phần mềm cho tối ưu CPU |
+| B1 · `BlackHole3D_cpu_hotpath` | [Dòng 244–407](https://github.com/quocthaile/black_hole/blob/f5fef575128729595c6e8fa7d01d06db9240570c/src/cpu_hotpath/black_hole.cpp#L244-L407) lưu vị trí uniform, tạo lưới một lần và so số lượng cùng dãy `(x,z,mass)` theo thứ tự | Phải bắt lỗi bỏ sót thay đổi, kiểm tra việc tái sử dụng và đo cả lần trả về sớm |
+| Target phát triển · `BlackHole3D` | [CMake dòng 46–56](https://github.com/quocthaile/black_hole/blob/f5fef575128729595c6e8fa7d01d06db9240570c/CMakeLists.txt#L46-L56) chọn `src/black_hole.cpp` và `shaders/` | Không dùng thay mốc B1 khi target này tiếp tục thay đổi |
+| Cả ba target | [Shader dòng 83–149](https://github.com/quocthaile/black_hole/blob/f5fef575128729595c6e8fa7d01d06db9240570c/shaders/geodesic.comp#L83-L149) gọi RHS một lần trong `rk4Step()`, cập nhật Euler, miền 200 × 150, trần 60.000 bước mỗi tia | 30.000 tia hữu ích khi phủ đủ miền. Không dùng số điểm ảnh cửa sổ 800 × 600 làm số tia |
+| B2 · DP5 cố định, B3 · DP5(4) thích nghi | [Thiết kế gốc](https://github.com/quocthaile/black_hole/blob/f5fef575128729595c6e8fa7d01d06db9240570c/docs/B1_from_B1a.md#L134-L158) và [tham chiếu của nguyên mẫu d0861d4](https://github.com/quocthaile/black_hole/blob/d0861d43fe4860751b3b2a60f9731867df829f1f/benchmarks/scripts/b1_reference.py#L14-L63) | Chưa có dữ liệu B2/B3 chính thức trong ba target hiện tại. R0 chuẩn bị bộ đọc trước |
+
+So byte trên bản tải về cho thấy ba tệp `geodesic.comp` có cùng SHA-256 `9924ebbcaa42a667a429eee73fd9d438843ace32718af5d0118ba5893e23d4fe`. Hai cặp `grid.vert` và `grid.frag` của B0/B1 khác xuống dòng CRLF/LF, trùng nội dung sau chuẩn hóa xuống dòng. Khi chạy thật, lưu lại cả băm từng tệp thực nạp và chính sách chuẩn hóa. Tệp nhị phân và các tệp shader đã cài trên máy đích cần được xác nhận riêng.
+
+**Tại sao không lấy B0 làm nghiệm chuẩn?** Theo quy ước thời gian chuẩn hóa, đặt $S=(dr/d\lambda)^2/f+r^2 A$ với $A=(d\theta/d\lambda)^2+\sin^2\theta(d\phi/d\lambda)^2$. Điều kiện null cho đạo hàm thời gian dương là $\sqrt{S/f}$. Shader lịch sử [dòng 56–59 và 90–92](https://github.com/quocthaile/black_hole/blob/f5fef575128729595c6e8fa7d01d06db9240570c/shaders/geodesic.comp#L56-L92) dùng $\sqrt S$ và số hạng góc $rA$ trong gia tốc xuyên tâm. Phương trình Schwarzschild theo quy ước B2 dùng $rfA$. Hai bản B0/B1 có thể cho ảnh trùng nhau trong khi cùng mang các sai lệch này. Giữ nguyên hai mốc giúp cô lập tác động của thay đổi CPU.
+
+## 2. Luồng dữ liệu đề xuất
+
+```mermaid
+flowchart TD
+  A["B0 và B1"] --> B["Bộ thu C++ theo khung"]
+  B --> C["Sai khác lưới và ảnh"]
+  B --> D["Mẫu thời gian riêng"]
+  C --> E{"Kết quả khớp?"}
+  E -->|Có| F["Ghép cặp B0/B1"]
+  D --> F
+  E -->|Không| G["Ghi lỗi, khóa tỷ số"]
+  H["Điều kiện đầu"] --> I["R0 DOP853 trên CPU"]
+  H --> J["B2 và B3 khi có bộ thu"]
+  I --> K{"R0 đủ ổn định?"}
+  K -->|Có| L["So trên cùng lưới λ"]
+  K -->|Không| G
+  J --> L
+  G --> M["Báo cáo ngoại tuyến"]
+  F --> M
+  L --> M
+```
+
+Bộ thu C++ trong sơ đồ là phần cần bổ sung. Ở bản thử, nhánh B0/B1 có thể dùng bảng lịch sử và nhánh R0 chạy trực tiếp từ `configs/rays.json`. Giao diện giữa các chương trình là tệp CSV/JSON, không liên kết thư viện. Mọi mô-đun Python, cấu hình, kiểm thử, bản sao đầu vào và kết quả nằm trong `r0/`.
+
+### Phân công cụ thể cho B1
+
+| Điểm trong mã | Công việc của bộ thu được đề xuất | Công việc của R0 |
+|---|---|---|
+| [B0 dòng 690–703](https://github.com/quocthaile/black_hole/blob/f5fef575128729595c6e8fa7d01d06db9240570c/src/baseline/black_hole.cpp#L690-L703) và [B1 dòng 837–851](https://github.com/quocthaile/black_hole/blob/f5fef575128729595c6e8fa7d01d06db9240570c/src/cpu_hotpath/black_hole.cpp#L837-L851) | Phát cùng dữ liệu theo chỉ số khung. Trong lượt timing, đặt `steady_clock` ngay trước và sau `engine.generateGrid(objects)`, lưu ns. Đo toàn khung riêng từ đầu khung đến sau swap với cùng quy tắc | Loại khung làm nóng, so tỷ số theo cặp, tách chi phí lưới và toàn khung |
+| Sau `generateGrid()`, khi đã có `viewProj` | Lượt validation đọc 676 đỉnh, 2.500 chỉ số, ma trận thực dùng và so từng cặp B0/B1. Lưu bản gốc | Kiểm số phần tử, số sai khác, độ lệch y và ma trận |
+| Sau `drawGrid()`, trước quad | Chụp ảnh lưới riêng ở chế độ diagnostic | Bắt trường hợp lưới sai bị ảnh toàn màn hình che |
+| Sau compute và sau quad trước swap | Đồng bộ theo loại truy cập, so texture RGBA8 và ảnh cuối cùng định dạng, thứ tự hàng. Lưu ảnh và log đồng bộ | Kiểm số pixel sai, dữ liệu thiếu và thứ tự ca |
+| Lượt profiling riêng | Đếm ghi VBO, EBO, byte truyền, số lần tra uniform. Đo GPU bằng timestamp đọc trễ | Bản thử dùng số lần ghi và tra. Chi phí byte, phân rã GPU theo stage cần thêm trường riêng |
+
+`dispatchCompute()` hiện cấp lại texture bằng `glTexImage2D` và gửi lệnh cho GPU. Thời gian CPU bao quanh hàm này có thể gồm chi phí gửi lệnh và chờ. Khi cần thời gian thực thi GPU, phải dùng đồng hồ GPU. [Mã ở dòng 577–610](https://github.com/quocthaile/black_hole/blob/f5fef575128729595c6e8fa7d01d06db9240570c/src/cpu_hotpath/black_hole.cpp#L577-L610) cũng ghi chú cần kiểm tra lại đồng bộ trước khi lấy mẫu texture. Không chụp ảnh, đọc buffer, ghi log từng khung hoặc thêm `glFinish()` vào lượt đo.
+
+**Giới hạn của phương án Python độc lập.** Một chương trình bên ngoài chỉ nhìn thấy thời gian khởi chạy và kết thúc tiến trình nếu không được cung cấp dữ liệu nội bộ. R0 không thể tự suy ra thời gian `generateGrid()`, giá trị uniform hoặc quỹ đạo từng tia từ một file EXE. Nếu giữ nguyên tuyệt đối hai cây mã mốc, có thể tạo bản đo trong thư mục build bằng cách sinh bản sao tạm có điểm đo từ đúng SHA, kiểm tra mã băm và lưu bản vá thu thập. Hướng này nằm ngoài gói Python hiện tại.
+
+## 3. Nghiệm chuẩn cho B2 và B3
+
+Quy ước $r_s=1,\ E_0=1,\ T=ct/r_s$, góc radian, trục cực $+z$. Đĩa lịch sử nằm trên mặt phẳng $y=0$. Tách hướng đơn vị địa phương $\mathbf n$ theo $\mathbf e_r=\mathbf x_0/r_0$.
+
+$$
+\mathbf n_r=(\mathbf n\cdot\mathbf e_r)\mathbf e_r,\qquad
+\mathbf u_0=\mathbf n_r+\frac{\mathbf n-\mathbf n_r}{\sqrt{1-1/r_0}},\qquad
+L^2=\|\mathbf x_0\times\mathbf u_0\|^2 .
+$$
+
+R0 tích phân bảy biến $(x,y,z,u_x,u_y,u_z,T)$ bằng DOP853 FP64 trong miền $r>1$.
+
+$$
+\frac{d\mathbf x}{d\lambda}=\mathbf u,\qquad
+\frac{d\mathbf u}{d\lambda}=-\frac{3L^2}{2r^5}\mathbf x,\qquad
+\frac{dT}{d\lambda}=\frac{r}{r-1}.
+$$
+
+Cách dùng tọa độ Cartesian tạo một phép kiểm chứng độc lập với RHS tọa độ cầu của shader. Sau khi giải, chuyển sang tám giá trị $(T,r,\theta,\phi,dT/d\lambda,dr/d\lambda,d\theta/d\lambda,d\phi/d\lambda)$. Các mốc xuất lấy bằng nội suy của [SciPy solve_ivp](https://docs.scipy.org/doc/scipy/reference/generated/scipy.integrate.solve_ivp.html) tại λ được yêu cầu. Ở đúng cực, tọa độ cầu không xác định đầy đủ nên bản thử từ chối chấm.
+
+| Tia | Vị trí và hướng | Tự kiểm tra | Mốc xuất |
+|---|---|---|---|
+| `radial` | (5,0,0), (−1,0,0) | $r=5-\lambda$, $T=\lambda+\ln(4/(4-\lambda))$ | 33 trên [0,1] |
+| `circle` | (1.5,0,0), (0,1,0) | $r=1.5$, $T=3\lambda$, $\phi=2\lambda/\sqrt3$ | 33 trên [0,1] |
+| `inclined` | (5,0,0), (−0.8,0.48,0.36) | Hai lần giải trên 4.097 mốc của [0,8] | 17 mốc cách 0,5 |
+
+**Ví dụ tại λ = 1.** Tia `radial` phải có $r=4$, $T=1+\ln(4/3)\approx1.28768207$, $dT/d\lambda=4/3$ và $dr/d\lambda=-1$. Bộ tích phân cố định có thể đi 32 bước, còn bộ thích nghi có thể đi số bước khác. R0 so hai trạng thái ở λ = 1. So dòng thứ 32 của hai tệp trace có thể ghép hai vị trí khác nhau.
+
+Với từng dòng thật của solver, tính lại $N=-f(dT/d\lambda)^2+(dr/d\lambda)^2/f+r^2 A$, $E=f\,dT/d\lambda$, $L_z=r^2\sin^2\theta\,d\phi/d\lambda$, $L=r^2\sqrt A$. Tách giá trị lúc đầu khỏi độ trôi so với lúc đầu. Góc đổi hướng là góc không dấu giữa hai tiếp tuyến Cartesian ban đầu và hiện tại trên đoạn hữu hạn. Dùng hiệu góc φ theo modulo $2\pi$.
+
+## 4. Các phép thử được phép kết luận
+
+| Phép thử | Kết luận trong phạm vi dữ liệu | Giới hạn |
+|---|---|---|
+| Đọc lại `cpu-archive.csv` | Đối chiếu lại các cột của 22 ca lịch sử | Không xác minh lại buffer gốc, driver hoặc tốc độ Windows |
+| Giải tích và hai dung sai | Kiểm tra tám biến của radial, circle và độ nhạy XYZ của ba tia | Chênh hai nghiệm số không phải cận sai số tuyệt đối |
+| DP5 CPU FP64 | So h từ 1/2 đến 1/512 trên 17 mốc chung của inclined, 6 RHS/bước | Chỉ là phép đối chứng CPU. Bậc $p=\log_2(e_h/e_{h/2})$ để trống nếu một sai số không lớn hơn $10^{-10}r_s$ theo quy tắc bảo thủ của bản thử |
+| CSV B2/B3 mới | Kiểm vị trí, góc, điều kiện đầu, bất biến và tính nhất quán bộ đếm trên ba đoạn | Không chứng minh toàn ảnh hoặc phép giao đúng. Cần lưu riêng trace bước thử và xác nhận cách nội suy |
+| CSV B0/B1 mới | Đánh giá cặp chạy của cùng một cảnh sau kiểm tra đầu ra | Cần log xác minh nguồn đầu vào, shader, đồng hồ và phần cứng |
+
+## 5. Thứ tự triển khai
+
+1. **Ưu tiên B1.** Chốt mẫu dữ liệu trong [DU_LIEU.md](DU_LIEU.md). Làm bộ thu C++ riêng, chạy 19 + 3 ca, đối chứng âm bỏ kiểm tra x trên bản thử. Đảm bảo `x_only` và `repeat_x` đều bị phát hiện. Test Python chỉ xác nhận khả năng phát hiện các trường bị sửa trong CSV.
+2. **Đo B0/B1.** Mỗi cảnh tĩnh, đổi camera, đổi lưới có ít nhất 5 cặp đảo chiều AB/BA. Thử thêm tỷ lệ thay đổi 0%, 10%, 50%, 100%. Ghi tỷ lệ thực. Không suy FPS từ số lần gọi API.
+3. **B2.** Xuất tám biến và bộ đếm trên cùng mốc λ. Đối chiếu nội suy bằng một lượt chạm mốc trực tiếp. Thêm ca tiếp tuyến, gần cực, sát chân trời, tia tới hạn và ca sai đầu vào. Rà soát ổn định R0 trước khi quy lỗi cho GPU.
+4. **Sự kiện và B3.** Bổ sung tệp nhãn chuẩn độc lập gồm `case,reason,lambda_hit,object,source`. So riêng sai số λ, vị trí tại cùng λ, loại sự kiện và chỉ số vật thể. Kiểm tra giao tại λ = 0, mép đĩa, nhiều sự kiện trong một bước và thứ tự giao. Không lấy lý do dừng của solver làm nhãn chuẩn. Ghi từng lần nhận, loại, thử lại và RHS thực.
+5. **Thí nghiệm tách tác động.** Giữ LOD tắt khi so B2 với B3, cố định chính sách dừng. Tách tiếp thí nghiệm bật/tắt dừng sớm và thí nghiệm LOD. So thời gian GPU khi đã đạt ngưỡng sai số trong miền tương ứng.
+
+Nguồn yêu cầu gồm [AGENT_REQUIREMENTS.md, B-02, B-03 và H-01 đến H-06](https://github.com/quocthaile/black_hole/blob/f5fef575128729595c6e8fa7d01d06db9240570c/docs/AGENT_REQUIREMENTS.md), `PROTOCOL.md`, Chương 5, mục 6.3 và Phụ lục C trong gói khung KLTN ngày 25/12/2026. Các ngưỡng và số lần lặp là lựa chọn của giao thức thí nghiệm. Cấu trúc thư mục, CLI và cột bổ sung của bản thử là đề xuất để triển khai R0 độc lập.

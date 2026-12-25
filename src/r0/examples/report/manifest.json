@@ -1,0 +1,26 @@
+{
+  "command": "demo",
+  "scope": "Dữ liệu lưới lịch sử và ba tia tính trên CPU. Chưa chạy renderer.",
+  "utc": "2026-12-25T08:34:03.320206+00:00",
+  "python": "3.12.16",
+  "platform": "Linux x86_64",
+  "protocol": "R0-sketch-1",
+  "inputs": {
+    "configs/protocol.json": "5c8bac2a8d65c63d4b2e60857e6770e6f8c6f29b40ec504d4a6641b0e9b377fa",
+    "examples/cpu-archive.csv": "b9960ddb035bffaf6d1636f00a8311e91ff8a4b2c757a32d4cf51ab0b178f949",
+    "configs/rays.json": "5f307a07be2ee1204277adab8c30bfd58eed8112382fa446169976f8ef6db4d4"
+  },
+  "code": {
+    "r0.py": "95ab50cba471832b83cdc74f4396dce946a484d7616cbfcf252e4702e337b841",
+    "core/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "core/compare.py": "d6a6b850d36b27551e743091b575abdec814423e843a241725aca642f3127611",
+    "core/convergence.py": "1ab73d95940e7fde513af858a3e9212de0f4bd54d568df79470446bc7748a3fc",
+    "core/files.py": "4e828d41f42df5cc12416522cf05e035f5c58adeba8f1a4b5ddfb08e523bc6ea",
+    "core/grid.py": "e0244769535673a5270899d4e213253a688c61dc481712e56d64afda42503192",
+    "core/reference.py": "a02e30620ac60a05d1ed6c5507b299d3892e23dff41c631e48c40464ce50ce3d",
+    "core/report.py": "3b0f9b3c5a859985fa67f27acec28b90591a9ad66383c84016d9e4ebb158c04f",
+    "core/timing.py": "bab14f824892f4e9cf0a158d4f4cc6ab9f434a3e124173110e4a2118efff2bcf"
+  },
+  "numpy": "2.3.5",
+  "scipy": "1.17.0"
+}

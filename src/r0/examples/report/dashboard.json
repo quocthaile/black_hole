@@ -1,0 +1,317 @@
+{
+  "manifest": {
+    "command": "demo",
+    "scope": "Dữ liệu lưới lịch sử và ba tia tính trên CPU. Chưa chạy renderer.",
+    "utc": "2026-12-25T08:34:03.320206+00:00",
+    "python": "3.12.16",
+    "platform": "Linux x86_64",
+    "protocol": "R0-sketch-1",
+    "inputs": {
+      "configs/protocol.json": "5c8bac2a8d65c63d4b2e60857e6770e6f8c6f29b40ec504d4a6641b0e9b377fa",
+      "examples/cpu-archive.csv": "b9960ddb035bffaf6d1636f00a8311e91ff8a4b2c757a32d4cf51ab0b178f949",
+      "configs/rays.json": "5f307a07be2ee1204277adab8c30bfd58eed8112382fa446169976f8ef6db4d4"
+    },
+    "code": {
+      "r0.py": "95ab50cba471832b83cdc74f4396dce946a484d7616cbfcf252e4702e337b841",
+      "core/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "core/compare.py": "d6a6b850d36b27551e743091b575abdec814423e843a241725aca642f3127611",
+      "core/convergence.py": "1ab73d95940e7fde513af858a3e9212de0f4bd54d568df79470446bc7748a3fc",
+      "core/files.py": "4e828d41f42df5cc12416522cf05e035f5c58adeba8f1a4b5ddfb08e523bc6ea",
+      "core/grid.py": "e0244769535673a5270899d4e213253a688c61dc481712e56d64afda42503192",
+      "core/reference.py": "a02e30620ac60a05d1ed6c5507b299d3892e23dff41c631e48c40464ce50ce3d",
+      "core/report.py": "3b0f9b3c5a859985fa67f27acec28b90591a9ad66383c84016d9e4ebb158c04f",
+      "core/timing.py": "bab14f824892f4e9cf0a158d4f4cc6ab9f434a3e124173110e4a2118efff2bcf"
+    },
+    "numpy": "2.3.5",
+    "scipy": "1.17.0"
+  },
+  "issues": [],
+  "grid": {
+    "historical": true,
+    "passed": true,
+    "cases": [
+      {
+        "mode": "diagnostic",
+        "case": "initial",
+        "output": "PASS",
+        "counters": "PASS",
+        "detail": ""
+      },
+      {
+        "mode": "diagnostic",
+        "case": "static",
+        "output": "PASS",
+        "counters": "PASS",
+        "detail": ""
+      },
+      {
+        "mode": "diagnostic",
+        "case": "orbit",
+        "output": "PASS",
+        "counters": "PASS",
+        "detail": ""
+      },
+      {
+        "mode": "diagnostic",
+        "case": "zoom",
+        "output": "PASS",
+        "counters": "PASS",
+        "detail": ""
+      },
+      {
+        "mode": "diagnostic",
+        "case": "y_only",
+        "output": "PASS",
+        "counters": "PASS",
+        "detail": ""
+      },
+      {
+        "mode": "diagnostic",
+        "case": "radius_only",
+        "output": "PASS",
+        "counters": "PASS",
+        "detail": ""
+      },
+      {
+        "mode": "diagnostic",
+        "case": "color_only",
+        "output": "PASS",
+        "counters": "PASS",
+        "detail": ""
+      },
+      {
+        "mode": "diagnostic",
+        "case": "velocity_only",
+        "output": "PASS",
+        "counters": "PASS",
+        "detail": ""
+      },
+      {
+        "mode": "diagnostic",
+        "case": "x_only",
+        "output": "PASS",
+        "counters": "PASS",
+        "detail": ""
+      },
+      {
+        "mode": "diagnostic",
+        "case": "repeat_x",
+        "output": "PASS",
+        "counters": "PASS",
+        "detail": ""
+      },
+      {
+        "mode": "diagnostic",
+        "case": "z_only",
+        "output": "PASS",
+        "counters": "PASS",
+        "detail": ""
+      },
+      {
+        "mode": "diagnostic",
+        "case": "mass_only",
+        "output": "PASS",
+        "counters": "PASS",
+        "detail": ""
+      },
+      {
+        "mode": "diagnostic",
+        "case": "reorder",
+        "output": "PASS",
+        "counters": "PASS",
+        "detail": ""
+      },
+      {
+        "mode": "diagnostic",
+        "case": "add",
+        "output": "PASS",
+        "counters": "PASS",
+        "detail": ""
+      },
+      {
+        "mode": "diagnostic",
+        "case": "remove",
+        "output": "PASS",
+        "counters": "PASS",
+        "detail": ""
+      },
+      {
+        "mode": "diagnostic",
+        "case": "empty",
+        "output": "PASS",
+        "counters": "PASS",
+        "detail": ""
+      },
+      {
+        "mode": "diagnostic",
+        "case": "empty_static",
+        "output": "PASS",
+        "counters": "PASS",
+        "detail": ""
+      },
+      {
+        "mode": "diagnostic",
+        "case": "restore",
+        "output": "PASS",
+        "counters": "PASS",
+        "detail": ""
+      },
+      {
+        "mode": "diagnostic",
+        "case": "restored_static",
+        "output": "PASS",
+        "counters": "PASS",
+        "detail": ""
+      },
+      {
+        "mode": "original",
+        "case": "initial",
+        "output": "PASS",
+        "counters": "PASS",
+        "detail": ""
+      },
+      {
+        "mode": "original",
+        "case": "orbit",
+        "output": "PASS",
+        "counters": "PASS",
+        "detail": ""
+      },
+      {
+        "mode": "original",
+        "case": "x_only",
+        "output": "PASS",
+        "counters": "PASS",
+        "detail": ""
+      }
+    ],
+    "totals": [
+      {
+        "variant": "B0",
+        "vbo": 19,
+        "ebo": 19,
+        "lookups": 19
+      },
+      {
+        "variant": "B1",
+        "vbo": 9,
+        "ebo": 1,
+        "lookups": 1
+      }
+    ],
+    "issues": []
+  },
+  "reference": [
+    {
+      "case": "radial",
+      "samples": 33,
+      "checkpoints": 33,
+      "max_control_xyz": 0.0,
+      "max_exact": 2.220446049250313e-16,
+      "abs_N0": 0.0,
+      "abs_E0_minus_1": 0.0,
+      "max_N": 4.440892098500626e-16,
+      "max_dN": 4.440892098500626e-16,
+      "max_dE": 2.220446049250313e-16,
+      "max_dLz": 0.0,
+      "max_dL": 0.0,
+      "passed": true
+    },
+    {
+      "case": "circle",
+      "samples": 33,
+      "checkpoints": 33,
+      "max_control_xyz": 1.1404152328106067e-12,
+      "max_exact": 8.881784197001252e-15,
+      "abs_N0": 0.0,
+      "abs_E0_minus_1": 0.0,
+      "max_N": 3.9968028886505635e-15,
+      "max_dN": 3.9968028886505635e-15,
+      "max_dE": 1.1102230246251565e-16,
+      "max_dLz": 1.7763568394002505e-15,
+      "max_dL": 1.7763568394002505e-15,
+      "passed": true
+    },
+    {
+      "case": "inclined",
+      "samples": 4097,
+      "checkpoints": 17,
+      "max_control_xyz": 3.653629104128772e-14,
+      "max_exact": null,
+      "abs_N0": 1.1102230246251565e-16,
+      "abs_E0_minus_1": 0.0,
+      "max_N": 2.886579864025407e-15,
+      "max_dN": 2.7755575615628914e-15,
+      "max_dE": 2.220446049250313e-16,
+      "max_dLz": 3.9968028886505635e-15,
+      "max_dL": 4.440892098500626e-15,
+      "passed": true
+    }
+  ],
+  "sweep": [
+    {
+      "h": 0.5,
+      "steps": 16,
+      "rhs": 96,
+      "max_xyz": 2.0823936244854915e-05,
+      "order": null
+    },
+    {
+      "h": 0.25,
+      "steps": 32,
+      "rhs": 192,
+      "max_xyz": 3.4447792800355375e-07,
+      "order": 5.917687442647124
+    },
+    {
+      "h": 0.125,
+      "steps": 64,
+      "rhs": 384,
+      "max_xyz": 6.1939844803719635e-09,
+      "order": 5.797399968563353
+    },
+    {
+      "h": 0.0625,
+      "steps": 128,
+      "rhs": 768,
+      "max_xyz": 1.2554741922306136e-10,
+      "order": 5.624563490495313
+    },
+    {
+      "h": 0.03125,
+      "steps": 256,
+      "rhs": 1536,
+      "max_xyz": 3.4305729579958134e-12,
+      "order": null
+    },
+    {
+      "h": 0.015625,
+      "steps": 512,
+      "rhs": 3072,
+      "max_xyz": 1.0849287764810884e-13,
+      "order": null
+    },
+    {
+      "h": 0.0078125,
+      "steps": 1024,
+      "rhs": 6144,
+      "max_xyz": 7.881555897245616e-15,
+      "order": null
+    },
+    {
+      "h": 0.00390625,
+      "steps": 2048,
+      "rhs": 12288,
+      "max_xyz": 6.659006271249399e-14,
+      "order": null
+    },
+    {
+      "h": 0.001953125,
+      "steps": 4096,
+      "rhs": 24576,
+      "max_xyz": 3.0965471582007914e-14,
+      "order": null
+    }
+  ],
+  "passed": true
+}

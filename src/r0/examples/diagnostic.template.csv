@@ -1,0 +1,1 @@
+mode,case,different_vertices,different_indices,grid_different_pixels,tex_different_pixels,final_different_pixels,max_abs_dy_m,same_matrix,b0_vbo,b0_ebo,b0_viewProj_lookups_total,b1_vbo,b1_ebo,b1_viewProj_lookups_total,b0_vertices,b0_indices,b1_vertices,b1_indices,status,b0_config,b1_config,shader_sha256,b0_state_sha256,b1_state_sha256
