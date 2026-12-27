@@ -15,9 +15,14 @@ Dùng **PowerShell trên Windows**, chạy từ thư mục gốc `black_hole`. C
 
 Ba câu hỏi cần trả lời riêng là **đầu ra có khớp không**, **mỗi lần gọi `generateGrid()` tốn bao lâu** và **thời gian toàn khung thay đổi bao nhiêu**. Profiling giúp giải thích nguyên nhân. Chỉ các lượt timing chính đủ điều kiện mới dùng để công bố tăng tốc.
 
+Xem [hai mốc B0/B1 trong tổng quan](../../README.md#versions) và [bảng chức năng](../../src/blackhole-evaluation/README.md#commands).
+Chín target dưới đây chỉ phục vụ B1. Target đo `B0_initial` dùng cùng tùy chọn build nhưng
+[thu và phân tích λ = 0 trong phiên riêng](../../src/blackhole-evaluation/README.md#initial).
+Không thêm target này vào hồ sơ driver, replay, lịch AB/BA hay gate tốc độ B1.
+
 ## 1. Chuẩn bị máy và kiểm tra nguồn
 
-Cần Windows x64, Visual Studio 2026 với công cụ C++, CMake từ 4.2, vcpkg, Git, Python từ 3.10 và driver hỗ trợ OpenGL 4.3 core. Luồng `benchmark` của R0 dùng thư viện chuẩn Python. Bộ test R0 đầy đủ cần thêm NumPy và SciPy.
+Cần Windows x64, Visual Studio 2026 với công cụ C++, CMake từ 4.2, vcpkg, Git, Python từ 3.10 và driver hỗ trợ OpenGL 4.3 core. Luồng `benchmark` của blackhole-evaluation dùng thư viện chuẩn Python. Bộ test blackhole-evaluation đầy đủ cần thêm NumPy và SciPy.
 
 - Giữ cùng GPU, màn hình, tần số quét, chế độ nguồn và trạng thái cắm sạc. Tắt overlay, debugger và tải nền chủ động.
 - Để cửa sổ render hiển thị và giữ focus. Tránh Alt+Tab, thu nhỏ, kéo giãn, khóa màn hình hoặc chạy hai runner cùng lúc. Mỗi lượt sẽ tự mở và đóng cửa sổ.
@@ -68,7 +73,7 @@ finally {
 }
 ```
 
-`-D` là tham số dòng lệnh CMake. Tên option là `BLACK_HOLE_B1_BENCHMARK`. Không cần sửa `CMakeLists.txt`. Khi bật, CMake sinh mã dưới `build/msvc-vs2026/generated/b1/` và tạo 9 executable đo.
+`-D` là tham số dòng lệnh CMake. Tên option là `BLACK_HOLE_B1_BENCHMARK`. Không cần sửa `CMakeLists.txt`. Khi bật, CMake sinh mã dưới `build/msvc-vs2026/generated/b1/` và tạo 9 executable của thí nghiệm B1 dưới đây, cùng `B0_initial` cho phiên vật lý riêng.
 
 | Target | Vai trò |
 |---|---|
@@ -80,15 +85,15 @@ finally {
 
 Dùng runner để gọi EXE. Runner tự chọn đúng thư mục làm việc `build/msvc-vs2026/bin/Release/<target>/` để nạp shader của từng bản.
 
-**Test R0 bổ sung** nếu cần kiểm tra hồi quy toàn bộ. Khối dưới dùng môi trường `build/r0` có sẵn hoặc tạo mới bằng Python 3.12.
+**Test blackhole-evaluation bổ sung** nếu cần kiểm tra hồi quy toàn bộ. Khối dưới dùng môi trường `build/evaluation` có sẵn hoặc tạo mới bằng Python 3.12.
 
 ```powershell
-if (-not (Test-Path 'build/r0/Scripts/python.exe')) {
-    Invoke-B1Checked py @('-3.12','-m','venv','build/r0')
-    Invoke-B1Checked .\build\r0\Scripts\python.exe @('-m','pip','install','-r','src/r0/requirements.txt')
+if (-not (Test-Path 'build/evaluation/Scripts/python.exe')) {
+    Invoke-B1Checked py @('-3.12','-m','venv','build/evaluation')
+    Invoke-B1Checked .\build\evaluation\Scripts\python.exe @('-m','pip','install','-r','src/blackhole-evaluation/requirements.txt')
 }
-Push-Location src/r0
-try { Invoke-B1Checked ..\..\build\r0\Scripts\python.exe @('-m','unittest','-v') }
+Push-Location src/blackhole-evaluation
+try { Invoke-B1Checked ..\..\build\evaluation\Scripts\python.exe @('-m','unittest','-v') }
 finally { Pop-Location }
 ```
 
@@ -164,7 +169,7 @@ if ($validationExit -ne 0) {
 | `equivalent=false` hoặc thiếu gate | Dừng đo. Xem mục 8 và 10 để tìm ca sai hoặc log thiếu |
 | `equivalent=true`, `timing_allowed=false` | Có thể chạy profile và báo cáo sai khác. Bỏ mục 6. Nếu muốn timing, chuẩn bị bằng chứng và tạo phiên mới |
 | `timing_allowed=true`, `frame_valid=false` | Có thể thu timing. Khi gặp `UBO_UNDERSIZED`, chỉ xét tỷ số CPU lưới nếu đủ điều kiện. FPS và P99 chỉ dùng chẩn đoán |
-| Cả ba cờ đều đúng | Có thể thu cả hai phạm vi. R0 còn kiểm tra từng lượt, sàn đồng hồ và số cặp |
+| Cả ba cờ đều đúng | Có thể thu cả hai phạm vi. blackhole-evaluation còn kiểm tra từng lượt, sàn đồng hồ và số cặp |
 
 Ví dụ trên Intel UHD ở [phiên đã kiểm chứng](B1_verification.md), `ubo3="784,592"` nghĩa là block Objects yêu cầu 784 byte, CPU cấp 592 byte. Cả hai bản cùng bị giới hạn này. Đầu ra khớp trên driver đó vẫn chưa đủ để công bố tỷ số toàn khung.
 
@@ -224,7 +229,7 @@ if ($gate.timing_allowed) {
 }
 ```
 
-Mỗi lượt có 360 frame theo đúng thứ tự 0–359. Frame 0 cho biết chi phí khởi tạo. R0 bỏ frame 0–59 khỏi thống kê, giữ 300 frame 60–359. Sự thay đổi từ 59 sang 60 vẫn được tính.
+Mỗi lượt có 360 frame theo đúng thứ tự 0–359. Frame 0 cho biết chi phí khởi tạo. blackhole-evaluation bỏ frame 0–59 khỏi thống kê, giữ 300 frame 60–359. Sự thay đổi từ 59 sang 60 vẫn được tính.
 
 | Cảnh | Đầu vào | Số lần dựng kỳ vọng B0 / B1 trong 300 frame |
 |---|---|---:|
@@ -283,15 +288,15 @@ Adapter kiểm tra hash và artifact của phiên `b1-v1`, chuyển sang `R0-ske
 | `$derived/validation.csv`, `cases.json` | Mỗi dòng là một cặp trạng thái. JSON cho biết vị trí sai đầu tiên |
 | `$derived/profile.csv`, `runs.csv`, `comparisons.csv`, `scenes.csv`, `overhead.csv` | Lần lượt là profile, lượt chính, từng cặp, tổng hợp cảnh và đối chứng. Chỉ có bảng tương ứng khi có dữ liệu |
 | `$derived/issues.json`, `analysis.json` | Lỗi, lượt bị loại, nguồn, mã thoát và đường dẫn báo cáo từng cảnh |
-| `src/r0/inputs/<id>/<analysis>/<scene>/` | `experiment.json`, hai CSV kiểm chứng, thêm `frames.csv` khi có timing |
-| `src/r0/results/<id>/<analysis>/<scene>/` | Dashboard riêng. R0 dùng `pairs.csv` cho từng cặp, `comparisons.csv` cho tổng hợp |
+| `src/blackhole-evaluation/inputs/<id>/<analysis>/<scene>/` | `experiment.json`, hai CSV kiểm chứng, thêm `frames.csv` khi có timing |
+| `src/blackhole-evaluation/results/<id>/<analysis>/<scene>/` | Dashboard riêng. blackhole-evaluation dùng `pairs.csv` cho từng cặp, `comparisons.csv` cho tổng hợp |
 
-Để gọi lại riêng CLI cho một cảnh mà không chạy renderer, dùng lệnh sau. R0 tự tạo thư mục kết quả mới và in đường dẫn ra console.
+Để gọi lại riêng CLI cho một cảnh mà không chạy renderer, dùng lệnh sau. blackhole-evaluation tự tạo thư mục kết quả mới và in đường dẫn ra console.
 
 ```powershell
 $scene = 'static'
-python src/r0/r0.py benchmark --experiment "inputs/$id/$analysis/$scene/experiment.json"
-if ($LASTEXITCODE -ne 0) { throw 'Check the R0 dashboard and issues' }
+python src/blackhole-evaluation/blackhole_evaluation.py benchmark --experiment "inputs/$id/$analysis/$scene/experiment.json"
+if ($LASTEXITCODE -ne 0) { throw 'Check the blackhole-evaluation dashboard and issues' }
 ```
 
 ## 8. Đánh giá sai số đầu ra B1 so với B0
@@ -387,7 +392,7 @@ Cần **ít nhất 5 cặp hợp lệ cho từng tỷ số ở từng cảnh**. 
 ### 9.2. Phân biệt nhiễu đồng hồ với sai khác đầu ra
 
 - Mỗi lượt timing có 10.000 cặp đọc đồng hồ rỗng trước và 10.000 cặp sau. Sàn `floor_ns` là giá trị lớn nhất trong hai P99 và hai bước dương nhỏ nhất. Xem `clock.csv` và `manifest.json` của lượt.
-- Giữ nguyên mẫu 0 và không trừ sàn. Nếu trung bình không vượt sàn, R0 loại phạm vi đó với `BELOW_RESOLUTION`. Nếu không tìm được bước dương ở một đợt, xem `CLOCK_UNRESOLVED`.
+- Giữ nguyên mẫu 0 và không trừ sàn. Nếu trung bình không vượt sàn, blackhole-evaluation loại phạm vi đó với `BELOW_RESOLUTION`. Nếu không tìm được bước dương ở một đợt, xem `CLOCK_UNRESOLVED`.
 - Xem `overhead.csv` và `instrumentation_sensitive` trong `analysis.json`. Nếu độ lớn trung vị chênh lệch khung primary trừ frame_only của một trong hai bản lớn hơn hoặc bằng độ lớn trung vị chênh lệch khung chính, cần ghi rõ chưa tách được hiệu ứng nhỏ khỏi nhiễu đo. Giá trị null nghĩa là chưa đủ dữ liệu.
 - Nếu `S_grid > 1` nhưng `S_frame` gần 1, báo cả số ms tiết kiệm và xem profile. Nếu `S_frame` bị khóa, chỉ kết luận trong phạm vi CPU đủ điều kiện.
 
@@ -413,7 +418,7 @@ Get-ChildItem -Path "$session/raw/*/manifest.json","$session/controls/*/manifest
 | `INSUFFICIENT_PAIRS` | Xem từng cặp bị loại trong `comparisons.csv`. Chưa công bố tỷ số cho phạm vi đó |
 | `Already attempted` hoặc thư mục đã tồn tại | Chọn ID phiên mới nếu thu lại. Chọn ID phân tích mới nếu chỉ đọc lại raw |
 
-Mã thoát 0 của EXE xác nhận hoàn thành thu. Quyết định sử dụng dữ liệu thuộc về validation và R0. Ví dụ một lượt có thể trả 0 nhưng runner vẫn loại vì cửa sổ mất focus.
+Mã thoát 0 của EXE xác nhận hoàn thành thu. Quyết định sử dụng dữ liệu thuộc về validation và blackhole-evaluation. Ví dụ một lượt có thể trả 0 nhưng runner vẫn loại vì cửa sổ mất focus.
 
 ## 11. Kết thúc và ghi kết luận
 
@@ -438,6 +443,6 @@ Lưu cả thư mục phiên khi cần bàn giao. Git bỏ qua dữ liệu sinh r
 
 - [Thiết kế và bảng điểm đo B1](B1_performance_validation.md)
 - [Nhật ký thực nghiệm Windows và giới hạn đã gặp](B1_verification.md)
-- [Hợp đồng dữ liệu R0](../src/r0/DU_LIEU.md)
-- [Cấu hình chung của R0](../src/r0/configs/protocol.json) và [lịch B1](../benchmarks/b1/protocol.json)
-- [Yêu cầu B-01, B-03, P-01, P-02, E-01, E-02](AGENT_REQUIREMENTS.md) cho phạm vi đề cương trang 1–2 và 4–7
+- [Hợp đồng dữ liệu blackhole-evaluation](../../src/blackhole-evaluation/DU_LIEU.md)
+- [Cấu hình chung của blackhole-evaluation](../../src/blackhole-evaluation/configs/protocol.json) và [lịch B1](../../benchmarks/b1/protocol.json)
+- [Yêu cầu B-01, B-03, P-01, P-02, E-01, E-02](../architecture/AGENT_REQUIREMENTS.md) cho phạm vi đề cương trang 1–2 và 4–7

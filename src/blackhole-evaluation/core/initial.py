@@ -1,0 +1,182 @@
+"""Independent FP64 checks at the initRay hook; no integration for camera pixels.
+Called by blackhole_evaluation.py initial --variant B0 --experiment inputs/.../experiment.json.
+Writes per-ray and grouped CSV tables; raw input is never updated.
+"""
+from collections import Counter
+import math
+import re
+
+import numpy as np
+
+from .files import read_json, require, write_csv
+from .initial_protocol import SPEC, WIDTH, HEIGHT, LIMITS, fp32, read_payload, seal, validate
+from .reference import cartesian, to_spherical, STATE
+
+
+def load(config, root, track, data, rays):
+    exp = read_json(config, strict=True)
+    checksum = exp.pop("experiment_sha256")
+    require(checksum == seal(exp), "EXPERIMENT_HASH")
+    meta = exp["raw"]
+    validate(meta, rays)
+    session, analysis = meta["session_id"], exp["analysis_id"]
+    require(re.fullmatch("[A-Za-z0-9_-]{1,80}", analysis)
+            and config == root/"inputs"/session/analysis/"initial/experiment.json"
+            and exp["initial"] == "initial.csv", "EXPERIMENT_PATH")
+    require(exp["raw_manifest"] == f"benchmarks/results/{session}/raw/{meta['run_id']}/manifest.json"
+            and re.fullmatch("[0-9a-f]{64}", exp["manifest_sha256"]), "RAW_PATH")
+    data["manifest"].update(experiment=exp, session_id=session, analysis_id=analysis,
+                            source=meta["source"], run_id=meta["run_id"], schema=meta["schema"])
+    path = config.with_name("initial.csv")
+    rows = read_payload(path, meta)
+    track(path)
+    return rows
+
+
+def camera_ray(camera, x, y, rs):
+    """Reconstruct in FP64 from the camera UBO, not from the measured direction."""
+    tan = camera["tanHalfFov"]
+    u = (2*(x+.5)/WIDTH - 1)*camera["aspect"]*tan
+    v = (1 - 2*(y+.5)/HEIGHT)*tan
+    direction = u*np.array(camera["right"]) - v*np.array(camera["up"]) + camera["forward"]
+    require(np.linalg.norm(direction) > 0, "ZERO_CAMERA_DIRECTION")
+    return dict(origin=np.array(camera["position"])/rs, direction=direction/np.linalg.norm(direction))
+
+
+def null_check(r, theta, dr, dtheta, dphi, dt, energy):
+    """All arguments use normalized units, before any affine rescaling."""
+    require(r > 1, "HORIZON")
+    f = 1 - 1/r
+    require(f > LIMITS["domain"], "NEAR_HORIZON")
+    require(0 < theta < math.pi and math.sin(theta) > LIMITS["domain"], "POLE")
+    a = dtheta**2 + (math.sin(theta)*dphi)**2
+    s = dr**2/f + r*r*a
+    require(s > 0, "ZERO_TANGENT")
+    dt_null = math.sqrt(s/f)
+    residual = s - f*dt**2
+    eta = abs(residual)/s
+    epsilon = abs(dt-dt_null)/dt_null
+    from_e = energy/f
+    # Identities are controls, never substitutes for measured residuals.
+    control = max(abs(eta-1/r), abs(epsilon-(1-math.sqrt(f))),
+                  abs(dt-math.sqrt(s))/math.sqrt(s), abs(dt-from_e)/dt_null)
+    return dict(f=f, S=s, dT_null=dt_null, N0=residual, eta=eta, epsilon=epsilon,
+                dT_from_E=from_e, dT_gap=abs(dt-from_e), predicted_eta=1/r,
+                predicted_epsilon=1-math.sqrt(f), control_error=control,
+                reproduced=control <= LIMITS["fp32"], null_pass=dt > 0 and eta <= LIMITS["eta"])
+
+
+def momenta(r, theta, dtheta, dphi):
+    sin = math.sin(theta)
+    return r*r*sin*sin*dphi, r*r*math.hypot(dtheta, sin*dphi)
+
+
+def compare_ray(row, ray, stable=True):
+    rs = row["SagA_rs"]
+    origin = np.array([row[k] for k in ("x", "y", "z")])/rs
+    direction = np.array([row[k] for k in ("dx", "dy", "dz")])
+    require(np.linalg.norm(direction) > 0, "ZERO_DIRECTION")
+    require(np.linalg.norm(origin) > 1, "HORIZON")
+    require(math.hypot(*origin[:2]) > LIMITS["domain"]*np.linalg.norm(origin), "POLE")
+    # d(R/rs)/d(lambda_raw/rs) = dR/dlambda_raw. Angles need the factor rs.
+    r, theta, phi = row["r"]/rs, row["theta"], row["phi"]
+    dt, dr = row["dt_dL"], row["dr"]
+    dtheta, dphi = row["dtheta"]*rs, row["dphi"]*rs
+    energy = row["E"]
+    result = null_check(r, theta, dr, dtheta, dphi, dt, energy)
+    lz, angular = momenta(r, theta, dtheta, dphi)
+    measured = dict(r=r, theta=theta, phi=phi, dT=dt, dr=dr, dtheta=dtheta, dphi=dphi,
+                    E=energy, Lz=lz, L=angular)
+    result.update(measured, historical_L_m=row["L"], historical_L=row["L"]/rs)
+    result["origin_error"] = float(np.linalg.norm(origin-ray["origin"]))
+    result["direction_error"] = float(np.linalg.norm(direction-ray["direction"]))
+    result["mapping_pass"] = max(result["origin_error"], result["direction_error"]) <= LIMITS["fp32"]
+    if not stable:
+        return result
+    # Direct E0=1 initial state. No t measurement or zero-length solve_ivp call.
+    x, velocity = cartesian(ray)
+    q = to_spherical(np.array([[*x, *velocity, 0.]]))[0]
+    ref = dict(zip(STATE[1:], map(float, q[1:])))
+    ref["E"] = 1.
+    ref["Lz"], ref["L"] = momenta(ref["r"], ref["theta"], ref["dtheta"], ref["dphi"])
+    errors = []
+    for key, target in ref.items():
+        raw = measured[key]
+        result[key+"_ref"] = target
+        gap = raw-target
+        if key == "phi":
+            gap = math.remainder(gap, 2*math.pi)
+        result[key+"_error"] = abs(gap)
+        if key in ("r", "theta", "phi"):
+            errors.append(abs(gap))
+        elif energy > 0:
+            # One common factor for the entire tangent, E, Lz and L.
+            result[key+"_scaled"] = raw/energy
+            result[key+"_scaled_error"] = abs(raw/energy-target)
+            errors.append(result[key+"_scaled_error"])
+    require(energy > 0, "NONPOSITIVE_ENERGY")
+    result["state_error"] = max(errors)
+    result["state_pass"] = result["state_error"] <= LIMITS["state"]
+    result["physical_pass"] = result["mapping_pass"] and result["null_pass"] and result["state_pass"]
+    return result
+
+
+def summarize(case, rows):
+    valid = [r for r in rows if not r["reason"]]
+    invalid = len(rows)-len(valid)
+    reasons = Counter(r["reason"] for r in rows if r["reason"])
+    summary = dict(case=case, expected=WIDTH*HEIGHT if case == "camera" else 1,
+                   received=len(rows), valid=len(valid), invalid=invalid, reasons=dict(reasons))
+    for key in ("reproduced", "mapping_pass", "null_pass", "state_pass", "physical_pass"):
+        checked = [r[key] for r in valid if key in r]
+        summary[key] = all(checked) if checked and not invalid else None
+        summary[key+"_failures"] = checked.count(False)
+    for key in ("eta", "epsilon", "direction_error", "state_error", "control_error"):
+        values = [r[key] for r in valid if key in r]
+        if values:
+            worst = valid[int(np.argmax(values))]
+            summary.update({key+"_median": float(np.median(values)),
+                            key+"_p95": float(np.percentile(values, 95)), key+"_max": max(values),
+                            key+"_pixel": f"{worst['pixel_x']},{worst['pixel_y']}" if case == "camera" else None})
+    if valid and case != "camera":
+        for key in ("dT", "dT_null", "dT_ref", "N0", "eta", "epsilon", "dT_gap", "state_error"):
+            summary[key] = valid[0].get(key)
+    return summary
+
+
+def rectangular(rows):
+    keys = dict.fromkeys(k for r in rows for k in r)
+    return [dict(keys, **r) for r in rows]
+
+
+def evaluate(rows, rays, stable, data, out):
+    meta = data["manifest"]["experiment"]["raw"]
+    camera = {k: [fp32(x) for x in value] if isinstance(value, list) else fp32(value)
+              for k, value in meta["camera"].items()}
+    groups = {r["case"]: [] for r in rays}
+    groups["camera"] = []
+    for row in rows:
+        detail = {k: row[k] for k in SPEC["keys"]}
+        detail["reason"] = ""
+        try:
+            if row["input"] == "camera":
+                ray = camera_ray(camera, int(row["pixel_x"]), int(row["pixel_y"]), row["SagA_rs"])
+            else:
+                ray = rays[int(row["ray_id"])]
+            detail.update(compare_ray(row, ray, stable))
+        except (ArithmeticError, ValueError) as exc:
+            detail["reason"] = str(exc)
+        groups[row["case_id"]].append(detail)
+    summaries = [summarize(k, v) for k, v in groups.items()]
+    invalid = sum(s["invalid"] for s in summaries)
+    checks = dict(integrity=not invalid, reference=stable,
+                  reproduction=None if invalid else all(s["reproduced"] for s in summaries),
+                  physics=None if invalid or not stable else all(s["physical_pass"] for s in summaries))
+    data["initial"] = dict(checks=checks, groups=summaries, limits=LIMITS, expected=meta["expected"],
+                           received=len(rows), valid=len(rows)-invalid, invalid=invalid,
+                           shader_rs_m=rows[0]["SagA_rs"], cpu_rs_m=rows[0]["cpu_rs"])
+    write_csv(out/"initial_summary.csv", rectangular(summaries))
+    write_csv(out/"initial_errors.csv", rectangular([r for group in groups.values() for r in group]))
+    require(stable, "NOT RUN: nghiệm tham chiếu không qua tự kiểm tra; không chấm cùng tia.")
+    require(not invalid, f"Không thể kết luận: {invalid} tia ngoài miền. Xem initial_summary.csv.")
+    return checks["physics"]

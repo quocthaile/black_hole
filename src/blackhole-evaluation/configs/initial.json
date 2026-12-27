@@ -1,0 +1,17 @@
+{
+  "version": "blackhole-evaluation.initial.v1",
+  "variant": "B0",
+  "compute": [200, 150],
+  "coordinates": "+z polar; phi=atan2(y,x); pixel center (x+0.5,y+0.5); dir=normalize(u*right-v*up+forward)",
+  "units": {
+    "position": "m", "r": "m", "SagA_rs": "m", "cpu_rs": "m",
+    "direction": "1", "theta": "rad", "phi": "rad", "dr": "1",
+    "dtheta": "rad/m", "dphi": "rad/m", "E": "1", "L": "m",
+    "dt_dL": "1", "lambda": "lambda_raw/r_s", "fov": "deg"
+  },
+  "keys": ["case_id","ray_id","input","pixel_x","pixel_y","step","lambda"],
+  "fp32": ["x","y","z","dx","dy","dz","r","theta","phi","dr","dtheta","dphi","E","L","dt_dL","SagA_rs"],
+  "tail": ["cpu_rs","status","reason"],
+  "nullable": {"pixel_x":"directed", "pixel_y":"directed", "reason":"OK"},
+  "limits": {"fp32": 0.00002, "eta": 0.0001, "state": 0.0001, "domain": 0.00001}
+}

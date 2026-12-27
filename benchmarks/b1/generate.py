@@ -7,7 +7,7 @@ import difflib
 from pathlib import Path
 import re
 
-from common import (B1, P, HERE, ROOT, SOURCES, STAGES, digest, git, hash_bytes,
+from common import (B1, P, HERE, ROOT, PROTOCOL, SOURCES, STAGES, digest, git, hash_bytes,
                     identity, lf, require, write_json)
 
 
@@ -225,7 +225,7 @@ catch (const std::exception& error) {
 def products(variant, hashes):
     source = lf((SOURCES[variant] / "black_hole.cpp").read_bytes()).decode()
     files = [*HERE.glob("*.hpp"), HERE/"generate.py", HERE/"common.py", HERE/"targets.cmake",
-             HERE/"protocol.json", ROOT/"src/r0/configs/protocol.json"]
+             HERE/"protocol.json", PROTOCOL]
     inputs = {str(p.relative_to(ROOT).as_posix()): digest(p) for p in files}
     build_id = identity([variant, hashes, inputs])
     prefix = (f'#define B1_BUILD_ID "{build_id}"\n'

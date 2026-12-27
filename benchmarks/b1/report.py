@@ -183,8 +183,8 @@ def render(session, out):
         html.append("</section>")
     for scene, link in summary["reports"].items():
         url = Path(link["path"]).as_uri()
-        html.append(f'<p><a href="{escape(url)}">R0 · {scene}</a></p>')
-        md.append(f"[R0 · {scene}]({url})")
+        html.append(f'<p><a href="{escape(url)}">blackhole-evaluation · {scene}</a></p>')
+        md.append(f"[blackhole-evaluation · {scene}]({url})")
     (out/"report.md").write_text("\n\n".join(md)+"\n", encoding="utf-8")
     (out/"dashboard.html").write_text("".join(html)+"</main></html>", encoding="utf-8")
 

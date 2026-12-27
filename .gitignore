@@ -160,6 +160,12 @@ build/*
 !/src/r0/results/.gitkeep
 /src/r0/.venv/
 
+/src/blackhole-evaluation/.venv/
+/src/blackhole-evaluation/inputs/*
+!/src/blackhole-evaluation/inputs/.gitkeep
+/src/blackhole-evaluation/results/*
+!/src/blackhole-evaluation/results/.gitkeep
+
 # Python bytecode
 __pycache__/
 *.pyc

@@ -7,8 +7,8 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-R0 = ROOT / "src/r0"
-sys.path.insert(0, str(R0))
+EVALUATION = ROOT / "src/blackhole-evaluation"
+sys.path.insert(0, str(EVALUATION))
 from core import grid, timing
 from core.files import digest, read_json, write_json, read_csv, write_csv, require, PROTOCOL
 

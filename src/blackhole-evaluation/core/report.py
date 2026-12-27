@@ -23,6 +23,8 @@ def cell(x):
     if type(x) is bool or (isinstance(x, str) and x in ("PASS", "FAIL")):
         return ('<b class="ok">Đạt</b>' if x in (True, "PASS")
                 else '<b class="bad">Lỗi</b>')
+    if isinstance(x, dict):
+        return escape(", ".join(f"{k}: {v}" for k, v in x.items()) or "—")
     if x is None:
         return "—"
     if isinstance(x, float):
@@ -62,17 +64,75 @@ def chart(rows):
     return "".join(parts)
 
 
+def initial_sections(data, section):
+    result = data.get("initial")
+    if not result:
+        section("B0 · Không đủ dữ liệu", "<p>Toàn vẹn: chưa xác nhận. Tham chiếu, tái hiện và vật lý: NOT RUN. Xem lỗi bên dưới.</p>")
+        return
+    exp = data["manifest"]["experiment"]
+    raw = exp["raw"]
+    checks = result["checks"]
+    names = dict(integrity="Toàn vẹn và độ phủ", reference="Tự kiểm tra tham chiếu",
+                 reproduction="Tái hiện dự báo B0", physics="Vật lý B0")
+    verdict = [dict(test=label, status="NOT RUN" if checks[k] is None else
+                    ("PASS · Đạt" if checks[k] else "FAIL · Không đạt")) for k, label in names.items()]
+    body = table(verdict, dict(test="Phép kiểm tra", status="Kết quả"))
+    source = "GPU · " + raw.get("gl_renderer", "") if raw["source"] == "gpu" else "FIXTURE · Không phải phép đo GPU"
+    body += "<p>"+escape(source+" · "+raw["session_id"]+" / "+exp["analysis_id"])+"</p>"
+    body += "<p>Nguồn: <code>"+escape(exp["raw_manifest"])+"</code></p>"
+    if "image" in raw:
+        body += f'<p>RGBA8 khác {raw["image"]["different_pixels"]} pixel · {escape(raw["gl_status"])}.'
+        if raw["image"]["diagnostic_only"]:
+            body += " UBO thiếu dung lượng: đối chiếu ảnh chỉ dùng chẩn đoán."
+        body += "</p>"
+    body += ('<p><a href="manifest.json">Manifest</a> · <a href="initial_summary.csv">Tổng hợp</a>'
+             ' · <a href="initial_errors.csv">Sai số từng tia</a></p>')
+    section("B0 tại λ = 0", body)
+    groups = result["groups"]
+    limits = result["limits"]
+    body = table(groups, dict(case="Nhóm", expected="Cần", received="Nhận", valid="Hợp lệ",
+                 invalid="Ngoài miền", reasons="Lý do", mapping_pass="Đầu vào", reproduced="Dự báo",
+                 null_pass="Null", state_pass="Cùng tia"))
+    if checks["physics"] is not None:
+        body += (f'<p>Trong {result["valid"]} tia hợp lệ: '
+                 f'{sum(g["null_pass_failures"] for g in groups)} tia không đạt null, '
+                 f'{sum(g["state_pass_failures"] for g in groups)} tia không đạt kiểm tra cùng tia.</p>')
+    body += (f'<p>rₛ shader = {result["shader_rs_m"]:.12g} m · CPU = {result["cpu_rs_m"]:.12g} m.</p>'
+             f'<p>Kiểm tra FP32 và ánh xạ ≤ {limits["fp32"]}; vật lý: η ≤ {limits["eta"]}, '
+             f'sai số trạng thái sau chuẩn hóa ≤ {limits["state"]}. Góc tính bằng radian, r theo rₛ.</p>')
+    section("Độ phủ và ngưỡng", body)
+    body = table([r for r in groups if r["case"] != "camera" and r["valid"]],
+                 dict(case="Tia", dT="Ṫ B0", dT_null="Ṫ null", dT_ref="Ṫ cùng tia",
+                      N0="N₀", eta="η₀", epsilon="εṪ", dT_gap="|Ṫ − E/f|", state_error="Δ sau chia E"))
+    body += ("<p>Ṫ null giữ phần không gian B0. Ṫ cùng tia dùng quan sát viên tĩnh, E₀ = 1. "
+             "Chỉ bảng cùng tia mới chia toàn bộ tiếp tuyến B0 cho E. Không suy ra độ lệch quỹ đạo hay ảnh.</p>")
+    section("Tia chỉ định · giá trị không thứ nguyên", body)
+    camera = next(r for r in groups if r["case"] == "camera")
+    metrics = []
+    for key, label in [("eta", "η₀"), ("epsilon", "εṪ"), ("direction_error", "Hướng pixel"),
+                       ("state_error", "Trạng thái / E"), ("control_error", "Dự báo B0")]:
+        metrics.append(dict(metric=label, **{k: camera.get(key+"_"+k) for k in ("median", "p95", "max", "pixel")}))
+    for row in metrics:
+        for key in ("median", "p95", "max"):
+            if row[key] is not None:
+                row[key] = f'{row[key]:.9g}'
+    section("Camera · sai số", table(metrics, dict(metric="Đại lượng", median="Trung vị", p95="P95",
+                                                max="Lớn nhất", pixel="Pixel (x,y)")))
+
+
 def html(data):
     m = data["manifest"]
     parts = ['<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">',
-             '<title>Black Hole · Kiểm chứng R0</title><style>'+STYLE+'</style><main>',
-             '<header><div class="tag">Black Hole &nbsp; / &nbsp; R0 &nbsp; · &nbsp; '+escape(m["command"])+'</div>',
+             '<title>blackhole-evaluation · '+escape(m["command"])+'</title><style>'+STYLE+'</style><main>',
+             '<header><div class="tag">Black Hole &nbsp; / &nbsp; blackhole-evaluation &nbsp; · &nbsp; '+escape(m["command"])+'</div>',
              '<h1>Kiểm chứng kết quả mô phỏng</h1><p>'+escape(m["scope"])+'</p></header>']
     idx = 0
     def section(title, body):
         nonlocal idx
         idx += 1
         parts.append(f'<section><h2><span>{idx:02}</span>{title}</h2>{body}</section>')
+    if m["command"] == "initial":
+        initial_sections(data, section)
     if "grid" in data:
         g = data["grid"]
         experiment = m.get("experiment", {})
@@ -94,7 +154,7 @@ def html(data):
         body += table(data["reference"], dict(case="Tia", samples="Mốc kiểm tra", checkpoints="Mốc xuất",
                   max_control_xyz="Chênh XYZ", max_exact="Giải tích", max_N="max |N|", passed="Kết quả"))
         body += '<p class="note">Tia nghiêng dùng đối chiếu số. Dấu gạch ngang chỉ giá trị chưa có hoặc không áp dụng.</p>'
-        section("R0 · Độ ổn định của nghiệm tham chiếu", body)
+        section("Độ ổn định của nghiệm tham chiếu", body)
     if "sweep" in data:
         body = '<p>Sai số vị trí lớn nhất trên 17 mốc λ của tia nghiêng, theo đơn vị rₛ. Trục đứng dùng thang logarit. Trục ngang là bước h.</p>'
         body += chart(data["sweep"])

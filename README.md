@@ -1,22 +1,65 @@
 # black_hole
 
-This branch preserves B0 and the B1 CPU hot path in separate executables.
-The development target starts from B1 and still uses Forward Euler.
-[Design notes for B1](docs/design/B1_design.md) record the earlier fixed-step
-Dormand–Prince implementation, its test cases and the changes needed to reuse it.
+[Phiên bản mô phỏng](#versions) · [Công cụ đánh giá](#evaluation) · [Hướng dẫn Collector](docs/benckmark/HUONG_DAN_BENCHMARK_B1.md) · [Build](#build)
 
-## B1 measurement and validation
+<a id="versions"></a>
 
-Use the [PowerShell workflow](docs/B1_performance_validation.md#9-quy-trình-powershell)
-to build the nine optional targets, validate both snapshots and export each
-scene to [src/r0/](src/r0/README.md). The default build keeps
-`BLACK_HOLE_B1_BENCHMARK=OFF`. Only the opt-in build needs Python 3.10+.
-The benchmark uses B1 for the CPU hot path snapshot.
+## Các phiên bản mô phỏng Black Hole (B0–B3)
 
-The runner records raw evidence in `benchmarks/results/<session_id>/`.
-The R0 adapter verifies the files, invokes the CLI and builds dashboards
-without manual CSV editing. Main timing requires a valid gate and driver
-evidence. Check CPU and frame eligibility separately.
+| Mốc | Tên chính thức | Mục tiêu hoặc thay đổi | Trạng thái | Bằng chứng trong repo |
+|---|---|---|---|---|
+| B0 | Historical Baseline | Giữ renderer lịch sử, dựng lại lưới mỗi khung; GPU dùng Forward Euler | Snapshot khóa | [Mã B0](src/baseline/black_hole.cpp) · [shader](src/baseline/geodesic.comp) |
+| B1 | CPU Hot Path Optimization | Tái sử dụng lưới và vị trí uniform, giữ shader Euler | Snapshot khóa, có kiểm tra hồi quy | [Mã B1](src/cpu_hotpath/black_hole.cpp) · [nhật ký](docs/benckmark/B1_verification.md) |
+| B2 | Corrected Fixed-step DP5 | Sửa điều kiện đầu và dùng bước cố định DP5 | Có nguyên mẫu lịch sử; chưa tích hợp | [Ghi chú nguyên mẫu](docs/design/B1_design.md) |
+| B3 | Adaptive Geodesic Marching | Điều khiển bước theo ước lượng sai số cục bộ | Yêu cầu nghiên cứu; chưa tích hợp | [H-02](docs/architecture/AGENT_REQUIREMENTS.md#h-02-adaptive-geodesic-marching) |
+
+<a id="evaluation"></a>
+
+## `blackhole-evaluation` — Chương trình kiểm thử và đánh giá mô phỏng Black Hole
+
+[Hướng dẫn và bảng chức năng](src/blackhole-evaluation/README.md#commands) · [Thiết kế và công thức](src/blackhole-evaluation/THIET_KE.md) · [Data Protocol](src/blackhole-evaluation/DU_LIEU.md)
+
+`blackhole-evaluation` là chương trình Python chạy ngoại tuyến, không phải một mốc mô phỏng.
+Nó tự tạo nghiệm giải tích và nghiệm số DOP853 FP64 từ điều kiện đầu, hoặc phân tích tệp đã đóng
+do C++ Collector thu khi renderer chạy. Python không nằm trong vòng lặp render.
+Mỗi kết luận gắn với phiên bản, bộ ca, cấu hình, ngưỡng và nguồn dữ liệu cụ thể.
+Có thể kiểm tra và phân tích lại cùng raw mà không chạy lại renderer.
+
+```mermaid
+flowchart TD
+    A["Điều kiện đầu và bộ ca"] --> B["B0 hoặc B1 theo thí nghiệm"]
+    B --> C["C++ Collector"]
+    C --> D["Raw và manifest"]
+    D --> E["Adapter và Data Protocol"]
+    subgraph Eval["blackhole-evaluation"]
+        F["Giải tích và DOP853 FP64"] --> K{"Tự kiểm tra nghiệm chuẩn"}
+        K -->|Đạt| G["Vật lý tại λ = 0 hoặc checkpoint có sẵn"]
+        H["Kiểm tra dữ liệu"] --> G
+        H --> I["Hồi quy và hiệu năng B0/B1"]
+        G --> J["Báo cáo theo phép thử"]
+        I --> J
+        K --> J
+    end
+    A --> F
+    E --> H
+    L["CSV B2/B3 nếu được cung cấp"] --> H
+```
+
+Từ gốc repo, dùng Python 3.12 với [dependencies](src/blackhole-evaluation/requirements.txt).
+Lệnh `cpu` chỉ cần thư viện chuẩn; `reference` không cần GPU.
+
+```powershell
+python src/blackhole-evaluation/blackhole_evaluation.py cpu
+if ($LASTEXITCODE) { throw 'cpu' }
+python src/blackhole-evaluation/blackhole_evaluation.py reference
+if ($LASTEXITCODE) { throw 'reference' }
+```
+
+- [Thu và phân tích B0](src/blackhole-evaluation/README.md#initial) tại λ = 0: kiểm tra điều kiện null và so cùng tia vật lý ngay sau `initRay()`. Không đo sai số tích lũy.
+- [Benchmark B0/B1](docs/benckmark/B1_performance_validation.md#9-quy-trình-powershell): kiểm lưới, ma trận và ảnh. Chỉ công bố tốc độ theo từng phạm vi đủ điều kiện. Đầu ra khớp không chứng minh nghiệm đúng.
+- `compare` chỉ đọc 83 mốc của ba tia theo hợp đồng B2/B3, không xác nhận renderer hay toàn ảnh. `demo` minh họa bằng hồ sơ lịch sử và nghiệm CPU.
+
+Mặc định `BLACK_HOLE_B1_BENCHMARK=OFF`. Khi bật, chín target đo B1 và target thu riêng `B0_initial` được sinh trong cây build. Target phát triển `BlackHole3D` bắt đầu từ B1, không thay thế snapshot. [Runner](benchmarks/b1/run.py) lưu phiên tách biệt trong `benchmarks/results/`; adapter tạo hồ sơ và dashboard theo ID mới, không sửa CSV bằng tay.
 
 ## Source layout and baseline provenance
 
@@ -25,6 +68,8 @@ CMakeLists.txt
 README.md
 vcpkg.json
 src/
+  blackhole-evaluation/
+    blackhole_evaluation.py
   black_hole.cpp
   cpu_hotpath/
     black_hole.cpp
@@ -71,12 +116,12 @@ development shaders, which need to change for B1.
 
 In both snapshots, the GPU function `rk4Step()` performs one Forward Euler
 update. The archived CPU file uses four-stage RK4. See the historical
-[architecture](docs/baseline_architecture.md) and
-[numerical audit](docs/baseline_numerical_audit.md) for limitations.
+[architecture](docs/design/baseline_architecture.md) and
+[numerical audit](docs/design/baseline_numerical_audit.md) for limitations.
 
 ## Build
 
-The [build workflow](docs/build-workflow.md) uses CMake 4.2+, C++20, GLFW, GLEW, GLM and OpenGL.
+The [build workflow](docs/architecture/build-workflow.md) uses CMake 4.2+, C++20, GLFW, GLEW, GLM and OpenGL.
 The 3D runtime requires OpenGL 4.3 with compute shaders. The 2D and CPU reference
 files are archived sources without build targets. MSVC builds use `/utf-8`
 to preserve original Unicode identifiers.

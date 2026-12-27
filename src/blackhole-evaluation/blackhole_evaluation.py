@@ -1,4 +1,4 @@
-"""Điểm vào duy nhất cho R0. Chạy python r0.py --help."""
+"""blackhole-evaluation • Chạy python blackhole_evaluation.py demo để tạo dashboard trong results/."""
 import argparse
 import csv
 from datetime import datetime, timezone
@@ -13,44 +13,52 @@ SCOPES = {
     "demo": "Dữ liệu lưới lịch sử và ba tia tính trên CPU. Chưa chạy renderer.",
     "cpu": "Kiểm tra lại hồ sơ B0/B1 lưu trữ từ Mesa tại 2c2a34b.",
     "reference": "Nghiệm số độc lập, hai ca giải tích và phép thử hội tụ CPU.",
+    "initial": "B0 · λ = 0 sau initRay, trước Euler. Không đo sai số tích lũy hay tốc độ.",
     "benchmark": "Dữ liệu B0/B1 nhập từ một thí nghiệm riêng.",
     "compare": "Kiểm tra ba đoạn quỹ đạo cơ sở từ CSV. Chưa đánh giá giao điểm hoặc toàn ảnh."
 }
 
 
 def parse_args():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(prog="blackhole-evaluation", description=__doc__)
     parser.add_argument("command", nargs="?", default="demo", choices=SCOPES)
-    parser.add_argument("--experiment", help="benchmark • đường dẫn tới experiment.json")
-    parser.add_argument("--variant", choices=("B2", "B3"), help="compare • bản cần chấm")
+    parser.add_argument("--experiment", help="benchmark, initial • đường dẫn tới experiment.json")
+    parser.add_argument("--variant", choices=("B0", "B2", "B3"), help="initial: B0; compare: B2 hoặc B3")
     parser.add_argument("--csv", help="compare • tệp mốc chung")
     parser.add_argument("--out", help="Thư mục mới trong results/, ví dụ results/lan-01")
     a = parser.parse_args()
-    if (a.command == "benchmark") != bool(a.experiment):
-        parser.error("Chỉ benchmark dùng và cần --experiment")
-    if a.command == "compare" and not (a.variant and a.csv):
-        parser.error("compare cần --variant và --csv")
-    if a.command != "compare" and (a.variant or a.csv):
-        parser.error("Chỉ compare dùng --variant và --csv")
+    if (a.command in ("benchmark", "initial")) != bool(a.experiment):
+        parser.error("Chỉ benchmark và initial dùng và cần --experiment")
+    if a.command == "initial":
+        if a.variant != "B0" or a.csv:
+            parser.error("initial cần --variant B0 và không dùng --csv")
+    elif a.command == "compare":
+        if a.variant not in ("B2", "B3") or not a.csv:
+            parser.error("compare cần --variant B2 hoặc B3 và --csv")
+    elif a.variant or a.csv:
+        parser.error("Chỉ initial và compare dùng --variant; chỉ compare dùng --csv")
     return a
 
 
 def execute(a, out, data):
     m = data["manifest"]
+    def input_path(name, base=None):
+        return local(name, base)
+
     def track(path):
-        m["inputs"][str(path.relative_to(ROOT).as_posix())] = digest(path)
+        m["inputs"][path.relative_to(ROOT).as_posix()] = digest(path)
         return path
     protocol = read_json(track(PROTOCOL))
     m["protocol"] = protocol["version"]
     passed = True
     if a.command in ("cpu", "demo", "benchmark"):
         if a.command == "benchmark":
-            config = track(local(a.experiment))
+            config = track(input_path(a.experiment))
             experiment = read_json(config)
             m["experiment"] = experiment
             timing.validate_manifest(experiment, protocol)
             def source(key):
-                path = local(experiment[key], config.parent)
+                path = input_path(experiment[key], config.parent)
                 require(path.is_relative_to(config.parent), "Tệp thí nghiệm phải nằm cùng cây với JSON")
                 if "collector" in experiment:
                     template = ROOT/"examples"/(key+".template.csv")
@@ -77,7 +85,7 @@ def execute(a, out, data):
             for key in ("runs", "ratios", "comparisons", "pairs", "metrics"):
                 write_csv(out/(key+".csv"), t.get(key))
             passed &= t["passed"]
-    if a.command in ("demo", "reference", "compare"):
+    if a.command in ("demo", "reference", "compare", "initial"):
         import numpy as np
         import scipy
         from core.reference import reference
@@ -85,16 +93,26 @@ def execute(a, out, data):
         from core.compare import compare, COLUMNS
         m.update(numpy=np.__version__, scipy=scipy.__version__)
         with np.errstate(over="raise", invalid="raise", divide="raise"):
-            summary, points = reference(read_json(track(RAYS)), protocol)
+            rays = read_json(track(RAYS))
+            m["reference_config"] = {k: protocol[k] for k in ("tight", "control", "limits")}
+            if a.command == "initial":
+                from core import initial, initial_protocol
+                m.update(variant=a.variant, protocol=initial_protocol.SPEC["version"])
+                track(initial_protocol.SPEC_FILE)
+                config = track(input_path(a.experiment))
+                rows = initial.load(config, ROOT, track, data, rays)
+            summary, points = reference(rays, protocol)
             data["reference"] = summary
             write_csv(out/"reference.csv", summary)
             write_csv(out/"checkpoints.csv", points)
             stable = all(r["passed"] for r in summary)
+            if a.command == "initial":
+                return initial.evaluate(rows, rays, stable, data, out)
             if not stable:
-                data["issues"].append("R0 vượt ngưỡng. Dừng chấm solver và thử hội tụ.")
+                data["issues"].append("Nghiệm tham chiếu vượt ngưỡng. Dừng chấm solver và thử hội tụ.")
                 return False
             if a.command == "compare":
-                rows = read_csv(track(local(a.csv)), COLUMNS)
+                rows = read_csv(track(input_path(a.csv)), COLUMNS)
                 m["variant"] = a.variant
                 solvers, errors = compare(a.variant, rows, points, protocol["limits"])
                 data["solvers"] = solvers
@@ -113,15 +131,16 @@ def main():
     out = local(a.out or f"results/{a.command}-{now:%Y%m%d-%H%M%S-%f}")
     require(out != ROOT/"results" and out.is_relative_to(ROOT/"results"), "Dùng --out results/tên-mới")
     out.mkdir(parents=True, exist_ok=False)
-    m = dict(command=a.command, scope=SCOPES[a.command], utc=now.isoformat(),
+    m = dict(tool="blackhole-evaluation", tool_version="1.0", data_root=ROOT.name,
+             command=a.command, scope=SCOPES[a.command], utc=now.isoformat(),
              python=platform.python_version(), platform=platform.system()+" "+platform.machine(),
              protocol="?", inputs={}, code={p.relative_to(ROOT).as_posix(): digest(p)
-             for p in [ROOT/"r0.py", *sorted((ROOT/"core").glob("*.py"))]})
+             for p in [ROOT/"blackhole_evaluation.py", *sorted((ROOT/"core").glob("*.py"))]})
     data = dict(manifest=m, issues=[])
     try:
         data["passed"] = execute(a, out, data)
         code = 0 if data["passed"] else 1
-    except (ValueError, TypeError, KeyError, OSError, ArithmeticError, ImportError, AttributeError, csv.Error) as exc:
+    except (ValueError, TypeError, KeyError, IndexError, OSError, ArithmeticError, ImportError, AttributeError, csv.Error) as exc:
         msg = str(exc)
         if isinstance(exc, ImportError):
             msg += " • Cài requirements.txt bằng trình thông dịch đang dùng."
@@ -131,13 +150,13 @@ def main():
     write_json(out/"manifest.json", m)
     write_json(out/"dashboard.json", data)
     (out/"dashboard.html").write_text(report.html(data), encoding="utf-8")
-    print(["PASS", "FAIL", "INVALID"][code], "|", a.command, "|", out/"dashboard.html")
+    print(["PASS", "FAIL", "INVALID"][code], "|", m["tool"], a.command, "|", out/"dashboard.html")
     for issue in data["issues"]:
         print(issue)
     return code
 
 
-if __name__ == "__main__":
+def cli():
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
         sys.stderr.reconfigure(encoding="utf-8")
@@ -146,3 +165,7 @@ if __name__ == "__main__":
     except (ValueError, OSError) as exc:
         print(f"INVALID | {exc}", file=sys.stderr)
         sys.exit(2)
+
+
+if __name__ == "__main__":
+    cli()

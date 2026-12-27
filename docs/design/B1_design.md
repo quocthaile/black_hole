@@ -1,6 +1,6 @@
-# Thiết kế B1 · Ghi chú tính toán DP5
+# B1 hiện hành và nguyên mẫu DP5 lịch sử
 
-**Phạm vi.** B1 giữ tối ưu CPU và Forward Euler. B1 dự kiến dùng cùng đường xử lý CPU với bộ tích phân Dormand–Prince bậc 5 bước cố định trên GPU. Các công thức bên dưới được lấy từ bản thử nghiệm, chưa được tích hợp vào target phát triển B1. Xem [yêu cầu B-02, H-01, H-03 và H-05](AGENT_REQUIREMENTS.md).
+**Phạm vi.** Theo [bảng B0–B3](../../README.md#versions), B1 hiện hành là **CPU Hot Path Optimization** và giữ Forward Euler. Nhánh thử nghiệm từng dùng tên B1 cho DP5; nay hướng phát triển đó thuộc B2 · Corrected Fixed-step DP5. Các công thức DP5 dưới đây không mô tả renderer B1 hiện tại. Xem [B-02, H-01, H-03, H-05](../architecture/AGENT_REQUIREMENTS.md).
 
 ## 1. Điểm xuất phát
 
@@ -8,13 +8,14 @@
 |---|---|---|
 | B0 | `BlackHole3D_baseline` với source trong `src/baseline/` | Giữ nguyên để so sánh lịch sử. |
 | B1 | `BlackHole3D_cpu_hotpath` với source trong `src/cpu_hotpath/` | Giữ nguyên để tách ảnh hưởng tối ưu CPU. |
-| Development | `BlackHole3D` dùng `src/black_hole.cpp` và `shaders/` | Phát triển B1 tại đây. Ở [d1965d0][base], bốn tệp này trùng B1 sau khi chuẩn hóa CRLF/LF. |
-| B1 thử nghiệm | [research/blackhole-b1-dp5 tại d0861d4][old] | Tra cứu công thức, giao diện C++/GLSL, event và trace. |
-| R0 trong bản thử nghiệm | [`b1_reference.py`, dòng 14–63][r0] | Python, Cartesian FP64, DOP853. Đây là hàm tham chiếu được gọi khi kiểm định. |
+
+Target phát triển `BlackHole3D` không phải mốc đối chứng. Ở [d1965d0][base] mã của nó trùng B1 sau chuẩn hóa CRLF/LF.
+
+**Nguồn gốc nghiệm tham chiếu.** [Nguyên mẫu DP5 tại d0861d4][old] dùng [`b1_reference.py`, dòng 14–63][reference] để giải Cartesian FP64 bằng DOP853. [blackhole-evaluation](../../src/blackhole-evaluation/README.md) cung cấp nghiệm hiện hành, không phải phiên bản mô phỏng.
 
 B1 gọi [`rk4Step()`][euler] với một lần `geodesicRHS()` mỗi bước, tức Forward Euler. [`initGrid()`, `gridChanged()` và `generateGrid()`][grid] giữ lại dữ liệu grid giữa các frame. [Bản DP5 cũ][oldgrid] tạo lại cả vertex lẫn index trong `generateGrid()` mỗi frame. Vì vậy, giữ vòng lặp và phần grid của B1 khi chuyển phần tính tia. Chép đè toàn bộ `src/black_hole.cpp` từ bản thử nghiệm sẽ làm mất tối ưu này.
 
-Bộ M0 trong [bản lưu trước khi dọn][m0] đo `MsBetweenPresents` bằng PresentMon. `verify_baseline.py` kiểm tra cả 7 tệp B0 và 3 shader development, nên việc sửa shader để làm B1 cũng làm thay đổi kết quả kiểm tra. Dùng [lệnh Git kiểm tra riêng B0 và B1](../README.md#checking-b0-and-b1) sau khi gỡ M0.
+Bộ M0 trong [bản lưu trước khi dọn][m0] đo `MsBetweenPresents` bằng PresentMon. `verify_baseline.py` kiểm tra cả 7 tệp B0 và 3 shader development, nên việc sửa shader để làm B2 cũng làm thay đổi kết quả kiểm tra. Dùng [lệnh Git kiểm tra riêng B0 và B1](../../README.md#checking-b0-and-b1) sau khi gỡ M0.
 
 ## 2. Từ pixel đến trạng thái ban đầu
 
@@ -70,7 +71,7 @@ y_0=\left(0,r,\theta,\phi,\frac1f,n_r,\frac{n_\theta}{r\sqrt f},
 \frac{n_\phi}{r\sin\theta\sqrt f}\right).
 $$
 
-Đặt $A=\dot\theta^2+\sin^2\theta\,\dot\phi^2$ và $Q=\dot r^2/f+r^2 A$. Tại điểm đầu $Q_0=(n_r^2+n_\theta^2+n_\phi^2)/f=1/f$. Điều kiện null cho $\dot T_0=\sqrt{Q_0/f}=1/f$. B1 đang dùng $\sqrt{Q_0}$ trong [`dt_dL`][b1init] với cách chiếu hướng khác. Khi chuyển sang B1 phải sửa đồng bộ cả khởi tạo đạo hàm góc, thời gian và đơn vị.
+Đặt $A=\dot\theta^2+\sin^2\theta\,\dot\phi^2$ và $Q=\dot r^2/f+r^2 A$. Tại điểm đầu $Q_0=(n_r^2+n_\theta^2+n_\phi^2)/f=1/f$. Điều kiện null cho $\dot T_0=\sqrt{Q_0/f}=1/f$. B1 đang dùng $\sqrt{Q_0}$ trong [`dt_dL`][b1init] với cách chiếu hướng khác. Khi chuyển sang B2 phải sửa đồng bộ cả khởi tạo đạo hàm góc, thời gian và đơn vị.
 
 ## 3. Phương trình và bước DP5
 
@@ -114,7 +115,7 @@ Một bước DP5 hoàn chỉnh dùng **6 lần gọi RHS**. `stage = 7` kiểm 
 
 **Cần chuyển C++ và GLSL cùng nhau.** Đối chiếu [các block phía CPU][blocks] với [khai báo GLSL][layout]. `createBlock()` kiểm tra kích thước và binding sau khi link.
 
-| Dữ liệu thử nghiệm | Binding | Kích thước | Lưu ý khi đưa sang B1 |
+| Dữ liệu thử nghiệm | Binding | Kích thước | Lưu ý khi đưa sang B2 |
 |---|---:|---:|---|
 | `CameraBlock` / `Camera` | 1 | 96 byte | `std140`, bốn `vec4`, FOV, aspect, thông số bước, ngưỡng và `traceMode` |
 | `DiskBlock` / `Disk` | 2 | 16 byte | Hai bán kính theo $r_s$ và padding |
@@ -138,7 +139,7 @@ Dùng cùng điều kiện đầu, cùng chuẩn hóa và cùng $\lambda$ khi đ
 | Phương pháp | Dữ liệu đối chiếu | Đại lượng kiểm tra |
 |---|---|---|
 | Analytical solution | [`radial` và `circle`][analytic] trên $0\le\lambda\le1$ | `radial` có $r=5-\lambda$, $T=\lambda+\ln(4/(4-\lambda))$. `circle` có $r=1.5$, $T=3\lambda$, $\phi=2\lambda/\sqrt3$. Cả hai có $F_r(0)=0$. |
-| Numerical reference | [`reference()`][r0] tích phân Cartesian bằng DOP853 FP64, dùng dense output tại $\lambda$ của trace | So sánh xyz, 8 thành phần và góc lệch. So sánh $\phi$ theo modulo $2\pi$. Đối chiếu hai cấu hình R0 trước khi dùng. |
+| Numerical reference | [`reference()`][reference] tích phân Cartesian bằng DOP853 FP64, dùng dense output tại $\lambda$ của trace | So sánh xyz, 8 thành phần và góc lệch. So sánh $\phi$ theo modulo $2\pi$. Đối chiếu hai cấu hình tham chiếu trước khi dùng. |
 | Physical invariants | [`invariants()`][inv] tính lại từ từng dòng trace hợp lệ | Báo $\lvert N\rvert$, $\lvert N-N_0\rvert$, $\lvert E-E_0\rvert$, $\lvert L_z-L_{z0}\rvert$, $\lvert L-L_0\rvert$. Kiểm tra riêng trạng thái ban đầu vì drift nhỏ vẫn có thể đi kèm sai số khởi tạo. |
 
 $$
@@ -146,18 +147,18 @@ N=-f\dot T^2+\dot r^2/f+r^2 A,\quad E=f\dot T,\quad
 L_z=r^2\sin^2\theta\,\dot\phi,\quad L=r^2\sqrt A.
 $$
 
-R0 lấy $\mathbf v_0=\mathbf n_{\rm radial}+(\mathbf n-\mathbf n_{\rm radial})/\sqrt{f_0}$ với $\mathbf n$ là hướng đơn vị, $\mathbf n_{\rm radial}=(\mathbf n\cdot\mathbf e_r)\mathbf e_r$. Đặt $L^2=\lVert\mathbf x_0\times\mathbf v_0\rVert^2$. Hệ Cartesian chuẩn hóa của R0 dùng $\mathbf x''=-3L^2\mathbf x/(2r^5)$ và $T'=r/(r-1)$. Hai cấu hình `(rtol, atol, max_step)` là `(3e-14, 3e-15, 1/32)` và `(1e-12, 1e-13, 1/8)`. [`fixed_dp5()`][control] là phép kiểm tra DP5 riêng trên CPU FP64.
+Nghiệm chuẩn lấy $\mathbf v_0=\mathbf n_{\rm radial}+(\mathbf n-\mathbf n_{\rm radial})/\sqrt{f_0}$ với $\mathbf n$ là hướng đơn vị, $\mathbf n_{\rm radial}=(\mathbf n\cdot\mathbf e_r)\mathbf e_r$. Đặt $L^2=\lVert\mathbf x_0\times\mathbf v_0\rVert^2$. Hệ Cartesian chuẩn hóa của nghiệm chuẩn dùng $\mathbf x''=-3L^2\mathbf x/(2r^5)$ và $T'=r/(r-1)$. Hai cấu hình `(rtol, atol, max_step)` là `(3e-14, 3e-15, 1/32)` và `(1e-12, 1e-13, 1/8)`. [`fixed_dp5()`][control] là phép kiểm tra DP5 riêng trên CPU FP64.
 
 [`convergence()`][conv] dùng tia `inclined` từ $(5,0,0)$ theo $(-0.8,0.48,0.36)$ trên $[0,8]$, giảm $h$ từ $1/2$ đến $1/512$. Lấy $e_h$ là sai số Euclid vị trí lớn nhất trên lưới chung $\lambda=0,0.5,\ldots,8$. Tính $p=\log_2(e_h/e_{h/2})$ khi cả hai sai số còn trên mức nhiễu. Báo riêng FP64 và FP32. Đối với event, kiểm tra loại, object index, vị trí và $\lambda$ dừng.
 
-**Giới hạn dữ liệu cũ.** [`report.json`][report] ghi 54 ca, trong đó `near_horizon` có $|N_0|\approx5.01436\times10^{-5}$ vượt ngưỡng $2\times10^{-5}$. [Script cũ][xfail] có thể trả exit code 0 khi `unmet_fp32_limits` còn giá trị. Báo cáo ghi `src/b1.hpp` trong khi mã tại `d0861d4` dùng `src/gpu_geodesic.hpp`. SHA-256 của `src/black_hole.cpp` trong báo cáo cũng khác SHA-256 của tệp tại commit này. Cần chạy lại trên đúng commit B1 mới trước khi kết luận đạt.
+**Giới hạn dữ liệu cũ.** [`report.json`][report] ghi 54 ca, trong đó `near_horizon` có $|N_0|\approx5.01436\times10^{-5}$ vượt ngưỡng $2\times10^{-5}$. [Script cũ][xfail] có thể trả exit code 0 khi `unmet_fp32_limits` còn giá trị. Báo cáo ghi `src/b1.hpp` trong khi mã tại `d0861d4` dùng `src/gpu_geodesic.hpp`. SHA-256 của `src/black_hole.cpp` trong báo cáo cũng khác SHA-256 của tệp tại commit này. Cần chạy lại trên đúng commit triển khai B2 trước khi kết luận đạt.
 
 ## 6. Thứ tự tích hợp đề xuất
 
-1. Giữ `src/baseline/` và `src/cpu_hotpath/` làm hai mốc. Dùng `BlackHole3D` cho B1. Giữ cơ chế cache grid, `gridViewProjLocation` và vòng lặp CPU hiện tại.
+1. Giữ `src/baseline/` và `src/cpu_hotpath/` làm hai mốc. Dùng `BlackHole3D` cho B2 trong tương lai. Giữ cơ chế cache grid, `gridViewProjLocation` và vòng lặp CPU hiện tại.
 2. Đồng bộ đơn vị, `CameraBlock`, `DiskBlock`, `ObjectsBlock` và shader. Xem riêng thay đổi kiểu tham số khối lượng `float` sang `double` trong `BlackHole`, giới hạn zoom và việc giữ tâm cố định khi bật `Gravity`. Ghi riêng các thay đổi có thể ảnh hưởng phép so sánh.
 3. Chuyển `initRay()`, `geodesicRHS()` và `dp5Step()`. Kiểm tra `tangent5`, `radial`, `circle`, rồi `inclined`. Sau đó kiểm tra event, điều kiện dừng và lỗi stage bằng trace.
-4. Chạy lại kiểm định, ghi commit, tham số, driver, sai số và số RHS. Giữ render thường tách khỏi trace. Đánh giá B2 sau khi đã xác định miền hoạt động và sai số của B1.
+4. Chạy lại kiểm định, ghi commit, tham số, driver, sai số và số RHS. Giữ render thường tách khỏi trace. Chỉ đánh giá B3 sau khi xác định miền hoạt động và sai số của B2.
 
 Để đọc lại nguyên bản mà không ghi đè B1, chạy từ thư mục gốc của bản clone có chứa commit thử nghiệm. Chọn thư mục đích chưa tồn tại.
 
@@ -197,7 +198,7 @@ Tùy chọn `--trace` và [quy trình kiểm định cũ][run] chỉ áp dụng 
 [trace]: https://github.com/quocthaile/black_hole/blob/d0861d43fe4860751b3b2a60f9731867df829f1f/src/black_hole.cpp#L627-L654
 [cases]: https://github.com/quocthaile/black_hole/blob/d0861d43fe4860751b3b2a60f9731867df829f1f/benchmarks/b1/cases.txt
 [analytic]: https://github.com/quocthaile/black_hole/blob/d0861d43fe4860751b3b2a60f9731867df829f1f/benchmarks/scripts/validate_b1.py#L240-L265
-[r0]: https://github.com/quocthaile/black_hole/blob/d0861d43fe4860751b3b2a60f9731867df829f1f/benchmarks/scripts/b1_reference.py#L14-L63
+[reference]: https://github.com/quocthaile/black_hole/blob/d0861d43fe4860751b3b2a60f9731867df829f1f/benchmarks/scripts/b1_reference.py#L14-L63
 [inv]: https://github.com/quocthaile/black_hole/blob/d0861d43fe4860751b3b2a60f9731867df829f1f/benchmarks/scripts/b1_reference.py#L120-L143
 [control]: https://github.com/quocthaile/black_hole/blob/d0861d43fe4860751b3b2a60f9731867df829f1f/benchmarks/scripts/b1_reference.py#L66-L99
 [conv]: https://github.com/quocthaile/black_hole/blob/d0861d43fe4860751b3b2a60f9731867df829f1f/benchmarks/scripts/validate_b1.py#L293-L362

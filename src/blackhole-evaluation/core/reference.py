@@ -8,8 +8,8 @@ STATE = "T r theta phi dT dr dtheta dphi".split()
 XYZ = ["x", "y", "z"]
 
 
-def integrate(ray, grid, settings):
-    """Tích phân (x, y, z, ux, uy, uz, T) bằng FP64, giữ L² của tia ban đầu."""
+def cartesian(ray):
+    """Static observer, E0 = 1. Rescale only the transverse part of the local direction."""
     x = np.asarray(ray["origin"], dtype=np.float64)
     n = np.asarray(ray["direction"], dtype=np.float64)
     require(x.shape == n.shape == (3,) and np.isfinite([x, n]).all(), "Sai dữ liệu tia")
@@ -19,13 +19,19 @@ def integrate(ray, grid, settings):
     er = x / r
     radial = np.dot(n, er) * er
     u = radial + (n - radial) / np.sqrt(1 - 1 / r)
+    return x, u
+
+
+def integrate(ray, grid, settings):
+    """Tích phân (x, y, z, ux, uy, uz, T) bằng FP64, giữ L² của tia ban đầu."""
+    x, u = cartesian(ray)
     angular = np.cross(x, u)
     l2 = angular @ angular
 
     def rhs(lam, y):
         p = y[:3]
         radius = np.linalg.norm(p)
-        require(radius > 1, "R0 đi ra ngoài miền r > 1")
+        require(radius > 1, "Nghiệm tham chiếu đi ra ngoài miền r > 1")
         return np.concatenate((y[3:6], -1.5 * l2 * p / radius**5, [radius / (radius - 1)]))
 
     sol = solve_ivp(rhs, (0., grid[-1]), np.r_[x, u, 0.], method="DOP853",

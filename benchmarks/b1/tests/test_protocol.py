@@ -16,10 +16,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import analyze
 import evidence
 import generate
+import initial_generate
 import replay
 import report as b1_report
 import validation
-from common import (B1, P, R0, ROOT, SCENES, SOURCES, STAGES, SUITES, digest, grid,
+from common import (B1, P, EVALUATION, ROOT, SCENES, SOURCES, STAGES, SUITES, digest, grid,
                     inventory, read_csv, read_json, timing, write_csv, write_json)
 from core.files import local
 
@@ -31,6 +32,21 @@ def replay_index(scene):
 
 
 class Sources(unittest.TestCase):
+    def test_initial_layout_and_anchors(self):
+        from core.initial_protocol import HEADER
+        files, meta = initial_generate.products()
+        self.assertEqual((EVALUATION/"examples/initial.template.csv").read_text().strip().split(","), HEADER)
+        self.assertIn(",".join(HEADER).encode(), files["initial.cpp"])
+        self.assertEqual(meta["generated"]["geodesic.comp"], evidence.hash_bytes(files["geodesic.comp"]))
+        text = (SOURCES["B0"]/"geodesic.comp").read_text(encoding="utf-8")
+        source = files["geodesic.comp"].decode()
+        self.assertLess(source.index("recordInitial(pix.y"), source.index("rk4Step(ray, D_LAMBDA);"))
+        for anchor in ("Ray initRay(vec3 pos, vec3 dir) {", "ray.E = f * dt_dL;",
+                       "Ray ray = initRay(cam.camPos, dir);"):
+            for bad in ("", anchor+anchor):
+                with self.assertRaises(ValueError):
+                    initial_generate.shader(text.replace(anchor, bad), read_json(initial_generate.RAYS))
+
     def test_integrity_and_reversible_edits(self):
         snapshots = generate.verify()
         self.assertEqual(len(snapshots), 11)
@@ -82,10 +98,10 @@ class Sources(unittest.TestCase):
         self.assertEqual([P[k] for k in ("version", "frames", "warmup", "min_pairs")],
                          ["R0-sketch-1", 360, 60, 5])
         self.assertEqual(B1["schema_version"], "b1-v1")
-        self.assertEqual(timing.COLUMNS, (R0/"examples/frames.template.csv").read_text().strip().split(","))
-        self.assertEqual((R0/"examples/diagnostic.template.csv").read_bytes(),
-                         (R0/"examples/original.template.csv").read_bytes())
-        self.assertEqual(read_json(R0/"examples/experiment.template.json")["protocol"], P["version"])
+        self.assertEqual(timing.COLUMNS, (EVALUATION/"examples/frames.template.csv").read_text().strip().split(","))
+        self.assertEqual((EVALUATION/"examples/diagnostic.template.csv").read_bytes(),
+                         (EVALUATION/"examples/original.template.csv").read_bytes())
+        self.assertEqual(read_json(EVALUATION/"examples/experiment.template.json")["protocol"], P["version"])
         with self.assertRaises(ValueError):
             local("../invalid")
         with self.assertRaises(ValueError):
@@ -350,11 +366,11 @@ class Adapter(unittest.TestCase):
     def test_real_cli(self):
         frames, m = fixture()
         m.update(gl_status="UBO_UNDERSIZED", frame_valid=False)
-        template = read_json(R0/"examples/collector.template.json")
+        template = read_json(EVALUATION/"examples/collector.template.json")
         self.assertEqual(set(m) | {"diagnostic", "original"}, set(template) | {"frames"})
         cases = {}
-        with TemporaryDirectory() as tmp, TemporaryDirectory(dir=R0/"inputs", prefix="fixture_") as inputs:
-            with TemporaryDirectory(dir=R0/"results", prefix="fixture_") as output:
+        with TemporaryDirectory() as tmp, TemporaryDirectory(dir=EVALUATION/"inputs", prefix="fixture_") as inputs:
+            with TemporaryDirectory(dir=EVALUATION/"results", prefix="fixture_") as output:
                 report_relative = Path(Path(output).name)/"static"
                 relative = Path(Path(inputs).name)/"static"
                 root = Path(tmp)
@@ -378,10 +394,10 @@ class Adapter(unittest.TestCase):
                 self.assertTrue(data["grid"]["passed"])
                 self.assertEqual(data["timing"]["comparisons"][0]["median"], .5)
                 self.assertIsNone(data["timing"]["comparisons"][1]["median"])
-                html = (R0/"results"/report_relative/"dashboard.html").read_text(encoding="utf-8")
+                html = (EVALUATION/"results"/report_relative/"dashboard.html").read_text(encoding="utf-8")
                 self.assertIn("UBO_UNDERSIZED", html)
                 self.assertIn("INSUFFICIENT_PAIRS", html)
-                self.assertEqual(read_csv(R0/"inputs"/relative/"frames.csv")[0]["gpu_ms"], "")
+                self.assertEqual(read_csv(EVALUATION/"inputs"/relative/"frames.csv")[0]["gpu_ms"], "")
 
     def test_tampering(self):
         with TemporaryDirectory() as tmp:

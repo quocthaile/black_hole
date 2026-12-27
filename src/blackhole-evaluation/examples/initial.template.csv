@@ -1,0 +1,1 @@
+case_id,ray_id,input,pixel_x,pixel_y,step,lambda,x,y,z,dx,dy,dz,r,theta,phi,dr,dtheta,dphi,E,L,dt_dL,SagA_rs,cpu_rs,status,reason

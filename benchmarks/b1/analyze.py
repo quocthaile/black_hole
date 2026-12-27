@@ -1,6 +1,6 @@
-"""Revalidate b1-v1 raw, write one R0 input per scene, invoke the real CLI.
+"""Revalidate b1-v1 raw, write one blackhole-evaluation input per scene, invoke the real CLI.
 python benchmarks/b1/analyze.py --session benchmarks/results/first --analysis-id review
-Outputs new src/r0/{inputs,results}/<session>/<analysis>/<scene> and derived/<analysis>.
+Outputs new src/blackhole-evaluation/{inputs,results}/<session>/<analysis>/<scene> and derived/<analysis>.
 """
 import argparse
 from datetime import datetime
@@ -9,7 +9,7 @@ from statistics import median
 import subprocess
 import sys
 
-from common import (B1, HERE, P, ROOT, R0, SCENES, SOURCES, digest, identity,
+from common import (B1, HERE, P, ROOT, EVALUATION, SCENES, SOURCES, digest, identity,
                     inventory, read_csv, read_json, require, safe_id, session_path,
                     timing, write_csv, write_json)
 from core.files import local
@@ -81,15 +81,15 @@ def invoke(relative, m, validation, frames, log, report_relative=None):
         m[key] = path.name
         m["csv_sha256"][key] = digest(path)
     write_json(folder/"experiment.json", m)
-    args = [sys.executable, "src/r0/r0.py", "benchmark", "--experiment",
-            (folder/"experiment.json").relative_to(R0).as_posix(), "--out", out.relative_to(R0).as_posix()]
+    args = [sys.executable, str(EVALUATION/"blackhole_evaluation.py"), "benchmark", "--experiment",
+            (folder/"experiment.json").relative_to(EVALUATION).as_posix(), "--out", out.relative_to(EVALUATION).as_posix()]
     proc = subprocess.run(args, cwd=ROOT, capture_output=True)
     (log/"stdout.log").write_bytes(proc.stdout)
     (log/"stderr.log").write_bytes(proc.stderr)
     write_json(log/"cli.json", dict(argv=args, exit_code=proc.returncode, report=str(out)))
-    require(proc.returncode in (0, 1), f"R0 INVALID {log}")
+    require(proc.returncode in (0, 1), f"blackhole-evaluation INVALID {log}")
     data = read_json(out/"dashboard.json")
-    require(data["grid"]["passed"], "R0 validation failed")
+    require(data["grid"]["passed"], "blackhole-evaluation validation failed")
     return data, proc.returncode
 
 
@@ -267,7 +267,7 @@ def analyze(session, out, issues):
         log.mkdir()
         relative = Path(session.name)/out.name/scene
         data, status = invoke(relative, m, cases, frames, log)
-        summary["reports"][scene] = dict(exit_code=status, path=str(R0/"results"/relative/"dashboard.html"))
+        summary["reports"][scene] = dict(exit_code=status, path=str(EVALUATION/"results"/relative/"dashboard.html"))
         if "timing" in data:
             t = data["timing"]
             tables["runs"].extend(t["runs"])
@@ -275,13 +275,13 @@ def analyze(session, out, issues):
             tables["scenes"].extend(t["metrics"])
             tables["overhead"].extend(controls)
             summary["instrumentation_sensitive"][scene] = sensitive(controls, t["pairs"])
-            issues.extend(dict(scene=scene, scope="R0", code=issue) for issue in t["issues"])
+            issues.extend(dict(scene=scene, scope="blackhole-evaluation", code=issue) for issue in t["issues"])
     for name, rows in tables.items():
         write_csv(out/(name+".csv"), rows)
     summary["code"] = {p.name: digest(p) for p in HERE.glob("*.py")}
     write_json(out/"analysis.json", summary)
     return all(r["exit_code"] == 0 for r in summary["reports"].values()) and not any(
-        issue["scope"] != "R0" for issue in issues)
+        issue["scope"] != "blackhole-evaluation" for issue in issues)
 
 
 def main():

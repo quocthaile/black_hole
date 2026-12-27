@@ -1,4 +1,4 @@
-"""I/O cục bộ. Đường dẫn được tính từ r0/ ngay cả khi gọi ở gốc repo."""
+"""Code/config are shared; each entry point has its own local data tree."""
 import csv
 from hashlib import sha256
 import json
@@ -16,9 +16,9 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def local(name, base=ROOT):
-    path = (base / name).resolve()
-    require(path.is_relative_to(ROOT), f"Đường dẫn nằm ngoài r0/ {name}")
+def local(name, base=None):
+    path = ((base or ROOT) / name).resolve()
+    require(path.is_relative_to(ROOT), f"Đường dẫn nằm ngoài {ROOT.name}/ {name}")
     return path
 
 
@@ -27,9 +27,14 @@ def digest(path):
         return sha256(f.read()).hexdigest()
 
 
-def read_json(path):
+def read_json(path, *, strict=False):
+    def unique(pairs):
+        result = dict(pairs)
+        require(len(result) == len(pairs), f"Trùng khóa JSON trong {path.name}")
+        return result
+
     with path.open(encoding="utf-8-sig") as f:
-        return json.load(f)
+        return json.load(f, object_pairs_hook=unique if strict else None)
 
 
 def write_json(path, data):

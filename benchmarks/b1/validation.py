@@ -7,7 +7,7 @@ from pathlib import PureWindowsPath
 import shutil
 import struct
 
-from common import (R0, SUITES, digest, grid, inventory, read_csv, read_json, require,
+from common import (EVALUATION, SUITES, digest, grid, inventory, read_csv, read_json, require,
                     write_csv, write_json)
 import evidence
 import replay
@@ -155,7 +155,7 @@ def compare(suite, folders, configs, shader):
 
 def write_template(folder, name, rows):
     """Require exact template columns, including optional blank ones."""
-    template = R0/"examples"/(name+".template.csv")
+    template = EVALUATION/"examples"/(name+".template.csv")
     fields = template.read_text(encoding="utf-8-sig").splitlines()[0].split(",")
     require(len(set(fields)) == len(fields) and all(set(row) == set(fields) for row in rows),
             "SCHEMA "+name)
