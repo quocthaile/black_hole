@@ -1,5 +1,6 @@
 """Tổng hợp thời gian đã thu từ renderer. Một tệp tương ứng một cảnh."""
 from collections import defaultdict
+from decimal import Decimal, InvalidOperation
 from math import ceil
 import re
 from statistics import fmean, median
@@ -15,8 +16,12 @@ def validate_manifest(m, protocol):
     require(m["protocol"] == protocol["version"], "Sai phiên bản giao thức")
     for key in ("scene", "os", "cpu", "gpu", "driver", "build", "replay", "clock", "frame_scope"):
         require(isinstance(m[key], str) and m[key].strip() not in {"", "TODO", "?"}, f"Thiếu {key}")
-    require(m["vsync"] is False and m["compute"] == [200, 150], "Kiểm tra VSync và miền compute")
-    require(number(m["grid_floor_ns"]) > 0, "Thiếu mức nhiễu đồng hồ CPU")
+    require(m["compute"] == [200, 150], "Sai miền compute")
+    if "collector" in m or "csv_sha256" in m or "runs" in m:
+        validate_collector(m)
+    else:
+        require(m["vsync"] is False, "Kiểm tra VSync")
+        require(number(m["grid_floor_ns"]) > 0, "Thiếu mức nhiễu đồng hồ CPU")
     for key in ("input_sha256", "shader_sha256"):
         require(re.fullmatch("[0-9a-f]{64}", m[key]) and m[key] != "0"*64, f"Sai {key}")
     for var, target in TARGETS.items():
@@ -69,6 +74,8 @@ def run_stats(rows, m, protocol):
 def analyze(rows, m, protocol, validated):
     """Giữ chẩn đoán khi thiếu số đo. Chỉ báo tỷ số cho nhóm đủ điều kiện."""
     validate_manifest(m, protocol)
+    if "collector" in m:
+        return paired_analysis(rows, m, protocol, validated)
     groups, seen, order = defaultdict(list), set(), []
     for row in rows:
         key = (row["pair_id"], row["variant"])
@@ -111,3 +118,224 @@ def analyze(rows, m, protocol, validated):
                                 minimum=min(values, default=None), maximum=max(values, default=None)))
     return dict(runs=runs, comparisons=comparisons, ratios=ratios, issues=issues,
                 passed=eligible and comparisons[0]["pairs"] > 0)
+
+
+def validate_collector(m):
+    """Hồ sơ mới có sàn từng lượt. Không suy sàn từ dữ liệu đã đo."""
+    require(m["collector"] == "b1-v1" and m["session_id"] and m["validation_id"],
+            "Thiếu danh tính collector")
+    require(m["raw_session"] == "benchmarks/results/"+m["session_id"]
+            and re.fullmatch("[0-9a-f]{40}", m["checkout_sha"]), "Thiếu nguồn phiên")
+    require(m["B0"]["commit"] == m["B1"]["commit"], "Khác mốc khóa snapshot")
+    require(isinstance(m["csv_sha256"], dict) and isinstance(m["changes"], list), "Thiếu metadata")
+    require(m["vsync_status"] in ("VERIFIED", "VSYNC_UNVERIFIED"), "Thiếu VSync")
+    require(m["vsync"] is (False if m["vsync_status"] == "VERIFIED" else None), "VSync")
+    require(m["gl_status"] in ("OK", "UBO_UNDERSIZED"), "GL status")
+    require(m["frame_valid"] is (m["gl_status"] == "OK" and m["vsync"] is False),
+            "Sai hiệu lực toàn khung")
+    require(m["grid_valid"] is (m["vsync"] is False), "Sai hiệu lực CPU grid")
+    require(isinstance(m["runs"], list) and bool(m["runs"]) == ("frames" in m), "Thiếu lịch đo")
+    for k in ("config_sha256", "validation_id"):
+        require(re.fullmatch("[0-9a-f]{64}", m[k]), f"Sai {k}")
+    for var in TARGETS:
+        require(re.fullmatch("[0-9a-f]{64}", m[var]["generated_sha256"]), "Sai hash mã sinh")
+        for mode in ("validation", "timing"):
+            binary = m[var]["binaries"][mode]
+            require(binary["target"] == var+"_"+mode and binary["mode"] == mode and
+                    re.fullmatch("[0-9a-f]{64}", binary["exe_sha256"]), "Sai binary")
+
+
+def frame_stats(values):
+    """Dùng tổng ns nguyên đến bước đổi đơn vị cuối, giữ cả mẫu bằng 0."""
+    total = sum(values)
+    n = len(values)
+    require(n and min(values) >= 0, "INVALID_TIMESTAMP")
+    return dict(frame_ms=total/(n*1_000_000), fps=1_000_000_000*n/total if total else None,
+                p99_ms=sorted(values)[ceil(.99*n)-1]/1_000_000)
+
+
+def clock_floor(before, after):
+    """Trả null khi không có bước dương. Không trừ sàn khỏi thời gian đo."""
+    calibration = {}
+    for label, values in (("before", before), ("after", after)):
+        ordered = sorted(values)
+        n = len(ordered)
+        require(n and ordered[0] >= 0, "INVALID_CLOCK")
+        positive = next((v for v in ordered if v > 0), None)
+        calibration[label] = dict(min_positive=positive, zero_fraction=ordered.count(0)/n,
+                                  p50=ordered[ceil(n*.5)-1], p99=ordered[ceil(n*.99)-1])
+    floor = None
+    if all(part["min_positive"] for part in calibration.values()):
+        floor = max(max(part["min_positive"], part["p99"]) for part in calibration.values())
+    return dict(floor_ns=floor, batches=calibration)
+
+
+def parse_ns(ms):
+    try:
+        value = Decimal(ms) * 1_000_000
+        require(value.is_finite() and 0 <= value < 2**63 and value == int(value), "INVALID_TIMESTAMP")
+        return int(value)
+    except InvalidOperation as exc:
+        raise ValueError("INVALID_TIMESTAMP") from exc
+
+
+def measured_run(rows, meta, m, protocol):
+    var = meta["variant"]
+    require(var in TARGETS and meta["target"] == var+"_timing" and meta["snapshot_target"] == TARGETS[var],
+            "Sai danh tính lượt đo")
+    require(meta["session_id"] == m["session_id"] and meta["scene"] == m["scene"]
+            and meta["validation_id"] == m["validation_id"] and meta["config_sha256"] == m["config_sha256"],
+            "Khác phiên, cảnh hoặc cấu hình")
+    require(meta["role"] == "main" and meta["instrumentation"] == "primary"
+            and meta["mode"] == "timing" and meta["trace"] == 0, "Lượt ngoài timing chính")
+    require(meta["exe_sha256"] == m[var]["binaries"]["timing"]["exe_sha256"], "Sai binary timing")
+    floor = meta["floor_ns"]
+    require(floor is None or type(floor) is int and floor > 0, "Sai sàn đồng hồ")
+    require(isinstance(meta["reasons"], list), "Thiếu lý do")
+    for scope in ("grid", "frame"):
+        require(type(meta[scope+"_valid"]) is bool, "Thiếu hiệu lực lượt")
+        if not meta[scope+"_valid"]:
+            require(meta["reasons"], "Thiếu lý do loại")
+    n = protocol["frames"]
+    start = protocol["warmup"]
+    require(len(rows) == n and len(m["changes"]) == n and set(m["changes"]) <= {0, 1}, "FRAME_COUNT")
+    expected = dict(variant=var, run_id=meta["run_id"], pair_id=meta["pair_id"], mode="timing",
+                    trace="0", scene=m["scene"], config=m[var]["config"], gpu_ms="",
+                    shader_sha256=m["shader_sha256"], input_sha256=m["input_sha256"])
+    frames, grids, flags = [], [], []
+    for i, row in enumerate(rows):
+        require(row["frame"] == str(i), "FRAME_ORDER")
+        for key, value in expected.items():
+            require(row[key] == value, f"{meta['run_id']} sai {key}")
+        require(re.fullmatch("[0-9]+", row["cpu_grid_ns"]), "INVALID_TIMESTAMP")
+        grid = int(row["cpu_grid_ns"])
+        frame = parse_ns(row["frame_ms"])
+        require(grid <= frame, "GRID_GT_FRAME")
+        rebuild = int(var == "B0" or i == 0 or m["changes"][i])
+        require(row["grid_rebuilt"] == str(rebuild), "REBUILD_MISMATCH")
+        frames.append(frame)
+        grids.append(grid)
+        flags.append(rebuild)
+
+    result = dict(meta, grid0_ns=grids[0], frame0_ns=frames[0], n_raw=n, used=n-start)
+    frames, grids, flags = frames[start:], grids[start:], flags[start:]
+    used = len(grids)
+    result.update(frame_stats(frames))
+    result.update(grid_ms=sum(grids)/(used*1e6), gpu_ms=None, rebuild_pct=100*sum(flags)/used,
+                  input_changes=sum(m["changes"][start:]), rebuilds=sum(flags), p=sum(flags)/used,
+                  q=sum(m["changes"][start:])/used, grid_zero_fraction=grids.count(0)/used,
+                  below_fraction=None if floor is None else sum(x <= floor for x in grids)/used)
+    for flag, label in [(0, "reuse_ms"), (1, "rebuild_ms")]:
+        subset = [x for x, rebuilt in zip(grids, flags) if rebuilt == flag]
+        result[label] = sum(subset)/(len(subset)*1e6) if subset else None
+
+    for scope, values in (("grid", grids), ("frame", frames)):
+        reasons = []
+        if not meta[scope+"_valid"]:
+            reasons.extend(meta["reasons"])
+        if not m[scope+"_valid"]:
+            reasons.append("VSYNC_UNVERIFIED" if m["vsync"] is None else m["gl_status"])
+        if floor is None:
+            reasons.append("CLOCK_UNRESOLVED")
+        elif sum(values) <= used * floor:
+            reasons.append("BELOW_RESOLUTION")
+        result[scope+"_valid"] = not reasons
+        result[scope+"_reason"] = " | ".join(dict.fromkeys(reasons))
+    if floor is None or min(frames) == 0 or sum(frames) <= used * floor:
+        result["fps"] = result["p99_ms"] = None
+        if min(frames) == 0:
+            result["frame_valid"] = False
+            result["frame_reason"] = "ZERO_FRAME"
+    return result
+
+
+def summary(values, publish):
+    if not publish or not values:
+        return dict(median=None, minimum=None, maximum=None)
+    return dict(median=median(values), minimum=min(values), maximum=max(values))
+
+
+def paired_analysis(rows, m, protocol, validated):
+    """Theo đúng lịch đã khóa, kể cả cặp bù giữ chiều của cặp bị ngắt."""
+    plan = m["runs"]
+    n = protocol["frames"]
+    require(len(plan) % 2 == 0 and len(rows) == n * len(plan), "Thiếu cặp hoặc khung")
+    seen = set()
+    runs, pairs, issues = [], [], []
+    for index, meta in enumerate(plan):
+        rid = meta["run_id"]
+        require(rid and rid not in seen and meta["order"] == index % 2, "RUN_ORDER")
+        seen.add(rid)
+        runs.append(measured_run(rows[index*n:(index+1)*n], meta, m, protocol))
+
+    ids = set()
+    last_round = 0
+    for index in range(0, len(runs), 2):
+        first, second = runs[index:index+2]
+        pid = first["pair_id"]
+        require(pid and pid == second["pair_id"] and pid not in ids, "PAIR_ID")
+        ids.add(pid)
+        replaced = first["replaces_pair_id"]
+        require(second["replaces_pair_id"] == replaced, "REPLACEMENT_ID")
+        if replaced is None:
+            require(first["round"] > last_round, "ROUND_ORDER")
+            last_round = first["round"]
+        else:
+            require(pid == replaced+"-retry" and replaced not in ids, "REPLACEMENT_ID")
+        direction = first["direction"]
+        expected = "AB" if first["round"] % 2 == 1 else "BA"
+        require(direction == second["direction"] == expected and first["round"] == second["round"],
+                "PAIR_ORDER")
+        a, b = (first, second) if direction == "AB" else (second, first)
+        require(a["variant"] == "B0" and b["variant"] == "B1", "PAIR_ORDER")
+        pair = dict(pair_id=pid, scene=m["scene"], order=direction, run_b0=a["run_id"], run_b1=b["run_id"],
+                    validation_id=m["validation_id"], config_sha256=m["config_sha256"])
+        for scope in ("grid", "frame"):
+            reasons = [r[scope+"_reason"] for r in (a, b) if not r[scope+"_valid"]]
+            if not validated:
+                reasons.append("VALIDATION_FAILED")
+            reason = " | ".join(dict.fromkeys(reasons))
+            pair[scope+"_reason"] = reason
+            pair[scope+"_valid"] = not reasons
+            if reasons:
+                issues.append(f"{pid} {scope} {reason}")
+            field = scope+"_ms"
+            pair["S_"+scope] = None if reasons else a[field]/b[field]
+            pair["delta_"+field] = None if reasons else a[field]-b[field]
+        pair["delta_fps"] = b["fps"]-a["fps"] if pair["frame_valid"] else None
+        pair["delta_p99_ms"] = a["p99_ms"]-b["p99_ms"] if pair["frame_valid"] else None
+        pairs.append(pair)
+
+    comparisons, ratios, metrics = [], [], []
+    for scope in ("grid", "frame"):
+        eligible = [p for p in pairs if p[scope+"_valid"]]
+        publish = len(eligible) >= protocol["min_pairs"]
+        field = "S_"+scope
+        if not publish:
+            issues.append(f"{scope} INSUFFICIENT_PAIRS ({len(eligible)})")
+        stats = summary([p[field] for p in eligible], publish)
+        comparisons.append(dict(scene=m["scene"], metric=scope+"_ms", pairs=len(eligible), **stats))
+        keys = [field, "delta_"+scope+"_ms"]
+        if scope == "frame":
+            keys.extend(["delta_fps", "delta_p99_ms"])
+        for key in keys:
+            metrics.append(dict(scene=m["scene"], metric=key, pairs=len(eligible),
+                                status="OK" if publish else "INSUFFICIENT_PAIRS",
+                                **summary([p[key] for p in eligible], publish)))
+        # Dùng cùng tập cặp cho số đo riêng của mỗi bản. Không gộp các khung
+        # của nhiều lượt thành một mẫu lớn khi tính P99.
+        eligible_ids = {p["pair_id"] for p in eligible}
+        for var in TARGETS:
+            group = [r for r in runs if r["variant"] == var and r["pair_id"] in eligible_ids]
+            fields = ["grid_ms"] if scope == "grid" else ["frame_ms", "fps", "p99_ms"]
+            for key in fields:
+                metrics.append(dict(scene=m["scene"], metric=var+"_"+key, pairs=len(eligible),
+                                    status="OK" if publish else "INSUFFICIENT_PAIRS",
+                                    **summary([r[key] for r in group], publish)))
+        for pair in eligible:
+            if publish:
+                ratios.append(dict(pair_id=pair["pair_id"], metric=scope+"_ms", speedup=pair[field]))
+            else:
+                pair[field] = None
+    return dict(runs=runs, pairs=pairs, ratios=ratios, comparisons=comparisons, metrics=metrics,
+                issues=issues, passed=bool(ratios))

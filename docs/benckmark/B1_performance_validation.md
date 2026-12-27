@@ -2,15 +2,17 @@
 
 **Phạm vi** — Windows x64, đối chứng B0/B1 trên nhánh [`research/bottleneck-corrected`][head]. Đã đọc mã và lịch sử Git tại `HEAD = f5fef575128729595c6e8fa7d01d06db9240570c`, đúng mốc yêu cầu. Các số dòng B0, B1 và GLSL bên dưới đều theo SHA này, trước khi chèn điểm đo.
 
-**Trạng thái** — Đã kiểm tra tĩnh mã nguồn, cấu hình và danh tính shader. Thiết kế bộ thu, giao diện, ngưỡng phân giải, dữ liệu replay và lệnh ở mục 3–11 là **đề xuất**. Build bản đo, nạp shader trên driver đích, kiểm chứng đầu ra và đo hiệu năng đều **NOT RUN**. Chưa có dữ liệu Windows của thí nghiệm này.
+**Trạng thái triển khai** — Checkout khảo sát `502a993e6d855f37e008f6d57f72040620d2edae`, cùng HEAD khi nhận yêu cầu, chỉ có prompt chưa track. B0 dựng lại mỗi khung, B1 giữ VBO/EBO và location, R0 có bộ đọc CSV cùng 14 test nhưng thiếu luồng replay, đọc ngược, đối chứng và sàn từng lượt. Xem [nhật ký nghiệm thu](B1_verification.md) và [cách chạy](#9-quy-trình-powershell).
+
+Theo [yêu cầu agent](AGENT_REQUIREMENTS.md#12-quy-trình-bắt-buộc-cho-agent-khi-nhận-công-việc), B-01 khóa 7 + 4 tệp. B-03 cố định máy, input và shader. P-01 đo CPU và GPU riêng, P-02 đối chiếu cache, bộ nhớ và upload. E-01, E-02 yêu cầu Average FPS, thời gian khung, P99 và lượt ghép cặp có thể kiểm tra lại. Phạm vi đề cương gồm trang 1–2 và 4–7, đối chiếu bản khung §3.6, §5.6, §6.3 và Phụ lục B–C.
 
 ## 1. Đối tượng và câu hỏi nghiên cứu
 
 | Mốc khóa luận | Định danh và bằng chứng | Vai trò |
 |---|---|---|
 | B0 · Historical Baseline | `BlackHole3D_baseline`, [`src/baseline/black_hole.cpp`][b0] và ba shader cùng thư mục | Mốc phần mềm để so đầu ra và chi phí |
-| B1 · CPU Hot Path Optimization | `BlackHole3D_cpu_hotpath`, [`src/cpu_hotpath/black_hole.cpp`][b1] và ba shader cùng thư mục. Repo gọi là B1a | Chỉ thay đổi phía CPU trong cặp khảo sát |
-| B2 · Corrected Fixed-step DP5 | Hướng phát triển có nguyên mẫu riêng. [Ghi chú cũ, dòng 1–17](B1_from_B1a.md#L1-L17) gọi hướng này là B1 | Ngoài thí nghiệm |
+| B1 · CPU Hot Path Optimization | `BlackHole3D_cpu_hotpath`, [`src/cpu_hotpath/black_hole.cpp`][b1] và ba shader cùng thư mục | Chỉ thay đổi phía CPU trong cặp khảo sát |
+| B2 · Corrected Fixed-step DP5 | Hướng phát triển có nguyên mẫu riêng. [Ghi chú thiết kế, dòng 1–17](../design/B1_design.md#L1-L17) gọi hướng này là B1 | Ngoài thí nghiệm |
 | B3 · Adaptive Geodesic Marching | Hướng phát triển tiếp theo trong khóa luận | Ngoài thí nghiệm |
 | R0 · Reference and Validation | Vai trò phân tích ngoại tuyến trong mục 8 | Đọc dữ liệu, kiểm tra, ghép cặp và tổng hợp. Không giải quỹ đạo |
 
@@ -77,11 +79,11 @@ Vòng cặp vật thể nằm trước lưới (B0 dòng 657–684, B1 dòng 799
 |---|---|---|
 | [`configs/m0.json`, dòng 3–15][m0config] và [`capture_presentmon.ps1`, dòng 25–26, 105–180][m0capture] | Process mới, PID, cwd, hash executable/DLL/shader, cấu hình máy và log | M0 dùng `BlackHole3D_baseline` và `BlackHole3D`, cảnh tĩnh, 5 lượt mỗi bản, làm nóng 10 s, thu 30 s. Cấu hình cũ ghi C++17. Không mang các lựa chọn này sang B1 |
 | [`normalize_presentmon.py`, dòng 26–99, 113–142][m0stats] | Kiểm tra dữ liệu, giữ raw và hash, công thức FPS theo tổng thời gian | M0 chọn một PID/swap chain, bỏ Present đầu, nội suy percentile kiểu 7. B1 dùng frame ID, bỏ 60 khung và tính nearest rank |
-| [`verify_baseline.py`, dòng 25–49][m0verify] | Kiểm tra danh tính nguồn kể cả quy ước CRLF | Khóa cũ gồm B0 và shader **development**, thiếu B1a. Khóa mới chỉ xét hai thư mục mốc, tách danh tính bộ thu |
+| [`verify_baseline.py`, dòng 25–49][m0verify] | Kiểm tra danh tính nguồn kể cả quy ước CRLF | Khóa cũ gồm B0 và shader **development**, thiếu B1. Khóa mới chỉ xét hai thư mục mốc, tách danh tính bộ thu |
 
 [PresentMon 1.10, bảng cột CSV, `msBetweenPresents`][pm] và [M0 README, dòng 109–120][m0readme] mô tả khoảng giữa hai Present quan sát được. M0 không biết lúc vào/ra hàm C++, nhánh trả sớm hay nội dung VBO. Chỉ dùng PresentMon trong lượt profiling độc lập nếu cần kiểm tra nhịp trình bày. Không quy đổi khoảng Present thành `grid_ns`, `frame_ns` hoặc thời gian GPU. [`b1_reference.py`, dòng 14–45 ở nguyên mẫu `d0861d4`][dp] dùng DOP853 cho quỹ đạo, ngoài vai trò R0 của B1.
 
-## 3. Kiến trúc đề xuất
+## 3. Kiến trúc triển khai
 
 | Phương án | Khả năng quan sát | Quyết định |
 |---|---|---|
@@ -109,11 +111,11 @@ benchmarks/results/<session_id>/
   plan.json  inputs/  build/  raw/  controls/  derived/
 ```
 
-1. Đề xuất thêm `option(BLACK_HOLE_B1_BENCHMARK ... OFF)` và `include(benchmarks/b1/targets.cmake)` có điều kiện ở **CMakeLists.txt gốc**, sau các hàm hiện có. Gọi helper ngay tại thư mục gốc vì đường dẫn shader dùng `CMAKE_CURRENT_SOURCE_DIR`. Khi OFF, không tìm Python và không thêm target. Không đổi preset, `vcpkg.json`, startup project hay đường chạy mặc định.
+1. Thêm `option(BLACK_HOLE_B1_BENCHMARK ... OFF)` và `include(benchmarks/b1/targets.cmake)` có điều kiện ở **CMakeLists.txt gốc**, sau các hàm hiện có. Gọi helper ngay tại thư mục gốc vì đường dẫn shader dùng `CMAKE_CURRENT_SOURCE_DIR`. Khi OFF, không tìm Python và không thêm target. Không đổi preset, `vcpkg.json`, startup project hay đường chạy mặc định.
 2. Khi ON, tìm Python 3.10+ với thư viện chuẩn. Dùng `add_custom_command(OUTPUT ... DEPENDS ... VERBATIM)` theo từng variant, phụ thuộc source thật, script và protocol. Sinh đúng **một** `measured.cpp` cho mỗi snapshot. Để tránh nhiều project MSBuild ghi cùng đầu ra, dùng một `add_custom_target` cho mỗi variant với `DEPENDS` trỏ tới tệp sinh. Nối từng executable dùng tệp này với target sinh mã bằng `add_dependencies` theo [CMake 4.2, ví dụ `generate_table_csv`][cmakegen]. Dùng lại `add_black_hole_executable` và `add_black_hole_shaders` cho từng target đo. Chỉ trỏ về `src/baseline` hoặc `src/cpu_hotpath` theo bảng ở mục 1.
 3. Tạo `B0_validation`, `B1_validation`, `B0_timing`, `B1_timing` và sau đó `B0_profile`, `B1_profile`. Dùng compile definitions riêng theo mode để loại hoàn toàn mã đọc ngược và profiling khỏi timing. Hai target phụ `B0_frame_only`, `B1_frame_only` là đối chứng của timing. `B1_negative_x` là đối chứng của validation. Dùng chung tệp sinh với các khối điều kiện tại điểm chèn, không có solver thứ hai trong bộ thu.
 4. `generate.py` đọc blob ở SHA mốc bằng `git cat-file blob <sha>:<path>`, kiểm tra danh sách 7 tệp B0 và 4 tệp B1, từ chối tệp lạ, thiếu, symlink hoặc khác ngoài CRLF → LF. Khóa blob `black_hole.cpp` lần lượt là `926ac7c0cf6a9eb628ec27f29e000cec289a5c82` và `18c4127aff811c9a687dad456a9fcdf8ce00102b`. Dùng đoạn văn bản bao quanh lệnh làm điểm neo, yêu cầu đúng một khớp ở từng hàm, không chèn theo số dòng đơn thuần.
-5. Chỉ trong tệp sinh, đổi chữ ký `int main()` thành `int main(int argc, char** argv)`, chèn header, hook và cờ đối chứng, thay đăng ký callback, giới hạn vòng lặp và xuất dữ liệu sau vòng lặp. Cho phép bỏ qua dispatch và quad trong `diagnostic`, lưu kết quả `gridChanged()` và lookup lồng ở B0 vào biến tạm tại chỗ. Mỗi biểu thức gốc chỉ được đánh giá một lần, đúng nhánh. Phải kiểm tra phép gỡ các thay đổi khôi phục đúng nguồn đã chuẩn hóa. Lưu diff, hash generator, header, tệp sinh và compile definitions. Nếu lệch, dừng build. Kiểm tra lại nguồn và tài sản lúc preflight kể cả khi build tăng dần không sinh lại C++.
+5. Chỉ trong tệp sinh, đổi chữ ký `int main()` thành `int main(int argc, char** argv)`, chèn header, hook và cờ đối chứng, thay đăng ký callback, giới hạn vòng lặp và xuất dữ liệu sau vòng lặp. Cho phép bỏ qua dispatch và quad ở 16 ca diagnostic không cần ảnh cuối, lưu kết quả `gridChanged()` và lookup lồng ở B0 vào biến tạm tại chỗ. Mỗi biểu thức gốc chỉ được đánh giá một lần, đúng nhánh. Phải kiểm tra phép gỡ các thay đổi khôi phục đúng nguồn đã chuẩn hóa. Lưu diff, hash generator, header, tệp sinh và compile definitions. Nếu lệch, dừng build. Kiểm tra lại nguồn và tài sản lúc preflight kể cả khi build tăng dần không sinh lại C++.
 6. Khai báo các hook dùng trong thân hàm inline và đặt dữ liệu khởi động có khởi tạo tĩnh (`constinit`, kiểu đơn giản) trước định nghĩa `struct Engine`. Ghi nhận năm chuỗi shader tại `glShaderSource` trước khi xóa shader object, kiểm tra compile/link và lưu log lỗi. Có thể lưu chuỗi rồi để Python tính SHA-256 sau lượt. Ghi nhận riêng lookup B1 dòng 244 trước `main()`. Không đặt lại giá trị này khi mở phiên. Các hook cần kiểu đầy đủ của `Engine` được định nghĩa sau struct, trước `Engine engine`. Không phụ thuộc tham số CLI để thu sự kiện trước `main()`.
 
 ### 3.2. Ba chế độ, cùng đầu vào
@@ -223,15 +225,15 @@ Khóa đối chiếu là `(suite,frame,case_id,state_sha256)`. Hai ca `x_only` k
 
 ### 5.1. Điểm lấy dữ liệu bắt buộc
 
-`diagnostic` chạy qua `drawGrid()` rồi lấy dữ liệu, bỏ compute và quad, giữ swap và poll. `original` không đọc gì giữa dispatch và quad. Dùng hàng pixel theo thứ tự trả về của OpenGL, gốc dưới trái, không lật, nén mất dữ liệu, đổi gamma, cắt biên hay bỏ alpha.
+Cả hai suite lấy VBO, EBO, ma trận gửi/nhận và bộ đếm ở mọi frame. `diagnostic` lấy ảnh lưới cả 19 ca. Sau khi khôi phục GL state, tiếp tục compute và quad ở initial, orbit và mass_only. Giữ swap và poll cả 19 ca. `original` chạy trọn render, không lấy ảnh lưới. `original` không đọc gì giữa dispatch và quad. Dùng hàng pixel theo thứ tự trả về của OpenGL, gốc dưới trái, không lật, nén mất dữ liệu, đổi gamma, cắt biên hay bỏ alpha.
 
 | Suite | Điểm lấy trong mỗi process | Phạm vi bắt buộc mỗi frame |
 |---|---|---|
-| `diagnostic` | Ngay sau `generateGrid()`, kể cả trả sớm. Đọc nội dung `gridVBO` và `gridEBO` thực tế | 676 bộ `(x,y,z)` binary32 theo thứ tự VBO, 2 500 `GLuint` 32 bit theo thứ tự EBO |
-| `diagnostic` | Lưu 16 phần tử từ `glm::value_ptr(viewProj)` tại `glUniformMatrix4fv`. Đọc lại bằng `glGetUniformfv` sau `drawGrid()` với đúng location đã lưu | Hai dãy 16 binary32, column-major, `count=1`, `transpose=GL_FALSE`. Kiểm tra cả giá trị gửi và giá trị nhận |
+| Cả hai | Ngay sau `generateGrid()`, kể cả trả sớm. Đọc nội dung `gridVBO` và `gridEBO` thực tế | 676 bộ `(x,y,z)` binary32 theo thứ tự VBO, 2 500 `GLuint` 32 bit theo thứ tự EBO |
+| Cả hai | Lưu 16 phần tử từ `glm::value_ptr(viewProj)` tại `glUniformMatrix4fv`. Đọc lại bằng `glGetUniformfv` sau `drawGrid()` với đúng location đã lưu | Hai dãy 16 binary32, column-major, `count=1`, `transpose=GL_FALSE`. Kiểm tra cả giá trị gửi và giá trị nhận |
 | `diagnostic` | Ngay sau `drawGrid()`, trước mọi lệnh vẽ quad hoặc swap | `grid.rgba`, toàn bộ 800 × 600 × 4 = 1 920 000 byte |
-| `original` | Ngay sau `drawFullScreenQuad()`, trước `glfwSwapBuffers()` | `final.rgba`, toàn bộ 800 × 600 × 4 = 1 920 000 byte |
-| `original` | Sau khi lấy `final.rgba`, vẫn trước swap và trước lần `glTexImage2D` kế tiếp | `compute.rgba`, texture `engine.texture` mức 0, 200 × 150 × 4 = 120 000 byte |
+| original và 3 ca diagnostic | Ngay sau `drawFullScreenQuad()`, trước `glfwSwapBuffers()` | `final.rgba`, toàn bộ 800 × 600 × 4 = 1 920 000 byte |
+| original và 3 ca diagnostic | Sau khi lấy `final.rgba`, vẫn trước swap và trước lần `glTexImage2D` kế tiếp | `compute.rgba`, texture `engine.texture` mức 0, 200 × 150 × 4 = 120 000 byte |
 
 **Đọc buffer và ma trận.** Kiểm tra `gridVAO` trỏ đúng buffer thuộc tính 0 và EBO, `gridIndexCount=2500`, stride `sizeof(glm::vec3)` và độ dài qua `GL_BUFFER_SIZE`. Bind lần lượt hai tên buffer vào `GL_COPY_READ_BUFFER` rồi dùng `glGetBufferSubData` từ offset 0 đến hết, khôi phục binding trước đó. Không thay EBO của VAO. Bỏ qua padding giữa các đỉnh khi tuần tự hóa xyz. Lưu 8 112 byte thành phần đỉnh, 10 000 byte chỉ số, 64 byte cho mỗi ma trận. Bắt location trả về từ lệnh gốc, không gọi `glGetUniformLocation` bổ sung để kiểm tra. Xem [OpenGL 4.3 Core, §6.7, tr. 68–69][buffers] và [`GetUniformfv`, tr. 148][uniform].
 
@@ -248,8 +250,8 @@ Nếu block active không đủ dung lượng, ghi `gl_status=UBO_UNDERSIZED` v�
 
 Đối chiếu theo **thứ tự gốc** trước khi ghép. Mỗi artifact có đường dẫn, kích thước, kiểu, shape, SHA-256. Đọc đủ dữ liệu, kiểm tra miền chỉ số $[0,675]$, topology theo mục 2.2, giá trị hữu hạn và ma trận gửi/nhận. So từng thành phần bằng bit, kể cả dấu của 0, không dùng epsilon. Một đỉnh sai nếu bất kỳ thành phần nào sai. Một pixel sai nếu bất kỳ kênh RGBA nào sai. Lưu số phần tử sai, vị trí và hai giá trị sai đầu tiên, sai lệch tuyệt đối cực đại để chẩn đoán. Không chỉ so ảnh xem trước hoặc hash tổng.
 
-- `PASS` yêu cầu đủ 19 cặp đỉnh, chỉ số, ma trận và ảnh lưới, đủ 3 cặp texture và ảnh cuối, **0 sai khác** trên mọi dữ liệu bắt buộc, đúng replay và đúng bộ đếm. Kiểm tra thêm `empty` phẳng, `restore` tái hiện `initial` và `repeat_x` tái hiện `x_only` của cùng suite.
-- `FAIL` khi có dữ liệu sai, có lỗi OpenGL, location `-1`, sai thứ tự, sai loại hoặc sai bộ đếm. `MISSING` khi thiếu record, thiếu ảnh, thiếu hash hoặc tệp ngắn. Lưu mọi nguyên nhân nếu có nhiều lỗi. `NOT_REQUIRED` cho dữ liệu nằm ngoài suite, ví dụ ảnh cuối của `diagnostic`. Không biến thiếu dữ liệu thành 0 sai khác.
+- `PASS` yêu cầu đủ 19 cặp đỉnh, chỉ số, ma trận và ảnh lưới, đủ 3 cặp texture và ảnh cuối ở mỗi suite, **0 sai khác** trên mọi dữ liệu bắt buộc, đúng replay và đúng bộ đếm. Kiểm tra thêm `empty` phẳng, `restore` tái hiện `initial` và `repeat_x` tái hiện `x_only` của cùng suite.
+- `FAIL` khi có dữ liệu sai, có lỗi OpenGL, location `-1`, sai thứ tự, sai loại hoặc sai bộ đếm. `MISSING` khi thiếu record, thiếu ảnh, thiếu hash hoặc tệp ngắn. Lưu mọi nguyên nhân nếu có nhiều lỗi. `NOT_REQUIRED` cho dữ liệu nằm ngoài suite, ví dụ ảnh cuối của diagnostic/static. Không biến thiếu dữ liệu thành 0 sai khác.
 - Nếu chương trình thất bại trước `main()`, runner lưu stderr, exit code và manifest chưa hoàn thành. Không bắt đầu timing khi validation hoặc các kiểm thử phát hiện lỗi không đạt. Ràng buộc quyết định với SHA nguồn, diff, protocol, danh tính từng binary trong plan, shader, driver, máy và hash các input tương ứng. Thay đổi bất kỳ thành phần nào thì tạo phiên mới và kiểm tra lại.
 
 Đếm tại lệnh thật, chỉ tính buffer lưới. Mỗi lần đi vào phần tính lại độ cao tính một `rebuild`, kể cả danh sách rỗng. Tách `initGrid`, `gridChanged` và lần trả sớm. Đếm `glBufferData` và cộng đối số `size` riêng cho VBO và EBO. Với một lần ghi, số byte yêu cầu là $676\,\mathrm{sizeof}(\mathrm{glm::vec3})$ và $2500\,\mathrm{sizeof}(\mathrm{GLuint})$. Đây là lượng dữ liệu gửi qua API, không suy ra lưu lượng bus, số lần driver cấp phát hay VRAM. Đối chiếu `rebuild == vbo_calls` ở mỗi frame cho hai snapshot này.
@@ -325,7 +327,7 @@ Giả mã trên chỉ đặt biên cho mã gốc. Gán `rebuilt=true` ngay sau l
 ### 6.3. Độ phân giải và nhiễu do bộ đo
 
 - Trên chính luồng render, trước khung 0 và sau khung 359, lấy mỗi lần 10 000 cặp `now()` liên tiếp quanh một phạm vi rỗng có cùng cách lưu timestamp như lưới. Lưu tất cả chênh lệch, `steady_clock::period`, `is_steady`, tỷ lệ 0, giá trị dương nhỏ nhất, P50, P99 từng đợt. Dùng nearest rank. Đơn vị ns của tệp không bảo đảm độ phân giải 1 ns. Xem [Microsoft, *Acquiring high-resolution time stamps*, mục Resolution, Precision, Accuracy, and Stability][qpc].
-- Quy tắc bảo thủ **đề xuất cho `b1-v1`** là lấy $L$ bằng giá trị lớn nhất trong hai P99 rỗng và hai giá trị dương nhỏ nhất. Nếu một đợt không có chênh lệch dương, ghi `CLOCK_UNRESOLVED`. Nếu có chênh lệch âm hoặc đồng hồ không đơn điệu, loại lượt. Không trừ $L$ khỏi bất kỳ mẫu nào.
+- Quy tắc bảo thủ của `b1-v1` là lấy $L$ bằng giá trị lớn nhất trong hai P99 rỗng và hai giá trị dương nhỏ nhất. Nếu một đợt không có chênh lệch dương, ghi `CLOCK_UNRESOLVED`. Nếu có chênh lệch âm hoặc đồng hồ không đơn điệu, loại lượt. Không trừ $L$ khỏi bất kỳ mẫu nào.
 - Giữ cả `grid_ns=0` có timestamp thật, báo tỷ lệ bằng 0 và tỷ lệ $\le L$. Khi trung bình phạm vi đang xét $\le L$ hoặc không xác định được $L$, ghi `BELOW_RESOLUTION` cho phạm vi ấy. Giữ giá trị thô dưới nhãn giới hạn, không báo tỷ số hay phần trăm tiết kiệm cho phạm vi đó. Không gộp nhiều lời gọi trong một khung để khuếch đại tín hiệu vì việc này thay đổi trạng thái cache của lưới.
 - Kiểm tra ảnh hưởng điểm đo bằng hai cặp phụ cho **mỗi** variant và scene, cùng lịch 360/60, chạy `primary → frame_only` rồi `frame_only → primary`, process mới. Bản `frame_only` bỏ hai lần đọc đồng hồ lưới và cờ VBO. Tính chênh lệch trung bình khung và chênh lệch P99 theo chiều `primary` trừ `frame_only` trong mỗi cặp phụ. Đặt `instrumentation_sensitive=true` nếu độ lớn trung vị chênh lệch trung bình khung của một trong hai variant lớn hơn hoặc bằng độ lớn trung vị chênh lệch B0−B1 chính. Khi đó nêu rõ không tách được tác động nhỏ của B1 lên khung khỏi nhiễu đo. Không hiệu chỉnh số liệu bằng cách trừ đối chứng. Không đưa lượt phụ vào nhóm chính.
 
@@ -390,7 +392,7 @@ Chọn **6 cặp độc lập mỗi scene** để cân bằng thứ tự, cao h�
 
 ## 8. Hợp đồng dữ liệu và R0
 
-### 8.1. Schema tối thiểu đề xuất
+### 8.1. Schema raw b1-v1
 
 JSON và CSV dùng UTF-8, số thập phân dùng dấu chấm, thời gian gốc là số nguyên ns, byte là số nguyên, cờ CSV nhận 0/1. Giá trị thiếu dùng JSON `null` hoặc ô CSV rỗng kèm `reason`. Không dùng 0, NaN hay vô cực thay cho thiếu. ID là chuỗi. `run_id` duy nhất toàn phiên, `pair_id` duy nhất theo cặp, `frame` là số nguyên bắt đầu từ 0. Mọi đường dẫn dữ liệu trong hồ sơ tính từ thư mục phiên.
 
@@ -409,7 +411,7 @@ Trường `role` nhận `validation`, `negative`, `main`, `overhead` hoặc `pro
 | Tải và trình bày | `window,framebuffer,viewport,pixel_format,compute,groups,local_size,gpu_queries,fov_deg,gravity,object_count,swap_requested,swap_first,swap_last,vsync_status,ubo_sizes,gl_status`. Trường thay đổi theo ca tham chiếu record tương ứng |
 | Thực thi | `pid,argv,start_utc,end_utc,exit_code,frames_expected,warmup,clock,calibration,lookup_startup,artifacts,status,reasons`. `calibration` chứa thông tin mục 6.3 và đường dẫn mẫu rỗng |
 
-Các khóa không áp dụng được ghi `null` có giải thích, ví dụ `pair_id` ở validation và `validation_id` trước khi ra quyết định. Định danh B1 trong `variant` luôn là `B1`, có thể giữ thêm `repo_label=B1a`. Không dùng nhãn cũ để ghép với nguyên mẫu DP5.
+Các khóa không áp dụng được ghi `null` có giải thích, ví dụ `pair_id` ở validation và `validation_id` trước khi ra quyết định. Định danh B1 trong `variant` luôn là `B1`. Không dùng nhãn cũ để ghép với nguyên mẫu DP5.
 
 **Các tệp theo khung** dùng khóa chung `run_id,variant,scene,mode,trace,frame,record_id,state_sha256,status,reason`. Với timing, `state_sha256` là hash record đã chọn theo ID, được tra sau lượt, không được ghi là hash đo lại từ bộ nhớ chương trình.
 
@@ -495,88 +497,172 @@ for scene, scope:
 
 Đơn vị lặp độc lập là **cặp chạy**. Mỗi tỷ số có trọng số như nhau. Nếu số lượng chẵn, trung vị là trung bình hai giá trị giữa. Báo từng cặp, tách kiểm tra theo AB/BA và số cặp bị loại theo nguyên nhân. Với mỗi chỉ số riêng từng bản, dùng cùng tập cặp hợp lệ của phạm vi đó. Không chia hai trung vị, gộp tất cả frame của nhiều lượt để tính P99, hoặc xem 300 khung là 300 phép lặp độc lập. Dưới 5 cặp, giữ thống kê chẩn đoán kèm `INSUFFICIENT_PAIRS`.
 
-### 8.4. Ánh xạ BlackHoleR0 và khả năng mở rộng
+### 8.4. Hợp đồng với R0
 
-Theo bản khung §5.6 và Phụ lục B.3, Bảng B.1, R0 nhận dữ liệu từ renderer. Hợp đồng ở đây chạy được độc lập sau khi triển khai `analyze.py`. Khi có bộ BlackHoleR0, đối chiếu `PROTOCOL.md` và phiên bản thật trước khi viết adapter cho luồng `--experiment`. Ánh xạ dưới đây mới ở mức **ngữ nghĩa**, chưa xác nhận tương thích CLI hay tên cột.
+`b1-v1` lưu chứng cứ process. Một số trường manifest được nhóm trong `machine`, `binary`, `startup`
+và `calibration`. Tệp startup.txt ghi các giá trị context gốc, `samples.csv` và `queries.csv` do C++ xuất.
+Runner bổ sung ID, hash và cờ warm-up vào CSV cùng thư mục, không tính FPS trong collector.
+`run.py validate` gọi `grid.fresh()` ngay sau khi ghép ca. Khi phân tích lại, adapter kiểm hash
+và đối chiếu lại từ artifact rồi gọi CLI, không dùng nhãn MATCH có sẵn làm bằng chứng.
 
-| Dữ liệu B1 | Đích đề xuất theo Bảng B.1 |
-|---|---|
-| `validation.csv`, manifest và bộ đếm | Các trường theo trạng thái như `cpu_archive.csv`. Tách dữ liệu mới khỏi hồ sơ cũ và đối chứng âm |
-| `frames.csv`, `runs.csv` | Dữ liệu khung và thống kê theo lượt, giữ đơn vị, warm-up, `run_id` và nguồn |
-| `comparisons.csv`, `scenes.csv` | So sánh theo cặp trong `comparisons.csv` và bảng tổng hợp |
-| `plan.json`, hash, `issues.json` và dữ liệu hình | Nguồn cho `dashboard.json` nếu có. Không thay `snapshot_sha` bằng `development_base` của công cụ |
+[DU_LIEU.md](../src/r0/DU_LIEU.md) chốt format `R0-sketch-1`. Chỉ `core/timing.py` tính FPS, P99
+và tỷ số B0/B1. Đầu vào dùng `src/r0/inputs/<session>/<analysis>/<scene>/`, báo cáo riêng từng cảnh
+dùng `src/r0/results/<session>/<analysis>/<scene>/`. Bảng `comparisons.csv` trong derived chứa từng cặp,
+còn R0 dùng `pairs.csv` cho từng cặp và `comparisons.csv` cho tổng hợp. Raw luôn giữ nguyên.
+Mẫu dưới sàn không được trừ hay thay bằng 0. Các lỗi cấu trúc được lưu ở `issues.json` và loại cả cặp.
+Dữ liệu profile không vào `frames.csv` của R0.
 
-Khi bổ sung B2/B3, mở phiên bản schema và nhóm so sánh riêng, dùng lại runner, danh tính đầu vào, quy tắc mode, ghép cặp và báo cáo. Đăng ký phạm vi GPU, quy tắc kiểm chứng và artifact theo solver ở phiên bản sau. B1 không tạo dữ liệu tia, `checkpoints.csv` hoặc `solvers.csv` giả, không chạy DOP853, không dùng tiêu chí trùng bit B0/B1 để đánh giá solver khác.
+## 9. Quy trình PowerShell
 
-## 9. Quy trình PowerShell dự kiến
+Từ gốc repo, dùng Windows x64, Visual Studio 2026, CMake 4.2+, Python 3.10+ và `VCPKG_ROOT` thật.
+Đóng profiler, overlay và tác vụ nền chủ động. Để cửa sổ hiện, giữ focus, không đổi nguồn điện,
+kích thước hay thiết lập display giữa các lượt. Chỉ chạy một runner mỗi lần. Không sửa checkout
+hoặc rebuild trong phiên đang thu.
 
-Chạy ở thư mục gốc. Khối đầu là các phép kiểm tra Git có sẵn, áp dụng cả khi checkout sau này chứa thêm mã bộ thu. Nếu SHA checkout khác SHA mốc thì ghi cả hai vào manifest và kiểm tra riêng hai snapshot.
-
-```powershell
-$base = 'f5fef575128729595c6e8fa7d01d06db9240570c'
-git branch --show-current
-git rev-parse HEAD
-git diff --exit-code $base -- src/baseline src/cpu_hotpath
-if ($LASTEXITCODE -ne 0) { throw 'Snapshot mismatch' }
-git ls-files --others --exclude-standard -- src/baseline src/cpu_hotpath
-git diff --exit-code d1965d089ac594fa4c3d28a0450354c33515624c $base -- src/baseline src/cpu_hotpath
-if ($LASTEXITCODE -ne 0) { throw 'Historical snapshot mismatch' }
-```
-
-**Sau khi triển khai**, chạy khối sau từ Developer PowerShell của Visual Studio 2026 với `VCPKG_ROOT` trỏ tới bản cài thực. Các target và lệnh Python bên dưới chưa tồn tại tại SHA khảo sát. `prepare` thu metadata tự động, yêu cầu ghi nhận cấu hình driver và màn hình chưa truy vấn được, kiểm tra từng binary rồi khóa plan. Các lệnh sau đọc lại plan từ thư mục phiên.
+### 9.1. Kiểm tra nguồn, build và test
 
 ```powershell
 $ErrorActionPreference = 'Stop'
-if (-not $env:VCPKG_ROOT -or
-    -not (Test-Path -LiteralPath (Join-Path $env:VCPKG_ROOT 'scripts/buildsystems/vcpkg.cmake'))) {
-    throw 'Check VCPKG_ROOT'
-}
 function Invoke-B1Checked {
     param([string]$Program, [string[]]$Arguments)
     & $Program @Arguments
     if ($LASTEXITCODE -ne 0) { throw "$Program exited with $LASTEXITCODE" }
 }
-$session = Join-Path $PWD ('benchmarks/results/' + [guid]::NewGuid().ToString('N'))
-$runner = 'benchmarks/b1/run.py'
-$targets = @('B0_validation','B1_validation','B1_negative_x',
-             'B0_timing','B1_timing','B0_frame_only','B1_frame_only')
-Invoke-B1Checked cmake @('--preset','msvc-vs2026','-DBLACK_HOLE_B1_BENCHMARK=ON')
-Invoke-B1Checked cmake (@('--build','--preset','MSVC-Release','--target') + $targets)
+if (-not $env:VCPKG_ROOT -or
+    -not (Test-Path -LiteralPath (Join-Path $env:VCPKG_ROOT 'scripts/buildsystems/vcpkg.cmake'))) {
+    throw 'Check VCPKG_ROOT'
+}
+$base = 'f5fef575128729595c6e8fa7d01d06db9240570c'
+function Test-B1Snapshot {
+    Invoke-B1Checked git @('branch','--show-current')
+    Invoke-B1Checked git @('rev-parse','HEAD')
+    Invoke-B1Checked git @('status','--short')
+    Invoke-B1Checked git @('diff','--exit-code',$base,'--','src/baseline','src/cpu_hotpath')
+    Invoke-B1Checked git @('diff','--cached','--exit-code',$base,'--','src/baseline','src/cpu_hotpath')
+    Invoke-B1Checked git @('ls-files','--others','--exclude-standard','--','src/baseline','src/cpu_hotpath')
+    Invoke-B1Checked python @('benchmarks/b1/generate.py','--check')
+}
+Test-B1Snapshot
+$before = Get-ChildItem src/baseline,src/cpu_hotpath -Recurse -File -Force | Get-FileHash
+Invoke-B1Checked cmake @('--preset','msvc-vs2026','-DBLACK_HOLE_B1_BENCHMARK=OFF')
+Invoke-B1Checked cmake @('--build','--preset','MSVC-Release','--parallel','4')
+Invoke-B1Checked cmake @('--preset','msvc-vs2026','-DBLACK_HOLE_B1_BENCHMARK=ON') |
+    Tee-Object -FilePath build/b1-config.log
+Invoke-B1Checked cmake @('--build','--preset','MSVC-Release','--parallel','4') |
+    Tee-Object -FilePath build/b1-build.log
+Invoke-B1Checked cmake @('--build','--preset','MSVC-Release','--parallel','4') |
+    Tee-Object -FilePath build/b1-incremental.log
+$env:B1_GL_TESTS = '1'
 Invoke-B1Checked python @('-m','unittest','discover','-s','benchmarks/b1/tests','-v')
-Invoke-B1Checked python @($runner,'prepare','--session',$session,'--build','build/msvc-vs2026',
-                          '--protocol','benchmarks/b1/protocol.json')
-Invoke-B1Checked python @($runner,'validate','--session',$session)
-Invoke-B1Checked python @($runner,'timing','--session',$session)
-Invoke-B1Checked python @('benchmarks/b1/analyze.py','--session',$session,'--analysis-id','main')
-Invoke-B1Checked python @('benchmarks/b1/report.py','--session',$session,'--analysis-id','main')
+Remove-Item Env:B1_GL_TESTS
 ```
 
-Nếu `validate` lỗi, không gọi `timing`. Nếu thu dở, chạy riêng `analyze.py` với `--analysis-id` mới để lập danh sách thiếu. Muốn tái tạo bảng, dùng cùng dữ liệu gốc, phiên bản mã phân tích và ID phân tích mới. Không ghi đè kết quả cũ.
-
-**Profiling tùy chọn** dùng phiên riêng sau khi có hai target profile. `prepare --with-profile` ghi nhận thêm các executable này. Lệnh `profile` chạy mỗi scene một cặp không query và một cặp có query khi hỗ trợ. Không yêu cầu timing mới để chẩn đoán.
+Test R0 cũ cần NumPy và SciPy. Dùng Python 3.12 hoặc môi trường đã cài đúng `requirements.txt`.
+Nếu chưa có `build/r0`, tạo bằng `Invoke-B1Checked py @('-3.12','-m','venv','build/r0')`
+và cài bằng `Invoke-B1Checked build/r0/Scripts/python.exe @('-m','pip','install','-r','src/r0/requirements.txt')`.
 
 ```powershell
-$profileSession = Join-Path $PWD ('benchmarks/results/' + [guid]::NewGuid().ToString('N'))
-Invoke-B1Checked cmake @('--build','--preset','MSVC-Release','--target','B0_profile','B1_profile')
-Invoke-B1Checked python @($runner,'prepare','--session',$profileSession,'--build','build/msvc-vs2026',
-                          '--protocol','benchmarks/b1/protocol.json','--with-profile')
-Invoke-B1Checked python @($runner,'validate','--session',$profileSession)
-Invoke-B1Checked python @($runner,'profile','--session',$profileSession,'--gpu','if-supported')
-Invoke-B1Checked python @('benchmarks/b1/analyze.py','--session',$profileSession,'--analysis-id','profile')
+Push-Location src/r0
+try { Invoke-B1Checked ../../build/r0/Scripts/python.exe @('-m','unittest','-v') }
+finally { Pop-Location }
 ```
 
-Trả cấu hình build về mặc định bằng `cmake --preset msvc-vs2026 -DBLACK_HOLE_B1_BENCHMARK=OFF` khi kết thúc. Nếu cần kiểm tra bản thường, dùng [lệnh build và smoke test của README][readme]. Không chạy executable từ thư mục gốc.
+### 9.2. Kiểm chứng và đo
+
+Để mở timing cần tự xác minh trong bảng điều khiển driver, lưu ảnh hoặc bản xuất
+PNG, JPG, PDF hoặc ZIP vào `build/`. Cùng thư mục, lập `driver.json` từ bằng chứng.
+Ví dụ cấu trúc dưới đây chỉ dùng khi đúng thiết lập thật. VRR nhận on, off hoặc unsupported.
+Ghi đầy đủ các EXE đã chọn. Nếu driver ép chờ hoặc giới hạn FPS, không xác nhận application.
+Runner kiểm tra khai báo, lưu file, khóa hash và kiểm tra getter WGL. Người thu chịu trách nhiệm
+đối chiếu nội dung ảnh và nhịp trình bày nếu nghi bị khóa theo refresh rate.
+
+```json
+{
+  "global": "application", "fps_limit": false, "vrr": "off",
+  "evidence": "driver-screenshots.zip",
+  "applications": {
+    "B0_validation.exe": "application", "B1_validation.exe": "application",
+    "B1_negative_x.exe": "application",
+    "B0_timing.exe": "application", "B1_timing.exe": "application",
+    "B0_frame_only.exe": "application", "B1_frame_only.exe": "application",
+    "B0_profile.exe": "application", "B1_profile.exe": "application"
+  }
+}
+```
+
+```powershell
+$id = [guid]::NewGuid().ToString('N')
+$session = Join-Path $PWD "benchmarks/results/$id"
+$runner = 'benchmarks/b1/run.py'
+$prepare = @($runner,'prepare','--session',$session,'--build','build/msvc-vs2026',
+             '--protocol','benchmarks/b1/protocol.json','--with-profile')
+if (Test-Path -LiteralPath 'build/driver.json') { $prepare += @('--driver','build/driver.json') }
+Invoke-B1Checked python $prepare
+Invoke-B1Checked python @($runner,'validate','--session',$session)
+Invoke-B1Checked python @($runner,'timing','--session',$session)
+```
+
+Nếu thiếu bằng chứng, `validate` vẫn chạy bộ kiểm chứng. Khi `equivalent=true`
+và `timing_allowed=false`, mã 2 kèm `VSYNC_UNVERIFIED` khóa timing. Chuyển đến §9.3
+để xem validation. Muốn mở khóa phải chuẩn bị phiên mới với bằng chứng thật.
+Nếu `equivalent=false`, kiểm tra `validation_gate.json`, manifest và stderr.
+Một phiên có lượt bị ngắt giữ cả hai nửa cặp, ghi lượt bù vào `index.json`.
+Mã khác 0 không xóa dữ liệu. Chạy phân tích trên phần đã thu để đọc lỗi.
+
+Profile dùng process riêng sau khi đạt tương đương và kiểm lại gate. Có thể dùng phiên
+riêng với cùng các bước prepare, validate. Chọn `--gpu off`, `on` hoặc `if-supported`
+(cả hai). Thêm `--scene static` để chẩn đoán riêng một cảnh. Dùng Performance Monitor
+tạo Data Collector Set mỗi giây cho Process/ID Process, % Processor Time, Working Set,
+GPU Engine/Utilization Percentage và GPU Process Memory/Dedicated Usage, Shared Usage.
+Chọn instance theo PID ở manifest và LUID adapter, tách engine, lưu log ngoài raw.
+Ghi N/A nếu không ánh xạ được. Đọc cách tổng hợp ở §6.4.
+
+```powershell
+Invoke-B1Checked python @($runner,'profile','--session',$session,'--gpu','if-supported')
+```
+
+### 9.3. Phân tích, đọc lại và trả cấu hình
+
+```powershell
+function New-B1Analysis {
+    param([string]$AnalysisId)
+    $common = @('--session',$session,'--analysis-id',$AnalysisId)
+    & python benchmarks/b1/analyze.py @common
+    $analysisExit = $LASTEXITCODE
+    $derived = Join-Path $session "derived/$AnalysisId"
+    if ($analysisExit -ne 0) {
+        Get-Content -LiteralPath "$derived/issues.json"
+        if (-not (Test-Path -LiteralPath "$derived/analysis.json")) { throw 'Analysis blocked' }
+        Write-Warning "Incomplete data, analysis exit $analysisExit"
+    }
+    Invoke-B1Checked python (@('benchmarks/b1/report.py') + $common)
+    Start-Process "$derived/dashboard.html"
+}
+$analysis = 'main'
+New-B1Analysis $analysis
+Invoke-B1Checked python @('src/r0/r0.py','benchmark','--experiment',"inputs/$id/$analysis/static/experiment.json")
+New-B1Analysis 'review'
+Invoke-B1Checked cmake @('--preset','msvc-vs2026','-DBLACK_HOLE_B1_BENCHMARK=OFF')
+Test-B1Snapshot
+$after = Get-ChildItem src/baseline,src/cpu_hotpath -Recurse -File -Force | Get-FileHash
+if (Compare-Object $before $after -Property Path,Hash) { throw 'Snapshot byte change' }
+```
+
+Mỗi ID mới chỉ tạo dữ liệu dẫn xuất và đầu vào/kết quả R0 mới. `report.py` từ chối
+ghi đè báo cáo. `analysis.json` nối chỉ mục raw với mã thoát và đường dẫn dashboard
+từng cảnh. `files.json` khóa các bảng đầu vào của bước report. Mở dashboard JSON để
+đọc giá trị không làm tròn. R0 giữ CLI cũ và không đọc đường dẫn bên ngoài `src/r0/`.
 
 ## 10. Bảng và hình cho khóa luận
 
-Đặt các bảng sau liền nhau trong báo cáo cho từng máy, kèm SHA, `session_id`, `validation_id`, `analysis_id` và đường dẫn raw. Dấu — là chưa đo. N/A phải kèm lý do. Hiện toàn bộ bảng mới ở trạng thái **NOT RUN**.
+Đặt các bảng sau liền nhau trong báo cáo cho từng máy, kèm SHA, `session_id`, `validation_id`, `analysis_id` và đường dẫn raw. Dấu — là chưa đo. N/A phải kèm lý do. Các bảng dưới đây là mẫu trống. Xem số quan sát trong từng phiên.
 
 **Bảng A · Tương đương đầu ra**
 
 | Suite | Số cặp đủ / yêu cầu | Đỉnh sai | Chỉ số sai | Phần tử ma trận sai | Pixel lưới sai | Pixel compute sai | Pixel cuối sai | VBO / EBO / lookup của B0 và B1 | Trạng thái |
 |---|---|---:|---:|---:|---:|---:|---:|---|---|
-| diagnostic | — / 19 | — | — | — | — | N/A | N/A | — | NOT RUN |
-| original | — / 3 | N/A | N/A | N/A | N/A | — | — | — | NOT RUN |
+| diagnostic | — / 19 | — | — | — | — | — (3 ca) | — (3 ca) | — | NOT RUN |
+| original | — / 3 | — | — | — | N/A | — | — | — | NOT RUN |
 
 N/A trong bảng A chỉ các artifact không bắt buộc của suite. Tính tổng sai khác trên toàn bộ ca đủ dữ liệu, liệt kê riêng ca thiếu, lỗi GL và kết quả phát hiện `x_only`, `repeat_x`, thiếu ảnh, đảo thứ tự. Không hòa dữ liệu đối chứng âm vào bảng A.
 
@@ -624,7 +710,7 @@ Nếu $S_{\rm grid}>1$ nhưng $S_{\rm frame}$ gần 1, so độ lớn tuyệt đ
 3. **`capture.hpp`, `run.py`, `analyze.py`** — hoàn thành validation, bộ đếm trước `main()`, đọc ngược, đối chiếu và `B1_negative_x`. Chưa mở timing khi bộ phát hiện lỗi chưa đạt.
 4. **`capture.hpp`, `targets.cmake`, `run.py`** — thêm hai target timing và hai đối chứng `frame_only`, hiệu chuẩn, bộ nhớ mẫu, manifest, thu 360 khung và lịch ghép cặp.
 5. **`analyze.py`, `report.py`, `tests/test_protocol.py`** — kiểm tra độc lập từng phạm vi, sinh bảng A–C và hai hình. Đây là mốc tối thiểu có thể bàn giao phép đo B0/B1.
-6. **`targets.cmake`, `capture.hpp`, `run.py`, `analyze.py`** — bổ sung profile các công đoạn, GPU timestamp đọc trễ và dữ liệu tài nguyên khi cần. Chỉ viết adapter BlackHoleR0 sau khi đối chiếu `PROTOCOL.md` thực tế.
+6. **`targets.cmake`, `capture.hpp`, `run.py`, `analyze.py`** — bổ sung profile các công đoạn, GPU timestamp đọc trễ và dữ liệu tài nguyên khi cần. Dùng adapter ở §8.4.
 
 [head]: https://github.com/quocthaile/black_hole/tree/f5fef575128729595c6e8fa7d01d06db9240570c
 [snapshot]: https://github.com/quocthaile/black_hole/tree/2c2a34b6a953a7f5bd1b9e9e57ca27c86af39cb8

@@ -154,6 +154,11 @@ build/*
 
 # Keep existing local PresentMon captures private after removing the M0 scripts.
 /benchmarks/results/
+/src/r0/inputs/*
+!/src/r0/inputs/.gitkeep
+/src/r0/results/*
+!/src/r0/results/.gitkeep
+/src/r0/.venv/
 
 # Python bytecode
 __pycache__/

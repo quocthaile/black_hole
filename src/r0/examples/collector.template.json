@@ -1,0 +1,40 @@
+{
+  "protocol": "R0-sketch-1",
+  "collector": "b1-v1",
+  "session_id": "",
+  "validation_id": "",
+  "config_sha256": "",
+  "checkout_sha": "",
+  "raw_session": "",
+  "scene": "static",
+  "os": "", "cpu": "", "gpu": "", "driver": "", "build": "",
+  "compute": [200, 150],
+  "vsync": null,
+  "vsync_status": "VSYNC_UNVERIFIED",
+  "gl_status": "",
+  "grid_valid": false,
+  "frame_valid": false,
+  "replay": "B1V1/static",
+  "clock": "steady_clock/ns",
+  "frame_scope": "glClearColor through glfwPollEvents, including swap",
+  "input_sha256": "", "shader_sha256": "",
+  "B0": {
+    "target": "BlackHole3D_baseline", "commit": "", "config": "", "generated_sha256": "",
+    "binaries": {
+      "validation": {"mode":"validation", "target":"B0_validation", "exe_sha256":""},
+      "timing": {"mode":"timing", "target":"B0_timing", "exe_sha256":""}
+    }
+  },
+  "B1": {
+    "target": "BlackHole3D_cpu_hotpath", "commit": "", "config": "", "generated_sha256": "",
+    "binaries": {
+      "validation": {"mode":"validation", "target":"B1_validation", "exe_sha256":""},
+      "timing": {"mode":"timing", "target":"B1_timing", "exe_sha256":""}
+    }
+  },
+  "diagnostic": "diagnostic.csv",
+  "original": "original.csv",
+  "csv_sha256": {"diagnostic":"", "original":""},
+  "changes": [],
+  "runs": []
+}

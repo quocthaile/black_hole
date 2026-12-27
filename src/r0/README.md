@@ -1,26 +1,42 @@
 # Black Hole R0 · Kiểm chứng ngoại tuyến
 
-**Đặt nguyên thư mục `r0/` cạnh `src/` ở gốc `black_hole/`.** Có thể mang riêng thư mục này sang máy khác. R0 dùng Python và tệp dữ liệu. Không cần Visual Studio, CMake, vcpkg, OpenGL, GPU hay bản build Black Hole để chạy ví dụ.
+**Mã R0 nằm trong `src/r0/`.** Có thể mang riêng thư mục này sang máy khác. R0 dùng Python và tệp dữ liệu. Không cần Visual Studio, CMake, vcpkg, OpenGL, GPU hay bản build Black Hole để chạy ví dụ.
 
 - Mở [báo cáo mẫu](examples/report/dashboard.html) bằng trình duyệt sau khi giải nén để xem ngay.
 - Đọc [thiết kế và đối chiếu mã nguồn](THIET_KE.md) để xem ranh giới giữa renderer, bộ thu và R0.
-- Xem [quy ước CSV và JSON](DU_LIEU.md) trước khi viết bộ thu cho renderer.
+- Xem [quy ước CSV và JSON](DU_LIEU.md) cho dữ liệu của bộ thu.
 
 ## Chạy trên Windows
 
-Mở PowerShell ở thư mục gốc của repo. Lệnh đầu chuyển vào `r0/`. Nếu đã đứng trong thư mục đó, bỏ qua lệnh đầu.
+Mở PowerShell ở thư mục gốc của repo. Lệnh đầu chuyển vào `src/r0/`. Nếu đã đứng trong thư mục đó, bỏ qua lệnh đầu.
 
 ```powershell
-Set-Location .\r0
+Set-Location .\src\r0
 py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe r0.py demo --out results/lan-01
 Start-Process .\results\lan-01\dashboard.html
 ```
 
-Mỗi lần chạy cần thư mục đầu ra mới. Bỏ `--out` để tự đặt tên theo giờ UTC. Các đường dẫn đầu vào và đầu ra tính từ vị trí của `r0.py`. Khi gọi từ gốc repo, có thể dùng `.\r0\.venv\Scripts\python.exe .\r0\r0.py demo`. Đường dẫn kết quả vẫn nằm trong `r0/results/`.
+Mỗi lần chạy cần thư mục đầu ra mới. Bỏ `--out` để tự đặt tên theo giờ UTC. Các đường dẫn đầu vào và đầu ra tính từ vị trí của `r0.py`. Khi gọi từ gốc repo, có thể dùng `.\src\r0\.venv\Scripts\python.exe .\src\r0\r0.py demo`. Đường dẫn kết quả vẫn nằm trong `src/r0/results/`.
 
 Nếu chỉ muốn xem B0/B1 lịch sử, dùng `py -3.12 r0.py cpu` ngay trong `r0/`. Chế độ này chỉ cần thư viện chuẩn.
+
+## Đọc phiên B1
+
+Chạy theo [§9 từ gốc repo](../../docs/B1_performance_validation.md#9-quy-trình-powershell).
+`analyze.py` ghi đầu vào dưới `src/r0/inputs/<session>/<analysis>/<scene>/` và tự gọi CLI.
+Để đọc lại riêng cảnh static, dùng các biến phiên và ID phân tích của §9.
+
+```powershell
+python src/r0/r0.py benchmark --experiment "inputs/$id/$analysis/static/experiment.json"
+if ($LASTEXITCODE -ne 0) { throw 'R0 benchmark' }
+```
+
+Với dữ liệu mới, xem riêng `grid_valid`, `frame_valid`, `pairs.csv` và `metrics.csv`.
+Khi thiếu bằng chứng VSync, chỉ có thể xác nhận đầu ra. Khi UBO thiếu,
+FPS và P99 nếu có chỉ dùng chẩn đoán. Tỷ số bị khóa hiển thị bằng dấu gạch ngang.
+Để kiểm tra lại raw và tạo thêm dashboard, dùng ID phân tích mới.
 
 ## Năm lệnh của bản thử
 
@@ -36,7 +52,7 @@ Hai lệnh cuối cần dữ liệu của renderer. Các tệp `*.template.*` ch
 
 ## Bố trí thư mục
 
-| Đường dẫn trong `black_hole/r0/` | Mục đích |
+| Đường dẫn trong `black_hole/src/r0/` | Mục đích |
 |---|---|
 | `r0.py` | Xử lý lệnh, lưu nguồn gốc và mã thoát |
 | `core/grid.py` · `core/timing.py` | Kiểm chứng B0/B1 và thống kê theo cặp |
@@ -57,8 +73,8 @@ Mở `dashboard.html` trong thư mục kết quả. `dashboard.json` lưu bảng
 - Mã `1` báo vượt ngưỡng hoặc chưa đủ điều kiện cho chỉ số chính.
 - Mã `2` báo dữ liệu, đường dẫn hoặc môi trường không hợp lệ. Với lỗi xảy ra sau khi tạo thư mục đầu ra, xem `issues` trong `dashboard.json`.
 
-Chạy kiểm thử trong `r0/` bằng `.\.venv\Scripts\python.exe -m unittest -v`. Bản mẫu được chạy với Python 3.12.16, NumPy 2.3.5 và SciPy 1.17.0 trên Linux x86-64. Windows là môi trường triển khai dự kiến. Chưa chạy renderer Windows hay thu số liệu phần cứng mới.
+Chạy kiểm thử trong `r0/` bằng `.\.venv\Scripts\python.exe -m unittest -v`. Bản mẫu được chạy với Python 3.12.16, NumPy 2.3.5 và SciPy 1.17.0 trên Linux x86-64. Dữ liệu mẫu tách biệt với các phiên Windows.
 
 ## Phạm vi
 
-Bản phác thảo có thể chạy độc lập. Chưa có bộ thu C++/OpenGL đi kèm. Phần so quỹ đạo giới hạn ở ba đoạn không có giao điểm. Xem [lộ trình](THIET_KE.md#5-thứ-tự-triển-khai) cho các phép thử sự kiện, ca biên, profiling và LOD.
+R0 chạy độc lập với [bộ thu C++/OpenGL](../../benchmarks/b1/run.py). Phần so quỹ đạo giới hạn ở ba đoạn không có giao điểm. Xem [lộ trình](THIET_KE.md#5-thứ-tự-triển-khai) cho các phép thử sự kiện, ca biên, profiling và LOD.

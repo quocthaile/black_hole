@@ -47,13 +47,19 @@ endfunction()
 add_black_hole_executable(BlackHole3D_baseline src/baseline/black_hole.cpp)
 add_black_hole_shaders(BlackHole3D_baseline src/baseline)
 
-# B1a: CPU hot path snapshot, with the original Euler shader.
+# B1: CPU Hot Path Optimization snapshot, with the original Euler shader.
 add_black_hole_executable(BlackHole3D_cpu_hotpath src/cpu_hotpath/black_hole.cpp)
 add_black_hole_shaders(BlackHole3D_cpu_hotpath src/cpu_hotpath)
 
 # Active development: keep the original target name for tools and presets.
 add_black_hole_executable(BlackHole3D src/black_hole.cpp)
 add_black_hole_shaders(BlackHole3D shaders)
+
+option(BLACK_HOLE_B1_BENCHMARK "Build instrumented copies of the frozen snapshots" OFF)
+if(BLACK_HOLE_B1_BENCHMARK)
+    find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
+    include(benchmarks/b1/targets.cmake)
+endif()
 
 if(CMAKE_GENERATOR MATCHES "^Visual Studio")
     set_property(DIRECTORY PROPERTY VS_STARTUP_PROJECT BlackHole3D)

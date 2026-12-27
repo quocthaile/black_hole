@@ -75,6 +75,11 @@ def html(data):
         parts.append(f'<section><h2><span>{idx:02}</span>{title}</h2>{body}</section>')
     if "grid" in data:
         g = data["grid"]
+        experiment = m.get("experiment", {})
+        if "collector" in experiment:
+            description = " · ".join(str(experiment[k]) for k in
+                                     ("session_id", "scene", "gl_status", "vsync_status"))
+            section("Phiên B1", "<p>"+escape(description)+"</p>")
         rows = g["cases"]
         matches = sum(r["output"] == "PASS" for r in rows)
         text = "Hồ sơ Mesa cũ · 2c2a34b" if g["historical"] else "Dữ liệu do bộ thu cung cấp"
@@ -106,6 +111,10 @@ def html(data):
         body = '<p>Tỷ số thời gian B0/B1 theo cặp. Giá trị lớn hơn 1 cho biết B1 nhanh hơn ở phạm vi đo tương ứng.</p>'
         body += table(t["comparisons"], dict(scene="Cảnh", metric="Đại lượng", pairs="Cặp dùng", median="Trung vị", minimum="Nhỏ nhất", maximum="Lớn nhất"))
         body += table(t["runs"], dict(run_id="Lượt", variant="Bản", rebuild_pct="Dựng lại (%)", grid_ms="Lưới (ms)", frame_ms="Khung (ms)", p99_ms="P99 (ms)", fps="FPS"))
+        if "pairs" in t:
+            body += table(t["pairs"], dict(pair_id="Cặp", order="Thứ tự", S_grid="S grid",
+                          grid_reason="Lỗi lưới", S_frame="S frame", frame_reason="Lỗi khung"))
+            body += "<p>Thời gian dưới sàn và khung có UBO thiếu chỉ dùng chẩn đoán. Dấu gạch ngang chỉ tỷ số bị khóa.</p>"
         section("Hiệu năng B0 và B1", body)
     else:
         section("Phạm vi kết quả", "<p>Chưa nạp lượt đo hiệu năng. Không có kết luận về FPS hay hệ số tăng tốc.</p>")

@@ -22,8 +22,6 @@ def fresh(paths, manifest):
             require(row.get("mode", mode) == mode, f"Sai chế độ {mode}")
             clean = {"mode": mode}
             for key, value in row.items():
-                if key.startswith("b1a_"):
-                    key = "b1_" + key[4:]
                 require(key == "mode" or key not in clean, "Trùng cột sau khi đổi tiền tố")
                 clean[key] = value
             for var in ("B0", "B1"):

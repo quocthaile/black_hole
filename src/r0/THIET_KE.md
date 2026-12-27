@@ -1,6 +1,6 @@
 # R0 trong kiến trúc Black Hole
 
-**Đề xuất đặt `black_hole/r0/` ngang hàng với `black_hole/src/`, `black_hole/shaders/` và `black_hole/docs/`.** Python đọc tệp đã đóng sau lượt chạy, hoặc tự sinh nghiệm tham chiếu trên CPU. Renderer không cần gọi trình thông dịch Python trong vòng lặp khung hình. Các target C++ và quy trình build hiện tại giữ nguyên.
+**R0 nằm tại `black_hole/src/r0/`.** Python đọc tệp đã đóng sau lượt chạy, hoặc tự sinh nghiệm tham chiếu trên CPU. Renderer không cần gọi trình thông dịch Python trong vòng lặp khung hình. Các target C++ và quy trình build hiện tại giữ nguyên.
 
 ## 1. Mã nguồn đang có
 
@@ -18,7 +18,7 @@ So byte trên bản tải về cho thấy ba tệp `geodesic.comp` có cùng SHA
 
 **Tại sao không lấy B0 làm nghiệm chuẩn?** Theo quy ước thời gian chuẩn hóa, đặt $S=(dr/d\lambda)^2/f+r^2 A$ với $A=(d\theta/d\lambda)^2+\sin^2\theta(d\phi/d\lambda)^2$. Điều kiện null cho đạo hàm thời gian dương là $\sqrt{S/f}$. Shader lịch sử [dòng 56–59 và 90–92](https://github.com/quocthaile/black_hole/blob/f5fef575128729595c6e8fa7d01d06db9240570c/shaders/geodesic.comp#L56-L92) dùng $\sqrt S$ và số hạng góc $rA$ trong gia tốc xuyên tâm. Phương trình Schwarzschild theo quy ước B2 dùng $rfA$. Hai bản B0/B1 có thể cho ảnh trùng nhau trong khi cùng mang các sai lệch này. Giữ nguyên hai mốc giúp cô lập tác động của thay đổi CPU.
 
-## 2. Luồng dữ liệu đề xuất
+## 2. Luồng dữ liệu
 
 ```mermaid
 flowchart TD
@@ -40,21 +40,27 @@ flowchart TD
   L --> M
 ```
 
-Bộ thu C++ trong sơ đồ là phần cần bổ sung. Ở bản thử, nhánh B0/B1 có thể dùng bảng lịch sử và nhánh R0 chạy trực tiếp từ `configs/rays.json`. Giao diện giữa các chương trình là tệp CSV/JSON, không liên kết thư viện. Mọi mô-đun Python, cấu hình, kiểm thử, bản sao đầu vào và kết quả nằm trong `r0/`.
+Bộ thu trong `benchmarks/b1/` sinh mã vào cây build bằng các điểm neo của từng hàm.
+`run.py` khóa nguồn, trạng thái máy, plan, input và từng binary. Sau khi mỗi process đóng,
+`evidence.py` lập manifest cho raw `b1-v1`. `validation.py` kiểm tra artifact và đối chứng âm.
+`analyze.py` kiểm lại hash, ghép đúng lượt của một phiên và gọi CLI cho từng cảnh.
+Đường dẫn của `core/files.py::local()` vẫn giới hạn trong `src/r0/`.
+`core/timing.py` tính thống kê chính thức cho các cặp hợp lệ từng phạm vi.
+`benchmark` và bộ thu chỉ cần thư viện chuẩn Python. `reference` vẫn dùng NumPy và SciPy.
 
 ### Phân công cụ thể cho B1
 
-| Điểm trong mã | Công việc của bộ thu được đề xuất | Công việc của R0 |
+| Điểm trong mã | Công việc của bộ thu | Công việc của R0 |
 |---|---|---|
-| [B0 dòng 690–703](https://github.com/quocthaile/black_hole/blob/f5fef575128729595c6e8fa7d01d06db9240570c/src/baseline/black_hole.cpp#L690-L703) và [B1 dòng 837–851](https://github.com/quocthaile/black_hole/blob/f5fef575128729595c6e8fa7d01d06db9240570c/src/cpu_hotpath/black_hole.cpp#L837-L851) | Phát cùng dữ liệu theo chỉ số khung. Trong lượt timing, đặt `steady_clock` ngay trước và sau `engine.generateGrid(objects)`, lưu ns. Đo toàn khung riêng từ đầu khung đến sau swap với cùng quy tắc | Loại khung làm nóng, so tỷ số theo cặp, tách chi phí lưới và toàn khung |
+| [B0 dòng 690–703](https://github.com/quocthaile/black_hole/blob/f5fef575128729595c6e8fa7d01d06db9240570c/src/baseline/black_hole.cpp#L690-L703) và [B1 dòng 837–851](https://github.com/quocthaile/black_hole/blob/f5fef575128729595c6e8fa7d01d06db9240570c/src/cpu_hotpath/black_hole.cpp#L837-L851) | Phát cùng dữ liệu theo chỉ số khung. Trong lượt timing, đặt `steady_clock` ngay trước và sau `engine.generateGrid(objects)`, lưu ns. Đo toàn khung riêng từ đầu khung đến ngay sau poll với cùng quy tắc | Loại khung làm nóng, so tỷ số theo cặp, tách chi phí lưới và toàn khung |
 | Sau `generateGrid()`, khi đã có `viewProj` | Lượt validation đọc 676 đỉnh, 2.500 chỉ số, ma trận thực dùng và so từng cặp B0/B1. Lưu bản gốc | Kiểm số phần tử, số sai khác, độ lệch y và ma trận |
 | Sau `drawGrid()`, trước quad | Chụp ảnh lưới riêng ở chế độ diagnostic | Bắt trường hợp lưới sai bị ảnh toàn màn hình che |
-| Sau compute và sau quad trước swap | Đồng bộ theo loại truy cập, so texture RGBA8 và ảnh cuối cùng định dạng, thứ tự hàng. Lưu ảnh và log đồng bộ | Kiểm số pixel sai, dữ liệu thiếu và thứ tự ca |
+| Sau quad, trước swap | Đọc ảnh cuối rồi dùng texture update barrier để đọc texture RGBA8. Không chen lệnh đọc giữa dispatch và quad. Lưu ảnh và log đồng bộ | Kiểm số pixel sai, dữ liệu thiếu và thứ tự ca |
 | Lượt profiling riêng | Đếm ghi VBO, EBO, byte truyền, số lần tra uniform. Đo GPU bằng timestamp đọc trễ | Bản thử dùng số lần ghi và tra. Chi phí byte, phân rã GPU theo stage cần thêm trường riêng |
 
 `dispatchCompute()` hiện cấp lại texture bằng `glTexImage2D` và gửi lệnh cho GPU. Thời gian CPU bao quanh hàm này có thể gồm chi phí gửi lệnh và chờ. Khi cần thời gian thực thi GPU, phải dùng đồng hồ GPU. [Mã ở dòng 577–610](https://github.com/quocthaile/black_hole/blob/f5fef575128729595c6e8fa7d01d06db9240570c/src/cpu_hotpath/black_hole.cpp#L577-L610) cũng ghi chú cần kiểm tra lại đồng bộ trước khi lấy mẫu texture. Không chụp ảnh, đọc buffer, ghi log từng khung hoặc thêm `glFinish()` vào lượt đo.
 
-**Giới hạn của phương án Python độc lập.** Một chương trình bên ngoài chỉ nhìn thấy thời gian khởi chạy và kết thúc tiến trình nếu không được cung cấp dữ liệu nội bộ. R0 không thể tự suy ra thời gian `generateGrid()`, giá trị uniform hoặc quỹ đạo từng tia từ một file EXE. Nếu giữ nguyên tuyệt đối hai cây mã mốc, có thể tạo bản đo trong thư mục build bằng cách sinh bản sao tạm có điểm đo từ đúng SHA, kiểm tra mã băm và lưu bản vá thu thập. Hướng này nằm ngoài gói Python hiện tại.
+**Giới hạn của phương án Python độc lập.** Một chương trình bên ngoài chỉ nhìn thấy thời gian khởi chạy và kết thúc tiến trình nếu không được cung cấp dữ liệu nội bộ. R0 không thể tự suy ra thời gian `generateGrid()`, giá trị uniform hoặc quỹ đạo từng tia từ một file EXE. Nếu giữ nguyên tuyệt đối hai cây mã mốc, có thể tạo bản đo trong thư mục build bằng cách sinh bản sao tạm có điểm đo từ đúng SHA, kiểm tra mã băm và lưu bản vá thu thập. Xem generator trong `benchmarks/b1/generate.py` và bảng điểm đo ở §6.1 tài liệu B1.
 
 ## 3. Nghiệm chuẩn cho B2 và B3
 

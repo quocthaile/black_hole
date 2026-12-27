@@ -4,7 +4,7 @@ Scope: `origin/main` commit `0f74de4ae0fcb6436f95a7a5cd709aa023c93f67`.
 This audit supports B-01/B-03 and the initial FPS/Frame Time part of E-01/E-02
 in [AGENT_REQUIREMENTS.md](AGENT_REQUIREMENTS.md) (proposal pages 2-4, 6-7).
 It does not complete the wider numerical-reference or profiling requirements.
-This page describes the historical M0 snapshot. See the [current targets](../README.md#executables-and-runtime-assets) for B1a.
+This page describes the historical M0 snapshot. See the [current targets](../README.md#executables-and-runtime-assets) for B1.
 
 ## Identity and build facts
 

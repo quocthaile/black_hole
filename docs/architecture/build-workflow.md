@@ -25,7 +25,7 @@ flowchart TD
     U --> N
     N -->|"Development"| O["BlackHole3D"]
     N -->|"B0"| P["BlackHole3D_baseline"]
-    N -->|"B1a"| Q["BlackHole3D_cpu_hotpath"]
+    N -->|"B1"| Q["BlackHole3D_cpu_hotpath"]
     O --> R["Stage shaders from shaders/"]
     P --> S["Stage shaders from src/baseline/"]
     Q --> T["Stage shaders from src/cpu_hotpath/"]
@@ -69,7 +69,7 @@ flowchart TD
 
     subgraph Runtime_assets
         S["Development shaders in shaders/"]
-        Y["B1a shaders in src/cpu_hotpath/"]
+        Y["B1 shaders in src/cpu_hotpath/"]
         T["B0: src/baseline/geodesic.comp, grid.vert, grid.frag"]
         U["CMake shader staging rules"]
         V["OpenGL compiles GLSL at runtime"]
@@ -118,8 +118,8 @@ flowchart TD
 ```
 
 See the [target and shader paths](../README.md#executables-and-runtime-assets).
-The development target still uses the B1a Euler shader. The proposed B1 solver
-is described in [B1 from B1a](B1_from_B1a.md).
+The development target still uses the B1 Euler shader. The proposed B1 solver
+is described in [B1 design notes](../design/B1_design.md).
 
 ### Build Configuration Summary
 

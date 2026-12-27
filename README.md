@@ -1,9 +1,22 @@
 # black_hole
 
-This branch preserves B0 and the B1a CPU hot path in separate executables.
-The development target starts from B1a and still uses Forward Euler.
-[Design notes for B1](docs/B1_from_B1a.md) record the earlier fixed-step
+This branch preserves B0 and the B1 CPU hot path in separate executables.
+The development target starts from B1 and still uses Forward Euler.
+[Design notes for B1](docs/design/B1_design.md) record the earlier fixed-step
 Dormand–Prince implementation, its test cases and the changes needed to reuse it.
+
+## B1 measurement and validation
+
+Use the [PowerShell workflow](docs/B1_performance_validation.md#9-quy-trình-powershell)
+to build the nine optional targets, validate both snapshots and export each
+scene to [src/r0/](src/r0/README.md). The default build keeps
+`BLACK_HOLE_B1_BENCHMARK=OFF`. Only the opt-in build needs Python 3.10+.
+The benchmark uses B1 for the CPU hot path snapshot.
+
+The runner records raw evidence in `benchmarks/results/<session_id>/`.
+The R0 adapter verifies the files, invokes the CLI and builds dashboards
+without manual CSV editing. Main timing requires a valid gate and driver
+evidence. Check CPU and frame eligibility separately.
 
 ## Source layout and baseline provenance
 
@@ -39,9 +52,9 @@ the original revision used for the B0 snapshot. All seven files in
 `src/cpu_hotpath/` unchanged when developing B1. Edit `src/black_hole.cpp`
 and `shaders/` for the development target.
 
-## Checking B0 and B1a
+## Checking B0 and B1
 
-Compare both preserved directories with the B1a commit before the M0 cleanup.
+Compare both preserved directories with the B1 commit before the M0 cleanup.
 Run this in a checkout containing that commit. Git reports differences with
 exit code 1 and returns 0 for identical tracked contents.
 

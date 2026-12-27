@@ -1,20 +1,20 @@
-# Thiết kế B1 từ B1a · Ghi chú tính toán DP5
+# Thiết kế B1 · Ghi chú tính toán DP5
 
-**Phạm vi.** B1a giữ tối ưu CPU và Forward Euler. B1 dự kiến dùng cùng đường xử lý CPU với bộ tích phân Dormand–Prince bậc 5 bước cố định trên GPU. Các công thức bên dưới được lấy từ bản thử nghiệm, chưa được tích hợp vào B1a. Xem [yêu cầu B-02, H-01, H-03 và H-05](AGENT_REQUIREMENTS.md).
+**Phạm vi.** B1 giữ tối ưu CPU và Forward Euler. B1 dự kiến dùng cùng đường xử lý CPU với bộ tích phân Dormand–Prince bậc 5 bước cố định trên GPU. Các công thức bên dưới được lấy từ bản thử nghiệm, chưa được tích hợp vào target phát triển B1. Xem [yêu cầu B-02, H-01, H-03 và H-05](AGENT_REQUIREMENTS.md).
 
 ## 1. Điểm xuất phát
 
 | Phiên bản | Mã đã có | Cách sử dụng |
 |---|---|---|
 | B0 | `BlackHole3D_baseline` với source trong `src/baseline/` | Giữ nguyên để so sánh lịch sử. |
-| B1a | `BlackHole3D_cpu_hotpath` với source trong `src/cpu_hotpath/` | Giữ nguyên để tách ảnh hưởng tối ưu CPU. |
-| Development | `BlackHole3D` dùng `src/black_hole.cpp` và `shaders/` | Phát triển B1 tại đây. Ở [d1965d0][base], bốn tệp này trùng B1a sau khi chuẩn hóa CRLF/LF. |
+| B1 | `BlackHole3D_cpu_hotpath` với source trong `src/cpu_hotpath/` | Giữ nguyên để tách ảnh hưởng tối ưu CPU. |
+| Development | `BlackHole3D` dùng `src/black_hole.cpp` và `shaders/` | Phát triển B1 tại đây. Ở [d1965d0][base], bốn tệp này trùng B1 sau khi chuẩn hóa CRLF/LF. |
 | B1 thử nghiệm | [research/blackhole-b1-dp5 tại d0861d4][old] | Tra cứu công thức, giao diện C++/GLSL, event và trace. |
 | R0 trong bản thử nghiệm | [`b1_reference.py`, dòng 14–63][r0] | Python, Cartesian FP64, DOP853. Đây là hàm tham chiếu được gọi khi kiểm định. |
 
-B1a gọi [`rk4Step()`][euler] với một lần `geodesicRHS()` mỗi bước, tức Forward Euler. [`initGrid()`, `gridChanged()` và `generateGrid()`][grid] giữ lại dữ liệu grid giữa các frame. [Bản DP5 cũ][oldgrid] tạo lại cả vertex lẫn index trong `generateGrid()` mỗi frame. Vì vậy, giữ vòng lặp và phần grid của B1a khi chuyển phần tính tia. Chép đè toàn bộ `src/black_hole.cpp` từ bản thử nghiệm sẽ làm mất tối ưu này.
+B1 gọi [`rk4Step()`][euler] với một lần `geodesicRHS()` mỗi bước, tức Forward Euler. [`initGrid()`, `gridChanged()` và `generateGrid()`][grid] giữ lại dữ liệu grid giữa các frame. [Bản DP5 cũ][oldgrid] tạo lại cả vertex lẫn index trong `generateGrid()` mỗi frame. Vì vậy, giữ vòng lặp và phần grid của B1 khi chuyển phần tính tia. Chép đè toàn bộ `src/black_hole.cpp` từ bản thử nghiệm sẽ làm mất tối ưu này.
 
-Bộ M0 trong [bản lưu trước khi dọn][m0] đo `MsBetweenPresents` bằng PresentMon. `verify_baseline.py` kiểm tra cả 7 tệp B0 và 3 shader development, nên việc sửa shader để làm B1 cũng làm thay đổi kết quả kiểm tra. Dùng [lệnh Git kiểm tra riêng B0 và B1a](../README.md#checking-b0-and-b1a) sau khi gỡ M0.
+Bộ M0 trong [bản lưu trước khi dọn][m0] đo `MsBetweenPresents` bằng PresentMon. `verify_baseline.py` kiểm tra cả 7 tệp B0 và 3 shader development, nên việc sửa shader để làm B1 cũng làm thay đổi kết quả kiểm tra. Dùng [lệnh Git kiểm tra riêng B0 và B1](../README.md#checking-b0-and-b1) sau khi gỡ M0.
 
 ## 2. Từ pixel đến trạng thái ban đầu
 
@@ -55,7 +55,7 @@ u=\left(\frac{2(i+1/2)}{W}-1\right)ab,\qquad
 v=\left(\frac{2(j+1/2)}{H}-1\right)b.
 $$
 
-Hướng trước khi chuẩn hóa là `camForward + u * camRight + v * camUp`. B1a định nghĩa $v$ ngược dấu rồi trừ `v * camUp`, nên hai cách cho cùng chiều dọc. [`initRay()`][init] chuẩn hóa hướng, tính $\rho=\sqrt{x^2+y^2}$, $\theta=\operatorname{atan2}(\rho,z)$ và $\phi=\operatorname{atan2}(y,x)$, có xử lý riêng khi mẫu bằng 0. Với $\mathbf x$ là vị trí tương đối,
+Hướng trước khi chuẩn hóa là `camForward + u * camRight + v * camUp`. B1 định nghĩa $v$ ngược dấu rồi trừ `v * camUp`, nên hai cách cho cùng chiều dọc. [`initRay()`][init] chuẩn hóa hướng, tính $\rho=\sqrt{x^2+y^2}$, $\theta=\operatorname{atan2}(\rho,z)$ và $\phi=\operatorname{atan2}(y,x)$, có xử lý riêng khi mẫu bằng 0. Với $\mathbf x$ là vị trí tương đối,
 
 $$
 \mathbf e_r=\mathbf x/r,\qquad
@@ -70,7 +70,7 @@ y_0=\left(0,r,\theta,\phi,\frac1f,n_r,\frac{n_\theta}{r\sqrt f},
 \frac{n_\phi}{r\sin\theta\sqrt f}\right).
 $$
 
-Đặt $A=\dot\theta^2+\sin^2\theta\,\dot\phi^2$ và $Q=\dot r^2/f+r^2 A$. Tại điểm đầu $Q_0=(n_r^2+n_\theta^2+n_\phi^2)/f=1/f$. Điều kiện null cho $\dot T_0=\sqrt{Q_0/f}=1/f$. B1a đang dùng $\sqrt{Q_0}$ trong [`dt_dL`][b1ainit] với cách chiếu hướng khác. Khi chuyển sang B1 phải sửa đồng bộ cả khởi tạo đạo hàm góc, thời gian và đơn vị.
+Đặt $A=\dot\theta^2+\sin^2\theta\,\dot\phi^2$ và $Q=\dot r^2/f+r^2 A$. Tại điểm đầu $Q_0=(n_r^2+n_\theta^2+n_\phi^2)/f=1/f$. Điều kiện null cho $\dot T_0=\sqrt{Q_0/f}=1/f$. B1 đang dùng $\sqrt{Q_0}$ trong [`dt_dL`][b1init] với cách chiếu hướng khác. Khi chuyển sang B1 phải sửa đồng bộ cả khởi tạo đạo hàm góc, thời gian và đơn vị.
 
 ## 3. Phương trình và bước DP5
 
@@ -159,14 +159,14 @@ R0 lấy $\mathbf v_0=\mathbf n_{\rm radial}+(\mathbf n-\mathbf n_{\rm radial})/
 3. Chuyển `initRay()`, `geodesicRHS()` và `dp5Step()`. Kiểm tra `tangent5`, `radial`, `circle`, rồi `inclined`. Sau đó kiểm tra event, điều kiện dừng và lỗi stage bằng trace.
 4. Chạy lại kiểm định, ghi commit, tham số, driver, sai số và số RHS. Giữ render thường tách khỏi trace. Đánh giá B2 sau khi đã xác định miền hoạt động và sai số của B1.
 
-Để đọc lại nguyên bản mà không ghi đè B1a, chạy từ thư mục gốc của bản clone có chứa commit thử nghiệm. Chọn thư mục đích chưa tồn tại.
+Để đọc lại nguyên bản mà không ghi đè B1, chạy từ thư mục gốc của bản clone có chứa commit thử nghiệm. Chọn thư mục đích chưa tồn tại.
 
 ```powershell
 git fetch origin research/blackhole-b1-dp5
 git worktree add --detach ../black_hole_dp5_reference d0861d43fe4860751b3b2a60f9731867df829f1f
 ```
 
-Tùy chọn `--trace` và [quy trình kiểm định cũ][run] chỉ áp dụng cho bản DP5 thử nghiệm. B1a hiện tại chưa có các chế độ này.
+Tùy chọn `--trace` và [quy trình kiểm định cũ][run] chỉ áp dụng cho bản DP5 thử nghiệm. B1 hiện tại chưa có các chế độ này.
 
 ## Tài liệu đối chiếu
 
@@ -179,7 +179,7 @@ Tùy chọn `--trace` và [quy trình kiểm định cũ][run] chỉ áp dụng 
 [old]: https://github.com/quocthaile/black_hole/tree/d0861d43fe4860751b3b2a60f9731867df829f1f
 [m0]: https://github.com/quocthaile/black_hole/tree/d1965d089ac594fa4c3d28a0450354c33515624c/benchmarks
 [grid]: https://github.com/quocthaile/black_hole/blob/d1965d089ac594fa4c3d28a0450354c33515624c/src/cpu_hotpath/black_hole.cpp#L274-L407
-[b1ainit]: https://github.com/quocthaile/black_hole/blob/d1965d089ac594fa4c3d28a0450354c33515624c/src/cpu_hotpath/geodesic.comp#L44-L61
+[b1init]: https://github.com/quocthaile/black_hole/blob/d1965d089ac594fa4c3d28a0450354c33515624c/src/cpu_hotpath/geodesic.comp#L44-L61
 [euler]: https://github.com/quocthaile/black_hole/blob/d1965d089ac594fa4c3d28a0450354c33515624c/src/cpu_hotpath/geodesic.comp#L83-L110
 [oldgrid]: https://github.com/quocthaile/black_hole/blob/d0861d43fe4860751b3b2a60f9731867df829f1f/src/black_hole.cpp#L262-L347
 [mass]: https://github.com/quocthaile/black_hole/blob/d0861d43fe4860751b3b2a60f9731867df829f1f/src/black_hole.cpp#L141-L176

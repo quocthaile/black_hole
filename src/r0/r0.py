@@ -52,6 +52,13 @@ def execute(a, out, data):
             def source(key):
                 path = local(experiment[key], config.parent)
                 require(path.is_relative_to(config.parent), "Tệp thí nghiệm phải nằm cùng cây với JSON")
+                if "collector" in experiment:
+                    template = ROOT/"examples"/(key+".template.csv")
+                    with path.open(encoding="utf-8-sig", newline="") as file:
+                        header = next(csv.reader(file), [])
+                    require(header == template.read_text(encoding="utf-8-sig").splitlines()[0].split(","),
+                            f"Sai header {key}")
+                    require(digest(path) == experiment["csv_sha256"][key], f"Sai SHA-256 {key}")
                 return track(path)
             g = grid.fresh([source("diagnostic"), source("original")], experiment)
         else:
@@ -67,8 +74,8 @@ def execute(a, out, data):
             t = timing.analyze(rows, experiment, protocol, g["passed"])
             data["timing"] = t
             data["issues"].extend(t["issues"])
-            for key in ("runs", "ratios", "comparisons"):
-                write_csv(out/(key+".csv"), t[key])
+            for key in ("runs", "ratios", "comparisons", "pairs", "metrics"):
+                write_csv(out/(key+".csv"), t.get(key))
             passed &= t["passed"]
     if a.command in ("demo", "reference", "compare"):
         import numpy as np
