@@ -25,13 +25,14 @@ def contract(rays):
                 expected=WIDTH*HEIGHT+len(rays), spec_sha256=seal(SPEC))
 
 
-def validate(meta, rays):
+def validate(meta, rays, *, test_only=False):
     for key, value in contract(rays).items():
         require(meta[key] == value, "INITIAL_SCHEMA "+key)
     for key in ("session_id", "run_id"):
         require(re.fullmatch("[A-Za-z0-9_-]{1,80}", meta[key]), "INITIAL_ID "+key)
-    require(meta["source"] in ("gpu", "fixture"), "INITIAL_SOURCE")
-    require(meta["status"] == "OK" and meta["exit_code"] == 0, "INITIAL_INCOMPLETE")
+    require(meta["source"] == ("fixture" if test_only else "gpu"), "INITIAL_SOURCE")
+    require(meta["status"] == "OK" and type(meta["exit_code"]) is int and meta["exit_code"] == 0,
+            "INITIAL_INCOMPLETE")
     camera = meta["camera"]
     for key in ("position", "right", "up", "forward"):
         require(len(camera[key]) == 3 and all(math.isfinite(x) for x in camera[key]), "CAMERA "+key)

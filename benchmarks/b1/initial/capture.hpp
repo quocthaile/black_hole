@@ -1,35 +1,9 @@
 // Included after the verified B0 Engine, replacing only the interactive main.
-// Run B0_initial.exe <new raw directory> from its private runtime directory.
-#include <array>
-#include <filesystem>
-#include <limits>
-#include <stdexcept>
+// The runner supplies a new raw directory and the capture ID.
+#include "probe.hpp"
 
 namespace initial {
-namespace fs = std::filesystem;
-using Record = std::array<float, 20>;
-static_assert(sizeof(Record) == 5 * 16 && std::numeric_limits<float>::is_iec559);
-
-void check(bool ok, const char* message) {
-    if (!ok) throw std::runtime_error(message);
-}
-
-void checkGL(const char* stage) {
-    GLenum error = glGetError();
-    if (error != GL_NO_ERROR)
-        throw std::runtime_error(std::string(stage) + ": GL error " + std::to_string(error));
-}
-
-std::ofstream output(const fs::path& path) {
-    check(!fs::exists(path), "Refusing to overwrite capture output");
-    std::ofstream file;
-    file.exceptions(std::ios::failbit | std::ios::badbit);
-    file.open(path, std::ios::binary);
-    file.imbue(std::locale::classic());
-    file << std::setprecision(std::numeric_limits<float>::max_digits10);
-    return file;
-}
-
+using namespace probe;
 void saveImage(const fs::path& path) {
     std::vector<unsigned char> rgba(widthPx * heightPx * 4);
     glBindTexture(GL_TEXTURE_2D, engine.texture);
@@ -74,33 +48,11 @@ void readCamera(std::ostream& info) {
 
 void collect(std::ostream& csv, bool directed, GLint location, const fs::path& folder) {
     const int count = directed ? int(std::size(cases)) : widthPx * heightPx;
-    std::vector<Record> records(count, Record{});
-    const GLsizeiptr bytes = count * sizeof(Record);
-    GLint64 capacity = 0;
-    glGetInteger64v(GL_MAX_SHADER_STORAGE_BLOCK_SIZE, &capacity);
-    check(bytes <= capacity, "SSBO too large");
-    GLuint buffer = 0;
-    glGenBuffers(1, &buffer);
-    glBindBuffer(GL_SHADER_STORAGE_BUFFER, buffer);
-    glBufferData(GL_SHADER_STORAGE_BUFFER, bytes, records.data(), GL_DYNAMIC_READ);
-    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, buffer);
-    GLint bound = 0, size = 0;
-    glGetIntegeri_v(GL_SHADER_STORAGE_BUFFER_BINDING, 0, &bound);
-    glGetBufferParameteriv(GL_SHADER_STORAGE_BUFFER, GL_BUFFER_SIZE, &size);
-    check(buffer && GLuint(bound) == buffer && size == bytes, "SSBO binding/size");
     glUniform1i(location, directed ? 1 : 0);
-    checkGL("Before capture");
-    if (directed) {
-        glDispatchCompute(1, 1, 1);
-    } else {
-        engine.dispatchCompute(camera);
-    }
-    // Offset zero is aligned; each invocation writes its own five vec4s.
-    // Make shader stores visible to the synchronous CPU buffer read.
-    glMemoryBarrier(GL_BUFFER_UPDATE_BARRIER_BIT);
-    glGetBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, bytes, records.data());
-    glDeleteBuffers(1, &buffer);
-    checkGL("SSBO readback");
+    auto records = readRecords(count, [directed] {
+        if (directed) glDispatchCompute(1, 1, 1);
+        else engine.dispatchCompute(camera);
+    });
     if (!directed) saveImage(folder / "camera.rgba");
     for (int i = 0; i < count; ++i) {
         const auto& record = records[i];
@@ -118,25 +70,17 @@ void collect(std::ostream& csv, bool directed, GLint location, const fs::path& f
     }
 }
 
-void run(const fs::path& folder) {
+void run(const fs::path& folder, const char* captureId) {
     check(engine.COMPUTE_WIDTH == widthPx && engine.COMPUTE_HEIGHT == heightPx, "Compute size");
     auto info = output(folder / "startup.txt");
     info << "target=B0_initial\nbuild_id=" << buildId << "\nschema=" << schema
+         << "\nconfiguration=" << B0_CONFIGURATION << "\ncapture_id=" << captureId
          << "\ngl_renderer=" << glGetString(GL_RENDERER) << "\ngl_version=" << glGetString(GL_VERSION)
          << "\ncompute=" << widthPx << "," << heightPx << "\n";
     output(folder / "loaded.comp") << loadedCompute;
-    glUseProgram(engine.computeProgram);
+    bindProbe("Initial");
     GLint location = glGetUniformLocation(engine.computeProgram, "directed");
-    GLuint block = glGetProgramResourceIndex(engine.computeProgram, GL_SHADER_STORAGE_BLOCK, "Initial");
-    check(block != GL_INVALID_INDEX, "Missing initial SSBO");
-    const GLenum property = GL_BUFFER_BINDING;
-    GLint binding = -1;
-    glGetProgramResourceiv(engine.computeProgram, GL_SHADER_STORAGE_BLOCK, block,
-                           1, &property, 1, nullptr, &binding);
-    check(binding == 0, "Initial SSBO binding");
-    GLint group[3]{};
-    glGetProgramiv(engine.computeProgram, GL_COMPUTE_WORK_GROUP_SIZE, group);
-    check(location >= 0 && group[0] == 16 && group[1] == 16 && group[2] == 1, "Compute layout");
+    check(location >= 0, "Missing directed uniform");
     inspectBuffers(info);
     checkGL("Program startup");
     auto csv = output(folder / "initial.csv");
@@ -159,8 +103,8 @@ void run(const fs::path& folder) {
 } // namespace initial
 
 int main(int argc, char** argv) try {
-    initial::check(argc == 2, "Expected raw directory");
-    initial::run(argv[1]);
+    probe::check(argc == 3, "Expected raw directory and capture ID");
+    initial::run(argv[1], argv[2]);
     glfwDestroyWindow(engine.window);
     glfwTerminate();
     return 0;

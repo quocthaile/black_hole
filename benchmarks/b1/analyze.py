@@ -69,7 +69,7 @@ def convert_run(m, item, rows, calibration):
     return converted
 
 
-def invoke(relative, m, validation, frames, log, report_relative=None):
+def invoke(relative, m, validation, frames, log, report_relative=None, *, test_only=False):
     folder = local(Path("inputs")/relative)
     out = local(Path("results")/(report_relative or relative))
     folder.mkdir(parents=True)
@@ -83,6 +83,8 @@ def invoke(relative, m, validation, frames, log, report_relative=None):
     write_json(folder/"experiment.json", m)
     args = [sys.executable, str(EVALUATION/"blackhole_evaluation.py"), "benchmark", "--experiment",
             (folder/"experiment.json").relative_to(EVALUATION).as_posix(), "--out", out.relative_to(EVALUATION).as_posix()]
+    if test_only:
+        args.append("--test-only")
     proc = subprocess.run(args, cwd=ROOT, capture_output=True)
     (log/"stdout.log").write_bytes(proc.stdout)
     (log/"stderr.log").write_bytes(proc.stderr)
@@ -209,16 +211,49 @@ def rejected_pair(pair, reason, m):
                 delta_grid_ms=None, delta_frame_ms=None, delta_fps=None, delta_p99_ms=None)
 
 
-def analyze(session, out, issues):
+def scene_inputs(session, plan, index, gate, jobs, scene, issues, rejected):
+    """Reconstruct the experiment and exact timing rows from archived process files."""
+    states = read_json(session/f"inputs/{scene}.json")
+    m = experiment(plan, gate, scene, states)
+    scene_jobs = [j for j in jobs if j["scene"] == scene]
+    frames, controls = [], []
+    for i in range(0, len(scene_jobs), 2):
+        pair = scene_jobs[i:i+2]
+        try:
+            batches = [checked_rows(session, plan, gate, index, j) for j in pair]
+            if pair[0]["role"] == "main":
+                for item, (rows, cal) in zip(pair, batches):
+                    frames.extend(convert_run(m, item, rows, cal))
+            else:
+                controls.append(overhead(pair, batches))
+        except (OSError, ValueError, KeyError) as exc:
+            if pair[0]["role"] == "main":
+                rejected.append(rejected_pair(pair, str(exc), m))
+            issues.append(dict(scene=scene, scope=pair[0]["role"], pair_id=pair[0]["pair_id"],
+                               code=str(exc), evidence_path=str(evidence.directory(session, pair[0]))))
+    return m, frames, controls
+
+
+def verified_session(session):
     plan = evidence.load_plan(session)
-    index = read_json(session/"index.json")
-    if "gate_sha256" not in index:
+    index = read_json(session/"index.json", strict=True)
+    gate, cases, details = checked_gate(session, plan, index)
+    require(gate["equivalent"] is True, "VALIDATION_FAILED")
+    jobs = check_schedule(session, plan, index)
+    require(not jobs or gate["timing_allowed"], "VSYNC_UNVERIFIED")
+    # Even excluded, interrupted or profile runs must match their indexed bytes.
+    for item in [*jobs, *(j for j in plan["schedule"] if j["role"] == "profile")]:
+        if item["run_id"] in index["manifests"]:
+            evidence.verify_manifest(session, plan, item, index)
+    return plan, index, gate, cases, details, jobs
+
+
+def analyze(session, out, issues):
+    if "gate_sha256" not in read_json(session/"index.json", strict=True):
         gate_file = session/"validation_gate.json"
         reasons = read_json(gate_file)["reasons"] if gate_file.exists() else ["MISSING validation_gate.json"]
         raise ValueError("VALIDATION_FAILED "+str(reasons))
-    gate, cases, details = checked_gate(session, plan, index)
-    jobs = check_schedule(session, plan, index)
-    require(not jobs or gate["timing_allowed"], "VSYNC_UNVERIFIED")
+    plan, index, gate, cases, details, jobs = verified_session(session)
     write_json(out/"cases.json", details)
     validation = []
     for detail in details:
@@ -245,24 +280,7 @@ def analyze(session, out, issues):
                     issue.update(interrupted_profile(session, plan, index, item) or {})
                 issues.append(issue)
     for scene in SCENES:
-        states = read_json(session/f"inputs/{scene}.json")
-        m = experiment(plan, gate, scene, states)
-        scene_jobs = [j for j in jobs if j["scene"] == scene]
-        frames, controls = [], []
-        for i in range(0, len(scene_jobs), 2):
-            pair = scene_jobs[i:i+2]
-            try:
-                batches = [checked_rows(session, plan, gate, index, j) for j in pair]
-                if pair[0]["role"] == "main":
-                    for item, (rows, cal) in zip(pair, batches):
-                        frames.extend(convert_run(m, item, rows, cal))
-                else:
-                    controls.append(overhead(pair, batches))
-            except (OSError, ValueError, KeyError) as exc:
-                if pair[0]["role"] == "main":
-                    tables["comparisons"].append(rejected_pair(pair, str(exc), m))
-                issues.append(dict(scene=scene, scope=pair[0]["role"], pair_id=pair[0]["pair_id"],
-                                   code=str(exc), evidence_path=str(evidence.directory(session, pair[0]))))
+        m, frames, controls = scene_inputs(session, plan, index, gate, jobs, scene, issues, tables["comparisons"])
         log = out/scene
         log.mkdir()
         relative = Path(session.name)/out.name/scene

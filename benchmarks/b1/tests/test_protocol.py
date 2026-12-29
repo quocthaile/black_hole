@@ -32,6 +32,23 @@ def replay_index(scene):
 
 
 class Sources(unittest.TestCase):
+    def test_euler_snapshot_and_layout(self):
+        from core import euler_protocol
+        files, meta = initial_generate.products("euler")
+        original = (SOURCES["B0"]/"geodesic.comp").read_text(encoding="utf-8")
+        shader = files["geodesic.comp"].decode()
+        self.assertTrue(shader.startswith(original.partition("void main() {")[0]))
+        self.assertEqual(shader.count("rk4Step(ray, D_LAMBDA);"), 1)
+        self.assertLess(shader.index("recordEuler(id, 0"), shader.index("rk4Step(ray, D_LAMBDA);"))
+        self.assertGreater(shader.index("recordEuler(id, i,"), shader.index("rk4Step(ray, D_LAMBDA);"))
+        self.assertIn(",".join(euler_protocol.HEADER).encode(), files["euler.cpp"])
+        self.assertIn("benchmarks/b1/targets.cmake", meta["inputs"])
+        self.assertIn("benchmarks/b1/initial/probe.hpp", meta["inputs"])
+        self.assertEqual(len(meta["snapshots"]), 11)
+        for anchor in ("void main() {", "rk4Step(ray, D_LAMBDA);", "geodesicRHS(ray, k1a, k1b);"):
+            with self.assertRaises(ValueError):
+                initial_generate.euler_shader(original.replace(anchor, ""), [], euler_protocol.SPEC)
+
     def test_initial_layout_and_anchors(self):
         from core.initial_protocol import HEADER
         files, meta = initial_generate.products()
@@ -165,7 +182,8 @@ class Replay(unittest.TestCase):
 
     @unittest.skipUnless(os.getenv("B1_GL_TESTS") == "1", "opt-in MSVC Release + visible OpenGL desktop")
     def test_cpp_roundtrip(self):
-        exe = ROOT/"build/msvc-vs2026/bin/Release/B1_validation/B1_validation.exe"
+        build = ROOT/os.getenv("B1_TEST_BUILD", "build/msvc-vs2026")
+        exe = build/"bin/Release/B1_validation/B1_validation.exe"
         raw, index = replay_index("original")
         with TemporaryDirectory() as temp:
             folder = Path(temp)
@@ -370,8 +388,9 @@ class Adapter(unittest.TestCase):
         self.assertEqual(set(m) | {"diagnostic", "original"}, set(template) | {"frames"})
         cases = {}
         with TemporaryDirectory() as tmp, TemporaryDirectory(dir=EVALUATION/"inputs", prefix="fixture_") as inputs:
-            with TemporaryDirectory(dir=EVALUATION/"results", prefix="fixture_") as output:
-                report_relative = Path(Path(output).name)/"static"
+            (EVALUATION/"results/fixtures").mkdir(exist_ok=True)
+            with TemporaryDirectory(dir=EVALUATION/"results/fixtures", prefix="fixture_") as output:
+                report_relative = Path("fixtures")/Path(output).name/"static"
                 relative = Path(Path(inputs).name)/"static"
                 root = Path(tmp)
                 configs = {v: m[v]["config"] for v in SOURCES}
@@ -389,7 +408,7 @@ class Adapter(unittest.TestCase):
                     file.unlink()
                     with self.assertRaisesRegex(ValueError, "MISSING"):
                         validation.compare(suite, folders, configs, m["shader_sha256"])
-                data, status = analyze.invoke(relative, m, cases, frames, root, report_relative)
+                data, status = analyze.invoke(relative, m, cases, frames, root, report_relative, test_only=True)
                 self.assertEqual(status, 0)
                 self.assertTrue(data["grid"]["passed"])
                 self.assertEqual(data["timing"]["comparisons"][0]["median"], .5)

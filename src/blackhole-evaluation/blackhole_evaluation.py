@@ -1,11 +1,11 @@
-"""blackhole-evaluation • Chạy python blackhole_evaluation.py demo để tạo dashboard trong results/."""
+"""blackhole-evaluation • Chọn phép kiểm tra hoặc dùng batch với danh sách phiên đã khóa."""
 import argparse
 import csv
 from datetime import datetime, timezone
 import platform
 import sys
 
-from core import grid, report, timing
+from core import grid, provenance, report, timing
 from core.files import (ROOT, RAYS, ARCHIVE, PROTOCOL, digest, local, read_csv,
                         read_json, require, write_csv, write_json)
 
@@ -14,6 +14,8 @@ SCOPES = {
     "cpu": "Kiểm tra lại hồ sơ B0/B1 lưu trữ từ Mesa tại 2c2a34b.",
     "reference": "Nghiệm số độc lập, hai ca giải tích và phép thử hội tụ CPU.",
     "initial": "B0 · λ = 0 sau initRay, trước Euler. Không đo sai số tích lũy hay tốc độ.",
+    "euler": "B0 · Forward Euler trên ba tia chỉ định. Tách sai lệch tích phân và sai lệch so với R0.",
+    "batch": "Đợt đo đã chọn. Mỗi phiên chỉ dùng một lần, kiểm lại từ raw.",
     "benchmark": "Dữ liệu B0/B1 nhập từ một thí nghiệm riêng.",
     "compare": "Kiểm tra ba đoạn quỹ đạo cơ sở từ CSV. Chưa đánh giá giao điểm hoặc toàn ảnh."
 }
@@ -21,22 +23,33 @@ SCOPES = {
 
 def parse_args():
     parser = argparse.ArgumentParser(prog="blackhole-evaluation", description=__doc__)
-    parser.add_argument("command", nargs="?", default="demo", choices=SCOPES)
-    parser.add_argument("--experiment", help="benchmark, initial • đường dẫn tới experiment.json")
-    parser.add_argument("--variant", choices=("B0", "B2", "B3"), help="initial: B0; compare: B2 hoặc B3")
+    parser.add_argument("command", nargs="?", choices=SCOPES)
+    parser.add_argument("--experiment", help="benchmark, initial, euler • đường dẫn tới experiment.json")
+    parser.add_argument("--batch", help="Danh sách phiên và SHA-256 của index.json trong inputs/")
+    parser.add_argument("--test-only", action="store_true", help="Chỉ thử bộ đọc, loại khỏi đợt đo")
+    parser.add_argument("--variant", choices=("B0", "B2", "B3"), help="initial/euler B0, compare B2 hoặc B3")
     parser.add_argument("--csv", help="compare • tệp mốc chung")
     parser.add_argument("--out", help="Thư mục mới trong results/, ví dụ results/lan-01")
     a = parser.parse_args()
-    if (a.command in ("benchmark", "initial")) != bool(a.experiment):
-        parser.error("Chỉ benchmark và initial dùng và cần --experiment")
-    if a.command == "initial":
+    if not a.command:
+        parser.print_help()
+        parser.exit()
+    if (a.command in provenance.VARIANTS) != bool(a.experiment):
+        parser.error("Chỉ benchmark, initial và euler dùng và cần --experiment")
+    if a.command == "batch" and not a.batch:
+        parser.error("batch cần --batch inputs/<tệp>.json")
+    if a.batch and (a.test_only or a.command not in (*provenance.VARIANTS, "batch")):
+        parser.error("Đợt đo chỉ dùng dữ liệu có hồ sơ gốc")
+    if a.test_only and a.command not in ("initial", "compare", "benchmark"):
+        parser.error("Không có đường đọc fixture cho lệnh này")
+    if a.command in ("initial", "euler"):
         if a.variant != "B0" or a.csv:
-            parser.error("initial cần --variant B0 và không dùng --csv")
+            parser.error("initial và euler cần --variant B0 và không dùng --csv")
     elif a.command == "compare":
-        if a.variant not in ("B2", "B3") or not a.csv:
-            parser.error("compare cần --variant B2 hoặc B3 và --csv")
+        if a.variant not in ("B2", "B3") or not a.csv or not a.test_only:
+            parser.error("CSV rời chỉ dùng cho compare --test-only --variant B2 hoặc B3 --csv <tệp>")
     elif a.variant or a.csv:
-        parser.error("Chỉ initial và compare dùng --variant; chỉ compare dùng --csv")
+        parser.error("Chỉ initial, euler và compare dùng --variant. Chỉ compare dùng --csv")
     return a
 
 
@@ -48,13 +61,25 @@ def execute(a, out, data):
     def track(path):
         m["inputs"][path.relative_to(ROOT).as_posix()] = digest(path)
         return path
-    protocol = read_json(track(PROTOCOL))
+    protocol = read_json(track(PROTOCOL), strict=True)
     m["protocol"] = protocol["version"]
+    batch = None
+    if a.batch:
+        path = track(input_path(a.batch))
+        if hasattr(a, "selection"):
+            require(digest(path) == a.selection_hash, "BATCH_CHANGED")
+            batch = a.selection
+        else:
+            batch = provenance.select(path)
+    if a.command == "batch":
+        return evaluate_batch(a, batch, out, data)
     passed = True
     if a.command in ("cpu", "demo", "benchmark"):
         if a.command == "benchmark":
             config = track(input_path(a.experiment))
-            experiment = read_json(config)
+            experiment = read_json(config, strict=True)
+            if not a.test_only:
+                provenance.benchmark(config, experiment, m, batch)
             m["experiment"] = experiment
             timing.validate_manifest(experiment, protocol)
             def source(key):
@@ -85,7 +110,7 @@ def execute(a, out, data):
             for key in ("runs", "ratios", "comparisons", "pairs", "metrics"):
                 write_csv(out/(key+".csv"), t.get(key))
             passed &= t["passed"]
-    if a.command in ("demo", "reference", "compare", "initial"):
+    if a.command in ("demo", "reference", "compare", "initial", "euler"):
         import numpy as np
         import scipy
         from core.reference import reference
@@ -93,14 +118,12 @@ def execute(a, out, data):
         from core.compare import compare, COLUMNS
         m.update(numpy=np.__version__, scipy=scipy.__version__)
         with np.errstate(over="raise", invalid="raise", divide="raise"):
-            rays = read_json(track(RAYS))
+            rays = read_json(track(RAYS), strict=True)
             m["reference_config"] = {k: protocol[k] for k in ("tight", "control", "limits")}
-            if a.command == "initial":
-                from core import initial, initial_protocol
-                m.update(variant=a.variant, protocol=initial_protocol.SPEC["version"])
-                track(initial_protocol.SPEC_FILE)
+            if a.command in ("initial", "euler"):
+                from core import initial, euler
                 config = track(input_path(a.experiment))
-                rows = initial.load(config, ROOT, track, data, rays)
+                rows = provenance.probe(config, a.command, rays, track, m, batch, a.test_only)
             summary, points = reference(rays, protocol)
             data["reference"] = summary
             write_csv(out/"reference.csv", summary)
@@ -108,6 +131,9 @@ def execute(a, out, data):
             stable = all(r["passed"] for r in summary)
             if a.command == "initial":
                 return initial.evaluate(rows, rays, stable, data, out)
+            if a.command == "euler":
+                require(stable, "R0_CONTROL")
+                return euler.evaluate(rows, rays, points, protocol, data, out)
             if not stable:
                 data["issues"].append("Nghiệm tham chiếu vượt ngưỡng. Dừng chấm solver và thử hội tụ.")
                 return False
@@ -125,35 +151,111 @@ def execute(a, out, data):
     return bool(passed)
 
 
-def main():
-    a = parse_args()
+def evaluate_batch(args, batch, out, data):
+    records = []
+    passed = True
+    for entry in batch["sessions"]:
+        kind, session, analysis = (entry[k] for k in ("command", "session_id", "analysis_id"))
+        scenes = provenance.collector()[0].SCENES if kind == "benchmark" else [kind]
+        for scene in scenes:
+            child = argparse.Namespace(**vars(args))
+            child.selection = batch
+            child.selection_hash = data["manifest"]["inputs"][local(args.batch).relative_to(ROOT).as_posix()]
+            child.command = kind
+            child.variant = entry["variant"]
+            child.experiment = f"inputs/{session}/{analysis}/{scene}/experiment.json"
+            target = out/session/scene
+            code, report_data = run_report(child, target)
+            require(code != 2 and report_data["manifest"]["verified"],
+                    f"INVALID {session}/{scene} " + " ".join(report_data["issues"]))
+            passed &= code == 0
+            source = report_data["manifest"]["experiment"]
+            raw = source.get("raw", {})
+            info = dict(batch_id=batch["batch_id"], **entry, scene=scene,
+                        raw=source.get("raw_manifest", source.get("raw_session")),
+                        capture_id=raw.get("capture_id", source.get("validation_id")),
+                        config_sha256=raw.get("build_id", source.get("config_sha256")),
+                        report=(target/"dashboard.html").relative_to(out).as_posix(), reason="")
+            if kind == "euler":
+                for group in report_data["euler"]["groups"]:
+                    records.append(dict(info, case=group["case"], samples=group["checkpoints"],
+                                        metric="max_integration_xyz", value=group["max_integration_xyz"],
+                                        passed=None, reason="Chưa quy định ngưỡng tích phân riêng"))
+                    records.append(dict(info, case=group["case"], samples=group["checkpoints"],
+                                        metric="max_model_xyz", value=group["max_model_xyz"],
+                                        passed=group["physics_pass"]))
+            elif kind == "initial":
+                for group in report_data["initial"]["groups"]:
+                    records.append(dict(info, case=group["case"], samples=group["valid"],
+                                        metric="eta_max", value=group["eta_max"], passed=group["physical_pass"]))
+            else:
+                if scene == "static":
+                    cases = report_data["grid"]["cases"]
+                    records.append(dict(info, case="validation", samples=len(cases), metric="matches",
+                                        value=sum(r["output"] == "PASS" for r in cases),
+                                        passed=report_data["grid"]["passed"]))
+                if "timing" not in report_data:
+                    reason = source["vsync_status"] if not source["grid_valid"] else "Thiếu lượt timing"
+                    records.append(dict(info, case=scene, samples=None, metric="timing",
+                                        value=None, passed=None, reason=reason))
+                for metric in report_data.get("timing", {}).get("metrics", []):
+                    records.append(dict(info, case=scene, samples=metric["pairs"], metric=metric["metric"],
+                                        value=metric["median"], passed=metric["median"] is not None,
+                                        reason="" if metric["median"] is not None else metric["status"]))
+    for row in records:
+        if row["passed"] is None:
+            row["status"] = "CHƯA ĐO" if row["value"] is None else "—"
+        else:
+            row["status"] = "ĐẠT" if row["passed"] else "KHÔNG ĐẠT"
+    data["manifest"].update(batch_id=batch["batch_id"], verified=True)
+    data["batch"] = records
+    write_csv(out/"batch.csv", records)
+    return passed
+
+
+def run_report(a, out):
     now = datetime.now(timezone.utc)
-    out = local(a.out or f"results/{a.command}-{now:%Y%m%d-%H%M%S-%f}")
-    require(out != ROOT/"results" and out.is_relative_to(ROOT/"results"), "Dùng --out results/tên-mới")
     out.mkdir(parents=True, exist_ok=False)
-    m = dict(tool="blackhole-evaluation", tool_version="1.0", data_root=ROOT.name,
+    m = dict(tool="blackhole-evaluation", tool_version="1.1", data_root=ROOT.name,
+             test_only=a.test_only, verified=False, argv=sys.argv,
              command=a.command, scope=SCOPES[a.command], utc=now.isoformat(),
              python=platform.python_version(), platform=platform.system()+" "+platform.machine(),
              protocol="?", inputs={}, code={p.relative_to(ROOT).as_posix(): digest(p)
              for p in [ROOT/"blackhole_evaluation.py", *sorted((ROOT/"core").glob("*.py"))]})
     data = dict(manifest=m, issues=[])
+    if a.test_only:
+        m["scope"] = "FIXTURE · Chỉ kiểm thử bộ đọc. " + m["scope"]
     try:
         data["passed"] = execute(a, out, data)
         code = 0 if data["passed"] else 1
     except (ValueError, TypeError, KeyError, IndexError, OSError, ArithmeticError, ImportError, AttributeError, csv.Error) as exc:
+        m["verified"] = False
         msg = str(exc)
         if isinstance(exc, ImportError):
             msg += " • Cài requirements.txt bằng trình thông dịch đang dùng."
         data["issues"].append(msg)
         data["passed"] = False
         code = 2
+    data["status"] = ["ĐẠT", "KHÔNG ĐẠT", "KHÔNG HỢP LỆ"][code]
     write_json(out/"manifest.json", m)
     write_json(out/"dashboard.json", data)
     (out/"dashboard.html").write_text(report.html(data), encoding="utf-8")
-    print(["PASS", "FAIL", "INVALID"][code], "|", m["tool"], a.command, "|", out/"dashboard.html")
+    print("FIXTURE" if a.test_only else m["tool"], "|", a.command, "|",
+          ["PASS", "FAIL", "INVALID"][code], "|", out/"dashboard.html")
     for issue in data["issues"]:
         print(issue)
-    return code
+    return code, data
+
+
+def main():
+    a = parse_args()
+    now = datetime.now(timezone.utc)
+    category = "fixtures/" if a.test_only else ("examples/" if a.command in ("demo", "cpu") else "")
+    out = local(a.out or f"results/{category}{a.command}-{now:%Y%m%d-%H%M%S-%f}")
+    require(out != ROOT/"results" and out.is_relative_to(ROOT/"results"), "Dùng --out results/tên-mới")
+    require(out.is_relative_to(ROOT/"results/fixtures") == a.test_only,
+            "Dùng results/fixtures/<tên-mới> riêng cho --test-only")
+    return run_report(a, out)[0]
 
 
 def cli():

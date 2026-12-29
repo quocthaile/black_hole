@@ -146,7 +146,13 @@ class EntryPoints(unittest.TestCase):
             relative = path.relative_to(ROOT).as_posix()
             out = Path(output).relative_to(ROOT)/"compare"
             result = cli("compare", "--variant", "B2", "--csv", relative, "--out", out)
-            self.assertEqual(result.returncode, 0, result.stdout)
+            self.assertEqual(result.returncode, 2)
+            (ROOT/"results/fixtures").mkdir(exist_ok=True)
+            with TemporaryDirectory(dir=ROOT/"results/fixtures") as tmp:
+                out = Path(tmp).relative_to(ROOT)/"compare"
+                result = cli("compare", "--test-only", "--variant", "B2", "--csv", relative, "--out", out)
+                self.assertEqual(result.returncode, 0, result.stdout)
+                self.assertTrue(read_json(ROOT/out/"manifest.json")["test_only"])
 
 
 def write_fixture(path):
@@ -173,7 +179,9 @@ class Protocol(unittest.TestCase):
     def test_reject_payload(self):
         meta = dict(protocol.contract(RAY_LIST), source="fixture", run_id="fixture",
                     session_id="fixture", camera=CAMERA, status="OK", exit_code=0)
-        protocol.validate(meta, RAY_LIST)
+        with self.assertRaisesRegex(ValueError, "INITIAL_SOURCE"):
+            protocol.validate(meta, RAY_LIST)
+        protocol.validate(meta, RAY_LIST, test_only=True)
         for key, value in [("schema", "old"), ("units", {"r": "km"}), ("expected", 1)]:
             with self.assertRaises(ValueError):
                 protocol.validate(dict(meta, **{key: value}), RAY_LIST)
@@ -216,18 +224,18 @@ class Protocol(unittest.TestCase):
                         source="fixture", status="OK", exit_code=0, camera=CAMERA, artifacts=inventory(folder))
             write_json(folder/"manifest.json", meta)
             write_json(session/"index.json", dict(manifest_sha256=digest(folder/"manifest.json")))
-            dest = ROOT/"results"/session.name
-            dest.mkdir()
+            dest = ROOT/"results/fixtures"/session.name
+            dest.mkdir(parents=True)
             self.addCleanup(shutil.rmtree, dest)
             with patch("builtins.print"):
-                self.assertEqual(adapter.analyze(session, "test"), 1)
+                self.assertEqual(adapter.analyze(session, "test", test_only=True), 1)
             report = dest/"test/initial"
             dashboard = read_json(report/"dashboard.json")
             self.assertEqual(dashboard["initial"]["checks"],
                              dict(integrity=True, reference=True, reproduction=True, physics=False))
             self.assertIn("FIXTURE", (report/"dashboard.html").read_text(encoding="utf-8"))
             with self.assertRaises(ValueError):
-                adapter.analyze(session, "test")
+                adapter.analyze(session, "test", test_only=True)
             exp = Path(inputs)/"test/initial/experiment.json"
             obj = read_json(exp)
             obj.pop("experiment_sha256")
@@ -235,9 +243,9 @@ class Protocol(unittest.TestCase):
             obj["experiment_sha256"] = protocol.seal(obj)
             write_json(exp, obj)
             self.assertEqual(cli("initial", "--variant", "B0", "--experiment", exp.relative_to(ROOT),
-                                 "--out", dest.relative_to(ROOT)/"bad").returncode, 2)
+                                 "--test-only", "--out", dest.relative_to(ROOT)/"bad").returncode, 2)
             self.assertIn("EXPERIMENT_PATH", read_json(dest/"bad/dashboard.json")["issues"])
             with (folder/"initial.csv").open("ab") as stream:
                 stream.write(b"x")
             with self.assertRaisesRegex(ValueError, "ARTIFACT_HASH"):
-                adapter.verify(session)
+                adapter.verify(session, test_only=True)

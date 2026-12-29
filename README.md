@@ -57,9 +57,10 @@ if ($LASTEXITCODE) { throw 'reference' }
 
 - [Thu và phân tích B0](src/blackhole-evaluation/README.md#initial) tại λ = 0: kiểm tra điều kiện null và so cùng tia vật lý ngay sau `initRay()`. Không đo sai số tích lũy.
 - [Benchmark B0/B1](docs/benckmark/B1_performance_validation.md#9-quy-trình-powershell): kiểm lưới, ma trận và ảnh. Chỉ công bố tốc độ theo từng phạm vi đủ điều kiện. Đầu ra khớp không chứng minh nghiệm đúng.
-- `compare` chỉ đọc 83 mốc của ba tia theo hợp đồng B2/B3, không xác nhận renderer hay toàn ảnh. `demo` minh họa bằng hồ sơ lịch sử và nghiệm CPU.
+- [Trace Euler B0](src/blackhole-evaluation/README.md#euler) lưu bước 0 và từng bước GPU. Trên 83 mốc λ, `euler` so với DOP853 giải RHS lịch sử và với R0. [Đợt đo](src/blackhole-evaluation/README.md#batch) chỉ tổng hợp phiên có raw đã xác minh.
+- CLI không đối số chỉ in trợ giúp. `compare --test-only` thử bộ đọc B2/B3 bằng CSV rời. `demo` minh họa bằng hồ sơ lịch sử và nghiệm CPU.
 
-Mặc định `BLACK_HOLE_B1_BENCHMARK=OFF`. Khi bật, chín target đo B1 và target thu riêng `B0_initial` được sinh trong cây build. Target phát triển `BlackHole3D` bắt đầu từ B1, không thay thế snapshot. [Runner](benchmarks/b1/run.py) lưu phiên tách biệt trong `benchmarks/results/`; adapter tạo hồ sơ và dashboard theo ID mới, không sửa CSV bằng tay.
+Mặc định `BLACK_HOLE_B1_BENCHMARK=OFF`. Khi bật, CMake sinh chín target đo B0/B1 và hai target thu riêng `B0_initial`, `B0_euler` trong cây build. Target phát triển `BlackHole3D` bắt đầu từ B1. [Runner](benchmarks/b1/run.py) lưu phiên tách biệt trong `benchmarks/results/`. Adapter tạo hồ sơ và dashboard theo ID mới.
 
 ## Source layout and baseline provenance
 

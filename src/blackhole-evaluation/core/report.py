@@ -22,7 +22,7 @@ svg{display:block;width:100%;min-width:535px}footer{font-size:13px;color:#546b74
 def cell(x):
     if type(x) is bool or (isinstance(x, str) and x in ("PASS", "FAIL")):
         return ('<b class="ok">Đạt</b>' if x in (True, "PASS")
-                else '<b class="bad">Lỗi</b>')
+                else '<b class="bad">Không đạt</b>')
     if isinstance(x, dict):
         return escape(", ".join(f"{k}: {v}" for k, v in x.items()) or "—")
     if x is None:
@@ -125,7 +125,8 @@ def html(data):
     parts = ['<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">',
              '<title>blackhole-evaluation · '+escape(m["command"])+'</title><style>'+STYLE+'</style><main>',
              '<header><div class="tag">Black Hole &nbsp; / &nbsp; blackhole-evaluation &nbsp; · &nbsp; '+escape(m["command"])+'</div>',
-             '<h1>Kiểm chứng kết quả mô phỏng</h1><p>'+escape(m["scope"])+'</p></header>']
+             '<h1>Kiểm chứng kết quả mô phỏng</h1><p>'+escape(m["scope"])+'</p>',
+             '<p><strong>'+escape(data["status"])+'</strong></p></header>']
     idx = 0
     def section(title, body):
         nonlocal idx
@@ -133,6 +134,32 @@ def html(data):
         parts.append(f'<section><h2><span>{idx:02}</span>{title}</h2>{body}</section>')
     if m["command"] == "initial":
         initial_sections(data, section)
+    if "batch" in data:
+        body = table(data["batch"], dict(session_id="Phiên", case="Nhóm", samples="Số mẫu",
+                     metric="Chỉ số", value="Giá trị", status="Phép kiểm", reason="Ghi chú"))
+        body += ('<p>XYZ theo rₛ shader. Kết quả vật lý xét đồng thời các tiêu chí trong báo cáo con.'
+                 ' Dấu gạch ngang chỉ số đo chưa có ngưỡng riêng.</p>')
+        body += '<p><a href="batch.csv">CSV</a> · <a href="manifest.json">Manifest</a></p>'
+        for link in dict.fromkeys(r["report"] for r in data["batch"]):
+            body += '<p><a href="'+escape(link)+'">'+escape(link)+'</a></p>'
+        section("Đợt "+escape(m["batch_id"]), body)
+    if "euler" in data:
+        e = data["euler"]
+        raw = m["experiment"]["raw"]
+        body = "<p>"+escape(raw["gl_renderer"]+" · "+m["session_id"]+" / "+m["analysis_id"])+"</p>"
+        body += (f'<p>{e["records"]} dòng raw gồm bước 0 · {e["checkpoints"]} mốc λ nội suy tuyến tính'
+                 f' · h = {raw["h"]} m · không xét giao.</p>')
+        body += table(e["groups"], dict(case="Tia", steps="Bước", checkpoints="Mốc", E0="E₀",
+                      max_control_xyz="Đối chứng FP64", max_integration_xyz="ΔXYZ tích phân",
+                      max_model_xyz="ΔXYZ so R0", max_model_angle="Δ góc so R0 (rad)",
+                      max_N="max |N|", max_dLz="max |ΔLz|", max_dL="max |ΔL|", physics_pass="Vật lý"))
+        body += ('<p>Các sai lệch là cực đại trên từng đoạn, XYZ theo rₛ shader. Tích phân so với DOP853'
+                 ' giải RHS lịch sử từ trạng thái GPU ban đầu. So với R0 bao gồm sai lệch khởi tạo,'
+                 ' phương trình và tích phân. Một mức h chưa xác định được bậc hội tụ.</p>'
+                 '<p>B0 không lưu T. dT dựng từ E/f, kiểm tra E chỉ có ý nghĩa đại số.</p>'
+                 '<p><a href="euler_summary.csv">Tổng hợp</a> · <a href="euler_errors.csv">Sai lệch từng mốc</a>'
+                 ' · <a href="manifest.json">Manifest</a></p>')
+        section("Forward Euler · B0", body)
     if "grid" in data:
         g = data["grid"]
         experiment = m.get("experiment", {})
@@ -176,8 +203,8 @@ def html(data):
                           grid_reason="Lỗi lưới", S_frame="S frame", frame_reason="Lỗi khung"))
             body += "<p>Thời gian dưới sàn và khung có UBO thiếu chỉ dùng chẩn đoán. Dấu gạch ngang chỉ tỷ số bị khóa.</p>"
         section("Hiệu năng B0 và B1", body)
-    else:
-        section("Phạm vi kết quả", "<p>Chưa nạp lượt đo hiệu năng. Không có kết luận về FPS hay hệ số tăng tốc.</p>")
+    elif "batch" not in data:
+        section("Phạm vi kết quả", "<p>Hiệu năng · CHƯA ĐO trong báo cáo này. Không có kết luận về FPS hay hệ số tăng tốc.</p>")
     if data["issues"]:
         section("Lưu ý", "".join("<p>"+escape(x)+"</p>" for x in data["issues"]))
     parts.append('<footer>'+escape(m["protocol"])+' &nbsp; · &nbsp; Python '+escape(m["python"])+' &nbsp; · &nbsp; '+escape(m["platform"])+'</footer></main></html>')

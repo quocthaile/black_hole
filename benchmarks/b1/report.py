@@ -107,9 +107,14 @@ def markdown(rows, fields):
 
 
 def render(session, out):
+    from analyze import verified_session
     require(inventory(out, ["files.json"]) == read_json(out/"files.json"), "Changed or already reported")
     summary = read_json(out/"analysis.json")
     require(summary["index_sha256"] == digest(session/"index.json"), "Reanalyze the current index")
+    plan, _, gate, _, _, _ = verified_session(session)
+    require(summary["session_id"] == session.name and summary["analysis_id"] == out.name
+            and summary["checkout_sha"] == plan["checkout_sha"] and summary["snapshot_sha"] == plan["snapshot_sha"]
+            and summary["validation_id"] == gate["validation_id"], "REPORT_IDENTITY")
     tables = {}
     for name in ("validation", "runs", "comparisons", "scenes", "overhead", "profile"):
         path = out/(name+".csv")

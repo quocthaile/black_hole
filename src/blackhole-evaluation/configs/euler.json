@@ -1,0 +1,17 @@
+{
+  "version": "blackhole-evaluation.euler.v1",
+  "variant": "B0",
+  "method": "Forward Euler",
+  "h": 10000000,
+  "max_steps": 60000,
+  "SagA_rs": 12690000000,
+  "scene": "directed",
+  "events": false,
+  "units": {
+    "r": "m", "x": "m", "y": "m", "z": "m", "SagA_rs": "m", "cpu_rs": "m",
+    "theta": "rad", "phi": "rad", "dr": "1", "dtheta": "rad/m", "dphi": "rad/m",
+    "direction": "1", "E": "1", "L": "m", "h": "m", "lambda_raw": "m",
+    "lambda": "E0*lambda_raw/SagA_rs"
+  },
+  "fp32": ["x","y","z","dx","dy","dz","r","theta","phi","dr","dtheta","dphi","E","L","h","SagA_rs"]
+}

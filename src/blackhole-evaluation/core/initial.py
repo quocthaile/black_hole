@@ -4,33 +4,12 @@ Writes per-ray and grouped CSV tables; raw input is never updated.
 """
 from collections import Counter
 import math
-import re
 
 import numpy as np
 
-from .files import read_json, require, write_csv
-from .initial_protocol import SPEC, WIDTH, HEIGHT, LIMITS, fp32, read_payload, seal, validate
+from .files import require, write_csv
+from .initial_protocol import SPEC, WIDTH, HEIGHT, LIMITS, fp32
 from .reference import cartesian, to_spherical, STATE
-
-
-def load(config, root, track, data, rays):
-    exp = read_json(config, strict=True)
-    checksum = exp.pop("experiment_sha256")
-    require(checksum == seal(exp), "EXPERIMENT_HASH")
-    meta = exp["raw"]
-    validate(meta, rays)
-    session, analysis = meta["session_id"], exp["analysis_id"]
-    require(re.fullmatch("[A-Za-z0-9_-]{1,80}", analysis)
-            and config == root/"inputs"/session/analysis/"initial/experiment.json"
-            and exp["initial"] == "initial.csv", "EXPERIMENT_PATH")
-    require(exp["raw_manifest"] == f"benchmarks/results/{session}/raw/{meta['run_id']}/manifest.json"
-            and re.fullmatch("[0-9a-f]{64}", exp["manifest_sha256"]), "RAW_PATH")
-    data["manifest"].update(experiment=exp, session_id=session, analysis_id=analysis,
-                            source=meta["source"], run_id=meta["run_id"], schema=meta["schema"])
-    path = config.with_name("initial.csv")
-    rows = read_payload(path, meta)
-    track(path)
-    return rows
 
 
 def camera_ray(camera, x, y, rs):

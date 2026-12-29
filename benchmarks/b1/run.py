@@ -155,10 +155,10 @@ def capture(session, plan, index, mode, gpu, scene_filter=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=("prepare", "validate", "timing", "profile",
-                                            "initial", "initial-analyze"))
-    parser.add_argument("--analysis-id", help="New offline initial-analyze ID")
+                                            "initial", "initial-analyze", "euler", "euler-analyze"))
+    parser.add_argument("--analysis-id", help="New offline analysis ID")
     parser.add_argument("--configuration", choices=("Debug", "Release"), default="Release",
-                        help="B0_initial only; benchmark targets always require Release")
+                        help="B0 probes. Debug captures are diagnostic only.")
     parser.add_argument("--session", required=True, type=session_path)
     parser.add_argument("--build", type=Path, default=Path("build/msvc-vs2026"))
     parser.add_argument("--protocol", type=Path, default=HERE/"protocol.json")
@@ -169,13 +169,14 @@ def main():
     args = parser.parse_args()
     session = args.session
     require(args.protocol.resolve() == HERE/"protocol.json", "Use the checked-in B1 protocol")
-    if args.command in ("initial", "initial-analyze"):
+    if args.command in ("initial", "initial-analyze", "euler", "euler-analyze"):
         import initial_capture
-        if args.command == "initial":
-            initial_capture.capture(session, args.build.resolve(), args.configuration)
+        kind = args.command.split("-")[0]
+        if args.command == kind:
+            initial_capture.capture(session, args.build.resolve(), args.configuration, kind)
             return
         require(args.analysis_id, "Missing --analysis-id")
-        return initial_capture.analyze(session, args.analysis_id)
+        return initial_capture.analyze(session, args.analysis_id, kind)
     if args.command == "prepare":
         evidence.prepare(session, args.build.resolve(), args.with_profile, args.driver)
         print(session/"plan.json")

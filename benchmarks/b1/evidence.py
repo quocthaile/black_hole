@@ -5,6 +5,7 @@ and by analyze.py on read-only sessions. All file identities are SHA-256.
 import json
 from pathlib import Path, PureWindowsPath
 import platform
+import re
 import shutil
 import struct
 import subprocess
@@ -14,6 +15,20 @@ from common import (B1, HERE, PROTOCOL, P, ROOT, SCENES, SOURCES, STAGES, SUITES
                     require, timing, write_csv, write_json)
 import generate
 import replay
+
+
+def check_identity(meta):
+    sha = meta["checkout_sha"]
+    require(meta["snapshot_sha"] == B1["snapshot_sha"] and re.fullmatch("[0-9a-f]{40}", sha)
+            and sha != "0"*40, "SOURCE_SHA")
+    try:
+        require(git("rev-parse", "--verify", sha+"^{commit}").decode().strip() == sha, "CHECKOUT_SHA")
+    except subprocess.CalledProcessError as exc:
+        raise ValueError("CHECKOUT_SHA "+sha) from exc
+    for key in ("machine_id", "windows_build", "cpu", "gpu", "driver", "adapter_id"):
+        value = meta["machine"][key]
+        require(value and str(value).strip().lower() not in ("", "?", "fixture", "mock", "todo"),
+                "MACHINE "+key)
 
 
 def machine():
@@ -222,10 +237,14 @@ def prepare(session, build, profile, driver):
 
 
 def load_plan(session, live=False):
-    plan = read_json(session/"plan.json")
-    index = read_json(session/"index.json")
+    plan = read_json(session/"plan.json", strict=True)
+    index = read_json(session/"index.json", strict=True)
     require(index["plan_sha256"] == digest(session/"plan.json"), "PLAN_HASH")
+    check_identity(plan)
     require(plan["session_id"] == session.name and plan["schema_version"] == "b1-v1"
+            and plan["branch"] == "research/bottleneck-corrected" and plan["preset"] == "MSVC-Release"
+            and plan["archived_runtime"] is True and set(plan["sources"]) == set(SOURCES)
+            and set(plan["binaries"]) == {j["target"] for j in plan["schedule"]}
             and plan["protocol_sha256"] == identity([B1, P])
             and plan["schedule"] == schedule(plan["with_profile"]), "PLAN_MISMATCH")
     require(inventory(session/"inputs") == plan["inputs"], "INPUT_HASH")
@@ -233,7 +252,10 @@ def load_plan(session, live=False):
     # Raw-only analysis can run after CMake has been turned off or on another
     # machine. Rebuild the identities from the archived inputs in that case.
     archive = session/"build"
+    snapshots = generate.verify()
     for variant, source in plan["sources"].items():
+        require(source["variant"] == variant and source["snapshots"] == snapshots
+                and source["build_id"] == identity([variant, snapshots, source["inputs"]]), "SOURCE_ID")
         require(read_json(archive/variant/"source.json") == source, "SOURCE_METADATA")
         require(digest(archive/variant/"measured.cpp") == source["generated_sha256"]
                 and digest(archive/variant/"changes.diff") == source["diff_sha256"], "GENERATED_HASH")
@@ -244,9 +266,16 @@ def load_plan(session, live=False):
     hashes = {p.relative_to(archived_code).as_posix(): digest(p)
               for p in archived_code.rglob("*") if p.is_file()}
     require(identity(hashes) == plan["collector_sha256"], "COLLECTOR_HASH")
+    for source in plan["sources"].values():
+        require(all(hashes[k] == value for k, value in source["inputs"].items()), "COLLECTOR_INPUT")
     if plan.get("archived_runtime"):
         for target, binary in plan["binaries"].items():
             runtime = archive/"runtime"/target
+            require(binary["target"] == target and digest(archive/(target+".vcxproj")) == binary["project_sha256"]
+                    and plan["sources"][target[:2]]["build_id"].encode() in (runtime/(target+".exe")).read_bytes(),
+                    "TARGET_ID")
+            require(binary["shader_staged_sha256"] == {name: digest(SOURCES[target[:2]]/name)
+                                                       for name in STAGES[2:]}, "STAGED_SHADER")
             expected = {target+".exe": binary["exe_sha256"], **binary["dll_sha256"],
                         **binary["shader_staged_sha256"]}
             for name, value in expected.items():
@@ -400,7 +429,7 @@ def verify_manifest(session, plan, item, index):
     path = folder/"manifest.json"
     require(path.is_file(), f"MISSING {path}")
     require(index["manifests"][item["run_id"]] == digest(path), f"MANIFEST_HASH {path}")
-    manifest = read_json(path)
+    manifest = read_json(path, strict=True)
     for key, expected in metadata(session, plan, item).items():
         require(manifest[key] == expected, f"IDENTITY {key} {path}")
     files = inventory(folder, ["manifest.json"])

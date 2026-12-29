@@ -28,13 +28,19 @@ def digest(path):
 
 
 def read_json(path, *, strict=False):
+    def finite(value):
+        require(isfinite(float(value)), f"Số không hữu hạn trong {path.name}")
+        return float(value)
+
     def unique(pairs):
         result = dict(pairs)
         require(len(result) == len(pairs), f"Trùng khóa JSON trong {path.name}")
         return result
 
     with path.open(encoding="utf-8-sig") as f:
-        return json.load(f, object_pairs_hook=unique if strict else None)
+        if strict:
+            return json.load(f, object_pairs_hook=unique, parse_float=finite, parse_constant=finite)
+        return json.load(f)
 
 
 def write_json(path, data):

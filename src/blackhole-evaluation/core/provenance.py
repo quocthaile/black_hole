@@ -1,0 +1,143 @@
+"""Resolve local experiment copies against archived captures. Never import a dashboard as evidence."""
+from pathlib import Path
+import re
+import sys
+
+from .files import ROOT, digest, read_csv, read_json, require
+from .initial_protocol import seal
+
+REPO = ROOT.parents[1]
+COLLECTOR = REPO/"benchmarks/b1"
+RAW = REPO/"benchmarks/results"
+VARIANTS = {"initial": "B0", "euler": "B0", "benchmark": "B0/B1"}
+
+
+def identifier(value):
+    require(re.fullmatch("[A-Za-z0-9_-]{1,80}", value), "INVALID_ID")
+    return value
+
+
+def session_path(name):
+    path = RAW/identifier(name)
+    require(path.resolve() == path and (path/"index.json").resolve() == path/"index.json", "SESSION_LINK")
+    return path
+
+
+def select(path):
+    """Pin one analysis per capture, before computing any statistics."""
+    require(path.is_relative_to(ROOT/"inputs"), "BATCH_PATH")
+    batch = read_json(path, strict=True)
+    require(set(batch) == {"batch_id", "sessions"}, "BATCH_SCHEMA")
+    identifier(batch["batch_id"])
+    entries = batch["sessions"]
+    require(isinstance(entries, list) and entries, "EMPTY_BATCH")
+    seen = set()
+    for entry in entries:
+        require(set(entry) == {"command", "variant", "session_id", "analysis_id", "checkout_sha",
+                               "index_sha256"}, "BATCH_SCHEMA")
+        kind = entry["command"]
+        require(kind in VARIANTS and entry["variant"] == VARIANTS[kind], "BATCH_VARIANT")
+        identifier(entry["analysis_id"])
+        session = session_path(entry["session_id"])
+        index = session/"index.json"
+        require(digest(index) == entry["index_sha256"], "BATCH_INDEX")
+        pinned = read_json(index, strict=True)
+        if kind == "benchmark":
+            path = session/"plan.json"
+            require(digest(path) == pinned["plan_sha256"], "PLAN_HASH")
+            meta = read_json(path, strict=True)
+            captures = [("benchmark", meta["session_id"])]
+            for rid, expected in pinned["manifests"].items():
+                path = session/"raw"/identifier(rid)/"manifest.json"
+                if not path.exists():
+                    path = session/"controls"/rid/"manifest.json"
+                require(path.resolve() == path and digest(path) == expected, "MANIFEST_HASH")
+                run = read_json(path, strict=True)
+                captures.append((rid, run["start_utc"], seal(run["artifacts"])))
+        else:
+            path = session/"raw"/("B0_"+kind)/"manifest.json"
+            require(path.resolve() == path and digest(path) == pinned["manifest_sha256"], "MANIFEST_HASH")
+            meta = read_json(path, strict=True)
+            require(meta["variant"] == entry["variant"] and meta["source"] == "gpu", "BATCH_SOURCE")
+            captures = [("capture", meta["capture_id"]), (kind, meta["utc"], seal(meta["artifacts"]))]
+        require(meta["session_id"] == entry["session_id"] and meta["checkout_sha"] == entry["checkout_sha"],
+                "BATCH_IDENTITY")
+        keys = {("session", session.name.casefold()), ("index", entry["index_sha256"]), *captures}
+        require(seen.isdisjoint(keys), "DUPLICATE_CAPTURE")
+        seen.update(keys)
+    return batch
+
+
+def check_selection(batch, kind, session, analysis, meta, manifest):
+    index = digest(session/"index.json")
+    if batch:
+        require(any(s["command"] == kind and s["session_id"] == session.name
+                    and s["analysis_id"] == analysis and s["checkout_sha"] == meta["checkout_sha"]
+                    and s["index_sha256"] == index for s in batch["sessions"]), "OUTSIDE_BATCH")
+        manifest["batch_id"] = batch["batch_id"]
+    manifest.update(session_id=session.name, analysis_id=analysis, checkout_sha=meta["checkout_sha"],
+                    snapshot_sha=meta["snapshot_sha"], index_sha256=index, verified=True)
+
+
+def collector():
+    # The runner uses sibling imports. Import only the checked-in adapters, never archived code.
+    if str(COLLECTOR) not in sys.path:
+        sys.path.insert(0, str(COLLECTOR))
+    import analyze
+    import initial_capture
+    return analyze, initial_capture
+
+
+def probe(config, kind, rays, track, manifest, batch, test_only):
+    exp = read_json(config, strict=True)
+    require(exp.pop("experiment_sha256") == seal(exp), "EXPERIMENT_HASH")
+    meta = exp["raw"]
+    session = session_path(meta["session_id"])
+    analysis = identifier(exp["analysis_id"])
+    require(config == ROOT/"inputs"/session.name/analysis/kind/"experiment.json"
+            and exp[kind] == kind+".csv", "EXPERIMENT_PATH")
+    require(exp["raw_manifest"] == f"benchmarks/results/{session.name}/raw/B0_{kind}/manifest.json"
+            and meta["run_id"] == "B0_"+kind, "RAW_PATH")
+    _, adapter = collector()
+    protocol = adapter.PROBES[kind]
+    track(protocol.SPEC_FILE)
+    require(meta["source"] == ("fixture" if test_only else "gpu"), "PROBE_SOURCE")
+    if test_only:
+        require(kind == "initial", "FIXTURE_KIND")
+        protocol.validate(meta, rays, test_only=True)
+    else:
+        raw, path = adapter.verify(session, kind)
+        require(raw == meta and digest(path) == exp["manifest_sha256"], "RAW_MANIFEST")
+        require(exp["adapter_sha256"] == digest(Path(adapter.__file__)), "ADAPTER_HASH")
+        check_selection(batch, kind, session, analysis, meta, manifest)
+        manifest.update(capture_id=meta["capture_id"], origin_sha=meta["origin_sha"])
+    manifest.update(experiment=exp, session_id=session.name, analysis_id=analysis, variant="B0",
+                    source=meta["source"], run_id=meta["run_id"], schema=meta["schema"],
+                    protocol=protocol.SPEC["version"])
+    return protocol.read_payload(track(config.with_name(kind+".csv")), meta)
+
+
+def benchmark(config, exp, manifest, batch):
+    """Replay the adapter from raw, including the validation controls and rejected pairs."""
+    require(exp.get("collector") == "b1-v1", "BENCHMARK_SOURCE")
+    session = session_path(exp["session_id"])
+    analysis = identifier(config.parent.parent.name)
+    scene = exp["scene"]
+    adapter, _ = collector()
+    require(scene in adapter.SCENES and config == ROOT/"inputs"/session.name/analysis/scene/"experiment.json",
+            "EXPERIMENT_PATH")
+    plan, index, gate, cases, _, jobs = adapter.verified_session(session)
+    expected, frames, _ = adapter.scene_inputs(session, plan, index, gate, jobs, scene, [], [])
+    tables = dict(cases)
+    if frames:
+        tables["frames"] = frames
+    for name, rows in tables.items():
+        path = config.with_name(name+".csv")
+        require(path.resolve() == path, "CSV_LINK")
+        expected[name] = path.name
+        expected["csv_sha256"][name] = digest(path)
+        values = [{k: "" if v is None else str(v) for k, v in row.items()} for row in rows]
+        require(read_csv(path) == values, "RAW_TABLE "+name)
+    require(exp == expected, "RAW_EXPERIMENT")
+    check_selection(batch, "benchmark", session, analysis, plan, manifest)
+    manifest.update(source="b1-v1", variant="B0/B1", validation_id=gate["validation_id"])

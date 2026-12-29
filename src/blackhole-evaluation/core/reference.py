@@ -55,7 +55,13 @@ def to_spherical(y):
 
 def geometry(q):
     """Khôi phục cả vị trí và tiếp tuyến từ tám biến do solver báo."""
-    _, r, th, ph, _, dr, dth, dph = q.T
+    require(np.isfinite(q).all(), "Trạng thái không hữu hạn")
+    return spatial_geometry(q[:, 1:])
+
+
+def spatial_geometry(q):
+    """r, theta, phi, dT, dr, dtheta, dphi. No accumulated T required."""
+    r, th, ph, _, dr, dth, dph = q.T
     require(np.isfinite(q).all() and np.all((r > 1) & (th > 0) & (th < np.pi)),
             "Trạng thái không hữu hạn hoặc ngoài miền so sánh")
     s, c = np.sin(th), np.cos(th)
@@ -73,7 +79,11 @@ def turning(v):
 
 
 def invariants(q):
-    _, r, th, _, dT, dr, dth, dph = q.T
+    return spatial_invariants(q[:, 1:])
+
+
+def spatial_invariants(q):
+    r, th, _, dT, dr, dth, dph = q.T
     f = (r - 1) / r
     a = dth**2 + (np.sin(th)*dph)**2
     return np.column_stack((-f*dT**2 + dr**2/f + r*r*a,

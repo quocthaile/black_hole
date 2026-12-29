@@ -40,6 +40,8 @@ if ($LASTEXITCODE) { throw 'blackhole-evaluation benchmark' }
 
 ### Manifest cũ khi thiếu phần mở rộng
 
+Chỉ thử đường đọc cũ với `benchmark --test-only`. Đánh giá phiên thật yêu cầu `b1-v1`, archive runtime, gate và raw. CLI tái tạo các bảng từ cùng [adapter](../../benchmarks/b1/analyze.py) và kiểm tra từng hàng, kể cả khi hash trong `experiment.json` đã được tính lại.
+
 - `protocol` bằng `R0-sketch-1`. Ghi `scene`, `os`, `cpu`, `gpu`, `driver`, `build`, quy tắc `replay`, `clock` và ranh giới `frame_scope`. Giữ `compute` bằng [200,150] và `vsync` bằng false. Lưu thêm FOV, cửa sổ, camera, Gravity, số vật thể, chế độ nguồn, trình biên dịch và cách đồng bộ trong log hoặc khóa bổ sung.
 - `B0` và `B1` mỗi bên có `target` đúng tên executable, `commit` đủ 40 ký tự hex thường và `config` riêng cho đúng bản đo. Gắn mã này với cấu hình và bộ shader thực nạp. `grid_floor_ns` là mức sàn đo dương, xác định từ kiểm tra đồng hồ trên máy, dùng để loại phép chia không đáng tin. Bản thử dùng cùng manifest cho lượt validation và timing.
 - `input_sha256` chỉ chuỗi đầu vào của cảnh timing. `shader_sha256` chỉ bộ shader chung. Nên băm nội dung shader theo thứ tự tên cố định, quy đổi CRLF thành LF trước khi tính băm chung, lưu riêng băm byte gốc của từng tệp. Dùng 64 ký tự hex thường. Bộ thu có trách nhiệm xác nhận hai phía nạp đúng tệp.
@@ -80,13 +82,13 @@ Theo `frames.template.csv`, ghi trọn từng lượt theo thời gian thực hi
 Dùng `checkpoints.template.csv`. Ghi theo thứ tự radial, circle, inclined, tổng cộng 83 dòng. Quy ước vị trí theo $r_s$, $T=ct/r_s$, $E_0=1$, góc radian và trục cực $+z$. Cột `dT,dr,dtheta,dphi` là đạo hàm theo λ. Dùng lưới λ chung ghi trong `configs/rays.json`. Các mốc này biểu diễn chính xác bằng số nhị phân nên bản thử yêu cầu khớp λ tuyệt đối.
 
 ```powershell
-.\.venv\Scripts\python.exe blackhole_evaluation.py compare --variant B2 --csv inputs/b2/checkpoints.csv
-.\.venv\Scripts\python.exe blackhole_evaluation.py compare --variant B3 --csv inputs/b3/checkpoints.csv
+.\.venv\Scripts\python.exe blackhole_evaluation.py compare --test-only --variant B2 --csv inputs/b2/checkpoints.csv
+.\.venv\Scripts\python.exe blackhole_evaluation.py compare --test-only --variant B3 --csv inputs/b3/checkpoints.csv
 ```
 
 - `accepted,rejected,rhs` là tổng lũy kế từ 0 cho từng tia, không giảm. B2 có `rejected=0`. Đếm cả lần gọi RHS bị loại, tách riêng đánh giá chỉ phục vụ chẩn đoán. Bản thử kiểm tra tính hợp lệ cơ bản của bộ đếm. Cần trace bước để xác nhận chi phí thực.
 - `reason` bằng `running` ở các dòng trước cuối và `end` tại mốc cuối mỗi tia. `object` để trống hoặc −1. Nhãn `budget`, sự kiện hoặc thiếu mốc không đủ điều kiện cho ba đoạn cơ sở. Không tự sửa nhãn.
-- `checkpoints.csv` trong kết quả là nghiệm Python. `errors.csv` lưu sai số tại từng λ, `solvers.csv` ghi cực đại và bộ đếm cuối mỗi tia. Bộ đọc so từng bản với nghiệm chuẩn, chưa tính tăng tốc B2/B3.
+- `checkpoints.csv` trong kết quả là nghiệm Python. `errors.csv` lưu sai số từng biến tại từng λ, `solvers.csv` ghi cực đại và bộ đếm cuối mỗi tia. Chưa có ngưỡng riêng cho T sau gốc của inclined. Kết quả thử CSV không được nhập vào `batch`.
 
 | Đại lượng | Giới hạn áp dụng |
 |---|---|
@@ -147,3 +149,47 @@ Ngưỡng không thứ nguyên hoặc tính bằng radian với góc; so **≤**
 - `eta`: ngân sách vật lý tương đối một phần vạn của $S$, tách biệt với kiểm tra tái hiện và điều kiện thời gian dương. `state`: ngân sách tuyệt đối một phần vạn mỗi thành phần chuẩn hóa, chặt hơn ngưỡng bất biến dọc quỹ đạo vì chưa có tích lũy bước. Dùng max sai lệch vị trí cầu, tiếp tuyến, E, $L_z$, L sau đổi thang.
 - `domain`: loại khi $f$ hoặc $\sin\theta$ không vượt biên; tránh khuếch đại do chia gần 0 (hệ số nghịch đảo cỡ $10^5$). Từ chối cực, $r\le1$, hướng hay tiếp tuyến 0 và năng lượng không dương; ghi lý do, không suy ra PASS. Xem [test biên](tests/test_initial.py).
 - `_error` là chênh tuyệt đối trước đổi thang, `_scaled_error` sau chia E. Camera báo trung vị, P95 nội suy tuyến tính, max và pixel đầu tiên đạt max cho từng chỉ số. `null_pass` và `state_pass` là hai kết luận riêng; kiểm chứng vật lý yêu cầu cả hai và ánh xạ đạt.
+
+<a id="euler"></a>
+
+## 4. blackhole-evaluation.euler.v1 — Forward Euler B0
+
+[Đặc tả](configs/euler.json) và [bộ đọc](core/euler_protocol.py) dùng cùng thứ tự cột. [Generator](../../benchmarks/b1/initial_generate.py) giữ nguyên `initRay`, `geodesicRHS` và `rk4Step` từ [shader B0, dòng 44–110](../baseline/geodesic.comp#L44-L110). Phần `main` của bản đo chỉ chạy ba tia [radial, circle, inclined](configs/rays.json), không xử lý giao với đĩa và vật thể. Camera và FOV không tham gia phép đo này.
+
+| Tệp | Hợp đồng |
+|---|---|
+| `raw/B0_euler/euler.csv` | Mỗi tia gồm bước 0 ngay sau `initRay` rồi một dòng sau mỗi lần gọi `rk4Step(ray, D_LAMBDA)`. Không gộp các bước. |
+| `raw/B0_euler/manifest.json` | `source=gpu`, `variant=B0`, `scene=directed`, `events=false`, ID phiên, lượt, lần thu, SHA, cấu hình, máy, driver, binary, shader, tệp gốc và hash. |
+| `inputs/<session>/<analysis>/euler/` | `experiment.json` ghép raw manifest đã băm với bản sao nguyên byte `euler.csv`. |
+| `results/<session>/<analysis>/euler/` | `euler_errors.csv` có 33 + 33 + 17 dòng, `euler_summary.csv` có ba dòng. `checkpoints.csv` và `reference.csv` thuộc R0. |
+
+Các cột đầu là `case_id,ray_id,step,lambda_raw`. Tiếp theo là 16 trường `fp32` theo đặc tả và cuối cùng là `cpu_rs,reason`. Vị trí `x,y,z` cập nhật theo bước. `dx,dy,dz` là hướng đầu vào. `E,L` là hai trường gốc của `Ray`. `h` và `SagA_rs` lấy trực tiếp từ shader. CPU tính `lambda_raw = step * h` bằng FP64 để tránh tích lũy làm tròn khi cộng λ. Trần 60.000 bước mỗi tia. Dòng đầu tiên phủ mốc cuối phải ghi `end`, trước đó luôn là `running`. Thiếu bước, trùng, đảo thứ tự, lệch λ, sai miền hoặc hết ngân sách trước mốc cuối đều làm phiên không hợp lệ.
+
+[Collector](../../benchmarks/b1/euler/capture.hpp) dùng một work group 16 × 16 với ba invocation hữu ích. Mỗi invocation có 60.001 bản ghi riêng, mỗi bản ghi gồm năm `vec4` trong SSBO `std430`. Tổng dung lượng là 14.400.240 byte. Vector cuối giữ ID + 1, chỉ số bước, cờ kết thúc và một trường dự phòng. [Mã đọc chung](../../benchmarks/b1/initial/probe.hpp) kiểm tra kích thước và binding, gọi `glMemoryBarrier(GL_BUFFER_UPDATE_BARRIER_BIT)` trước `glGetBufferSubData`. Xem [Khronos, glMemoryBarrier, mục GL_BUFFER_UPDATE_BARRIER_BIT](https://wikis.khronos.org/opengl/GLAPI/glMemoryBarrier).
+
+### Đổi thang và hai nghiệm đối chiếu
+
+Đặt $R$ là bán kính tính bằng mét, $r_s$ là `SagA_rs` của shader, $E_0$ là `E` đo tại bước 0 của từng tia. [Bộ phân tích](core/euler.py) dùng
+
+$$
+\lambda=E_0\lambda_{raw}/r_s,\qquad
+r=R/r_s,\quad
+\dot r=\mathrm{dr}_{raw}/E_0,\quad
+(\dot\theta,\dot\phi)=\frac{r_s}{E_0}(\mathrm{dtheta}_{raw},\mathrm{dphi}_{raw}).
+$$
+
+Nội suy tuyến tính sáu biến giữa hai bước bao mốc λ, lưu `step_lo,step_hi,weight`. Giữ φ liên tục khi nội suy và quy chênh lệch góc về $[-\pi,\pi]$ khi so sánh. Dựng lại XYZ từ tọa độ cầu. Với $f=1-1/r$ và $A=\dot\theta^2+\sin^2\theta\,\dot\phi^2$, dựng $\dot T=E/(E_0 f)$ và tính lại $L_z=r^2\sin^2\theta\,\dot\phi$, $L=r^2\sqrt A$. Vì E là tham số cố định nên $f\dot T$ chỉ kiểm nhất quán đại số. B0 không lưu T tích lũy. Báo cáo Euler chỉ so bảy biến khả dụng.
+
+- **Tích phân**. `historical_rhs` dùng trạng thái bước 0 thực của GPU, chuẩn hóa $E/E_0=1$ và giữ $\ddot r=-f\dot T^2/(2r^2)+\dot r^2/(2r^2 f)+rA$. Hai cấu hình `tight` và `control` của [protocol.json](configs/protocol.json) phải khớp XYZ trong `control_xyz`. Dùng [SciPy solve_ivp, mục method DOP853 và t_eval](https://docs.scipy.org/doc/scipy/reference/generated/scipy.integrate.solve_ivp.html). Các trường `integration_*` bao gồm ảnh hưởng của Forward Euler, FP32 và nội suy. Chưa đặt ngưỡng riêng hoặc suy bậc hội tụ từ một h.
+- **Toàn mô hình**. `model_*` so cùng λ với [R0 độc lập](core/reference.py), khởi tạo bằng hướng của quan sát viên tĩnh. Sai lệch này bao gồm cả khởi tạo, phương trình và tích phân. `physics_pass` dùng các ngưỡng ở §2 cho XYZ, góc, bất biến và bảy biến khả dụng tại gốc. Chỉ radial và circle có nghiệm giải tích dọc đoạn. Không cộng hoặc trừ hai chuẩn sai số để suy ra riêng sai số phương trình.
+
+## 5. Kiểm nguồn và phạm vi báo cáo
+
+[Quy trình Windows](README.md#batch) khóa danh sách `sessions` của từng `batch_id`. Mỗi phần tử ghi `command,variant,session_id,analysis_id,checkout_sha,index_sha256`. [Bộ kiểm](core/provenance.py) ghép index với manifest, archive, hash từng tệp và CSV thực đọc. Cả hai probe ghi `capture_id` và cấu hình thực vào `startup.txt`. Chỉ nhận Release. Phiên cũ thiếu bằng chứng cần thu mới. SHA checkout khác vai trò với [snapshot_sha](../../benchmarks/b1/protocol.json) và [nguồn gốc B0](../../README.md#versions). Xem `dirty_paths` và các tệp mã đã lưu khi checkout có thay đổi.
+
+Không nhập hai ID phân tích của cùng phiên, cùng `capture_id`, cùng index hoặc một bản sao có cùng lượt, thời điểm và dấu vết raw. Các giá trị đo trùng nhau ở hai lần thu độc lập vẫn có thể hợp lệ. Hash phát hiện sai khác so với hồ sơ đã khóa. Người tổng hợp cần bảo quản bản chọn đợt và raw gốc.
+
+- **CHƯA ĐO** khi thiếu phiên tương ứng hoặc chưa thu timing. Để trống số đo.
+- **KHÔNG HỢP LỆ** khi thiếu bằng chứng bắt buộc, sai nguồn, sai cấu hình hoặc tham chiếu không qua kiểm tra. Không xuất bảng tổng hợp đợt.
+- **KHÔNG ĐẠT** khi dữ liệu hợp lệ vượt ngưỡng. Giữ số đo và số mẫu.
+- **ĐẠT** chỉ áp dụng cho phạm vi phép kiểm. Dấu gạch ngang trên sai lệch tích phân cho biết chưa có ngưỡng riêng.

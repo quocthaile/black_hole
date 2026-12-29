@@ -34,7 +34,8 @@ def compare(variant, rows, points, limits):
         inv, stats, ok = stability(q, limits)
         # So cả hướng đầu để một tia quay sai mặt phẳng không bị che bởi góc không dấu.
         qref = np.array([[p[k] for k in STATE] for p in ref])
-        initial_err = delta(q[:1], qref[:1]).max()
+        state_errors = delta(q, qref)
+        initial_err = state_errors[0].max()
         passed = (ok and xyz_err.max() <= limits["xyz"] and angle_err.max() <= limits["angle"]
                   and initial_err <= limits["analytic"]
                   and (exact_err is None or exact_err.max() <= limits["analytic"]))
@@ -48,6 +49,7 @@ def compare(variant, rows, points, limits):
                    "xyz_error": xyz_err[i], "angle_error": angle_err[i],
                    "exact_error": None if exact_err is None else exact_err[i]}
             row.update(zip(["N", "E", "Lz", "L"], inv[i]))
+            row.update(zip([k+"_error" for k in STATE], state_errors[i]))
             row.update(zip(["dN", "dE", "dLz", "dL"], inv[i] - inv[0]))
             details.append(row)
     return summary, details
