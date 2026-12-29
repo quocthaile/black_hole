@@ -9,7 +9,7 @@ from .initial_protocol import seal
 REPO = ROOT.parents[1]
 COLLECTOR = REPO/"benchmarks/b1"
 RAW = REPO/"benchmarks/results"
-VARIANTS = {"initial": "B0", "euler": "B0", "benchmark": "B0/B1"}
+VARIANTS = {"initial": "B0", "euler": "B0", "benchmark": "B0/B1", "b2": "B2"}
 
 
 def identifier(value):
@@ -55,7 +55,8 @@ def select(path):
                 run = read_json(path, strict=True)
                 captures.append((rid, run["start_utc"], seal(run["artifacts"])))
         else:
-            path = session/"raw"/("B0_"+kind)/"manifest.json"
+            run = "B2" if kind == "b2" else "B0_"+kind
+            path = session/"raw"/run/"manifest.json"
             require(path.resolve() == path and digest(path) == pinned["manifest_sha256"], "MANIFEST_HASH")
             meta = read_json(path, strict=True)
             require(meta["variant"] == entry["variant"] and meta["source"] == "gpu", "BATCH_SOURCE")
@@ -115,6 +116,31 @@ def probe(config, kind, rays, track, manifest, batch, test_only):
                     source=meta["source"], run_id=meta["run_id"], schema=meta["schema"],
                     protocol=protocol.SPEC["version"])
     return protocol.read_payload(track(config.with_name(kind+".csv")), meta)
+
+
+def b2_trace(config, rays, track, manifest, batch):
+    from . import b2
+    if str(COLLECTOR) not in sys.path:
+        sys.path.insert(0, str(COLLECTOR))
+    import b2_capture
+    exp = read_json(config, strict=True)
+    require(exp.pop("experiment_sha256") == seal(exp), "EXPERIMENT_HASH")
+    session = session_path(exp["raw"]["session_id"])
+    analysis = identifier(exp["analysis_id"])
+    require(config == ROOT/"inputs"/session.name/analysis/"b2/experiment.json", "EXPERIMENT_PATH")
+    meta, path = b2_capture.verify(session)
+    require(exp["raw"] == meta and exp["raw_manifest"] == path.relative_to(REPO).as_posix()
+            and digest(path) == exp["manifest_sha256"], "RAW_MANIFEST")
+    require(exp["adapter_sha256"] == digest(b2_capture.ADAPTER), "ADAPTER_HASH")
+    track(b2.SPEC_FILE)
+    steps = config.with_name("steps.csv")
+    require(steps.resolve() == steps and digest(track(steps)) == meta["artifacts"]["steps.csv"]["sha256"],
+            "B2_STEPS_HASH")
+    traces = b2.read_steps(steps, rays)
+    check_selection(batch, "b2", session, analysis, meta, manifest)
+    manifest.update(experiment=exp, variant="B2", source="gpu", capture_id=meta["capture_id"],
+                    run_id=meta["run_id"], schema=meta["schema"])
+    return traces
 
 
 def benchmark(config, exp, manifest, batch):

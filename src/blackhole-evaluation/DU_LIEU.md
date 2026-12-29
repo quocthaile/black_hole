@@ -97,9 +97,55 @@ Dùng `checkpoints.template.csv`. Ghi theo thứ tự radial, circle, inclined, 
 | Từng biến của hai nghiệm giải tích | $5\times10^{-5}$ |
 | Sai số XYZ và sai số góc | $5\times10^{-4}r_s$ và $5\times10^{-4}$ rad |
 | Trị tuyệt đối của N, ΔE, ΔLz, ΔL | $5\times10^{-4}$ mỗi đại lượng |
-| Sự kiện, dự kiến ở phiên bản sau | Đúng loại, đúng vật thể và $|\Delta\lambda|\le5\times10^{-4}$ |
+| Sự kiện B2, chỉ trong lệnh `b2` | Đúng loại, đúng vật thể và $\lvert\Delta\lambda\rvert\le5\times10^{-4}$ nếu có giao |
 
 Bản thử kiểm tra thêm tám biến tại λ = 0 của cả ba tia với giới hạn $5\times10^{-5}$ để phát hiện nhập sai hướng. Ngưỡng này cho tia nghiêng là một lựa chọn bổ sung. Nếu thay đổi giao thức, cập nhật phiên bản rồi áp dụng lại cho cả hai phía của thí nghiệm.
+
+<a id="b2"></a>
+
+### blackhole-evaluation.b2.v1 · Cấu hình A
+
+[Hướng dẫn thu](README.md#b2) dùng [b2.json](configs/b2.json), [rays.json](configs/rays.json) và [protocol.json](configs/protocol.json). Cả `adaptiveEnabled`, `earlyTerminationEnabled`, `lodEnabled` đều tắt. Các phép kiểm tương ứng [H-01, H-03 phần phát hiện sự kiện và H-05](../../docs/architecture/AGENT_REQUIREMENTS.md#6-pipeline-black-hole). Chưa so tốc độ, ảnh bật/tắt dừng sớm hay LOD.
+
+```mermaid
+flowchart LR
+    A["cases.txt · 2 × (3 + 5) tia"] --> B["BlackHole3D --trace"]
+    B --> C["History · SSBO"]
+    C --> D["steps.csv và manifest.json"]
+    D --> E["Kiểm nguồn và từng bước"]
+    E --> F["83 mốc mỗi mức h"]
+    F --> G["compare với R0"]
+    E --> H["5 ca giao mỗi mức h"]
+    H --> I["Đáp án độc lập"]
+    G --> J{"Cả hai mức đạt?"}
+    I --> J
+    J -->|Có| K["b2_lock.json"]
+```
+
+**Lượt thu.** [Adapter](../../benchmarks/b1/b2_capture.py) sao lưu bản MSVC Release, DLL, nguồn C++, shader và cấu hình trong `benchmarks/results/<session>/build/`. EXE chạy từ bản sao với working directory riêng. `raw/B2/` giữ `cases.txt`, `startup.txt`, `loaded.comp`, log, `steps.csv` và `manifest.json`. Kiểm SHA-256 của C++ nhúng trong EXE, shader đã stage so với nguồn và chuỗi GLSL thực nạp sau chuẩn hóa CRLF sang LF. `index.json` khóa manifest, gồm máy, driver, checkout, trạng thái worktree, cấu hình và hash. [provenance.b2_trace](core/provenance.py) kiểm lại cả bản sao trong `inputs/<session>/<analysis>/b2/`. Các tia chỉ định đã chuẩn hóa, không dùng FOV hay camera tương tác.
+
+**Dòng dữ liệu.** Mỗi dòng `cases.txt` chứa tên ca, h, λ cuối, gốc xyz, hướng xyz, hai bán kính đĩa, M và M bộ (x,y,z,radius). Hai số 0 tắt đĩa. [Engine::trace](../black_hole.cpp#L906) dispatch một work group mỗi ca. Một invocation ghi bước 0 và từng bước tiếp theo. [read_steps](core/b2.py#L39) kiểm thứ tự ca, λ, tính hữu hạn, trạng thái, bộ đếm và giao đầu.
+
+| Cột `steps.csv` | Nghĩa |
+|---|---|
+| `case,h,target,lambda` | Ca, bước, λ đích và λ tại điểm cuối bước. h và λ đọc từ GPU |
+| `T,r,theta,phi,dT,dr,dtheta,dphi` | Trạng thái FP32 tại λ, kể cả khi đoạn vừa đi qua một giao điểm |
+| `accepted,rejected,rhs,sphere_tests` | Lũy kế số bước nhận, bước loại, lần gọi RHS và số lần xét cầu kể cả phép loại nhanh. Bước B2 hoàn chỉnh có 6 RHS, không có bước loại |
+| `reason,stage` | Trạng thái hành trình và stage lỗi. Chỉ ghi `end` khi đạt đích. `budget` hay lỗi số không đủ dữ liệu để chấm |
+| `event,object,event_lambda,red,green,blue,alpha` | Giao đầu, ID cầu từ 0, λ giao và màu. Chưa giao dùng `running,-1,-1` và màu 0. Các trường này cố định sau giao đầu |
+
+**Chọn h.** Hai bước $1/32$ và $1/64$ biểu diễn chính xác trong FP32 và chia hết khoảng cách mốc của cả ba tia. [evaluate](core/b2.py#L143) lấy trực tiếp các bước tương ứng, xuất `checkpoints_h.csv` và `checkpoints_half.csv`, mỗi tệp 83 dòng. `checkpoints.csv` luôn thuộc R0. `errors.csv` ghi 166 dòng gồm sai số từng biến, `solvers.csv` ghi sáu nhóm, `convergence.csv` đối chiếu sai số và RHS. Chỉ khóa $h=1/32$ khi **cả hai mức** đạt mọi phép kiểm. Mức này dùng nửa số bước trên ba đoạn cùng độ dài. `b2_lock.json` gắn lựa chọn với capture, build và index. Hai mức FP32 không đủ để kết luận bậc hội tụ thực nghiệm bằng 5. Thay đổi h hoặc cấu hình cần một phiên mới.
+
+**Giao đầu.** [initialEvent](../../shaders/geodesic.comp#L420) kiểm biên hướng vào/ra và chứa trong cầu ngay tại gốc. [firstEvent](../../shaders/geodesic.comp#L396) chọn λ nhỏ nhất trên đoạn đã nhận. Khi bằng nhau, ưu tiên biên bán kính, đĩa rồi thứ tự cầu. Đĩa mỏng chỉ tính giao trên $(0,1]$ theo phần bước, bỏ điểm xuất phát và tia đồng phẳng. Nội suy Hermite bậc ba dùng tọa độ và tiếp tuyến hai đầu bước. `march` giữ giao đầu khi tiếp tục tích phân. Biên an toàn là $r\le1.0625$ hướng vào hoặc $r\ge40$ hướng ra, khác chân trời $r=1$. Renderer có trần 8.192 bước. Lượt chỉ định còn giới hạn theo λ đích.
+
+| Ca | [Đáp án độc lập](core/b2.py#L99) |
+|---|---|
+| `capture`, `escape` | Nghiệm radial $r=5-\lambda$ hoặc $r=39+\lambda$ cho λ lần lượt bằng 3,9375 và 1 |
+| `sphere_hit` | Trên $x=5+\lambda$, nghiệm vào cầu gần nhất là λ = 0,505, ID 1. Cả hai cầu nằm trong cùng một bước ở h = 1/32 |
+| `sphere_miss` | Khoảng cách vuông góc 0,004 lớn hơn bán kính 0,003. Kết thúc đoạn không giao, để trống λ giao |
+| `disk` | Tìm nghiệm $y(\lambda)=0$ bằng `brentq` trên quỹ đạo Cartesian DOP853 FP64 và kiểm bán kính tại nghiệm. Hai cấu hình R0 phải khớp λ trong 1% ngưỡng `event_lambda`, quy tắc kiểm chuẩn riêng của B2 |
+
+`events.csv` lưu riêng λ giao đầu và λ dừng, số bước, chi phí RHS và số lần xét cầu. Chỉ tính sai số λ khi loại giao và ID đều khớp. Trượt ngưỡng vẫn giữ số đo và không sinh tệp khóa. Kiểm thử bổ sung về giao tại gốc, ID 15, M vượt 16, hai giao trùng nhau và lỗi stage nằm trong [test_b2.py](tests/test_b2.py).
 
 <a id="initial"></a>
 

@@ -15,6 +15,7 @@ SCOPES = {
     "reference": "Nghiệm số độc lập, hai ca giải tích và phép thử hội tụ CPU.",
     "initial": "B0 · λ = 0 sau initRay, trước Euler. Không đo sai số tích lũy hay tốc độ.",
     "euler": "B0 · Forward Euler trên ba tia chỉ định. Tách sai lệch tích phân và sai lệch so với R0.",
+    "b2": "B2 · Corrected Fixed-step DP5 trên GPU. Cấu hình A (000), hai mức h, ba tia chuẩn và năm ca sự kiện.",
     "batch": "Đợt đo đã chọn. Mỗi phiên chỉ dùng một lần, kiểm lại từ raw.",
     "benchmark": "Dữ liệu B0/B1 nhập từ một thí nghiệm riêng.",
     "compare": "Kiểm tra ba đoạn quỹ đạo cơ sở từ CSV. Chưa đánh giá giao điểm hoặc toàn ảnh."
@@ -24,10 +25,10 @@ SCOPES = {
 def parse_args():
     parser = argparse.ArgumentParser(prog="blackhole-evaluation", description=__doc__)
     parser.add_argument("command", nargs="?", choices=SCOPES)
-    parser.add_argument("--experiment", help="benchmark, initial, euler • đường dẫn tới experiment.json")
+    parser.add_argument("--experiment", help="benchmark, initial, euler, b2 • đường dẫn tới experiment.json")
     parser.add_argument("--batch", help="Danh sách phiên và SHA-256 của index.json trong inputs/")
     parser.add_argument("--test-only", action="store_true", help="Chỉ thử bộ đọc, loại khỏi đợt đo")
-    parser.add_argument("--variant", choices=("B0", "B2", "B3"), help="initial/euler B0, compare B2 hoặc B3")
+    parser.add_argument("--variant", choices=("B0", "B2", "B3"), help="initial/euler B0, b2 B2, compare B2 hoặc B3")
     parser.add_argument("--csv", help="compare • tệp mốc chung")
     parser.add_argument("--out", help="Thư mục mới trong results/, ví dụ results/lan-01")
     a = parser.parse_args()
@@ -35,21 +36,22 @@ def parse_args():
         parser.print_help()
         parser.exit()
     if (a.command in provenance.VARIANTS) != bool(a.experiment):
-        parser.error("Chỉ benchmark, initial và euler dùng và cần --experiment")
+        parser.error("Chỉ benchmark, initial, euler và b2 dùng và cần --experiment")
     if a.command == "batch" and not a.batch:
         parser.error("batch cần --batch inputs/<tệp>.json")
     if a.batch and (a.test_only or a.command not in (*provenance.VARIANTS, "batch")):
         parser.error("Đợt đo chỉ dùng dữ liệu có hồ sơ gốc")
     if a.test_only and a.command not in ("initial", "compare", "benchmark"):
         parser.error("Không có đường đọc fixture cho lệnh này")
-    if a.command in ("initial", "euler"):
-        if a.variant != "B0" or a.csv:
-            parser.error("initial và euler cần --variant B0 và không dùng --csv")
+    if a.command in ("initial", "euler", "b2"):
+        variant = provenance.VARIANTS[a.command]
+        if a.variant != variant or a.csv:
+            parser.error(f"{a.command} cần --variant {variant} và không dùng --csv")
     elif a.command == "compare":
         if a.variant not in ("B2", "B3") or not a.csv or not a.test_only:
             parser.error("CSV rời chỉ dùng cho compare --test-only --variant B2 hoặc B3 --csv <tệp>")
     elif a.variant or a.csv:
-        parser.error("Chỉ initial, euler và compare dùng --variant. Chỉ compare dùng --csv")
+        parser.error("Chỉ initial, euler, b2 và compare dùng --variant. Chỉ compare dùng --csv")
     return a
 
 
@@ -110,7 +112,7 @@ def execute(a, out, data):
             for key in ("runs", "ratios", "comparisons", "pairs", "metrics"):
                 write_csv(out/(key+".csv"), t.get(key))
             passed &= t["passed"]
-    if a.command in ("demo", "reference", "compare", "initial", "euler"):
+    if a.command in ("demo", "reference", "compare", "initial", "euler", "b2"):
         import numpy as np
         import scipy
         from core.reference import reference
@@ -124,6 +126,9 @@ def execute(a, out, data):
                 from core import initial, euler
                 config = track(input_path(a.experiment))
                 rows = provenance.probe(config, a.command, rays, track, m, batch, a.test_only)
+            if a.command == "b2":
+                from core import b2
+                traces = provenance.b2_trace(track(input_path(a.experiment)), rays, track, m, batch)
             summary, points = reference(rays, protocol)
             data["reference"] = summary
             write_csv(out/"reference.csv", summary)
@@ -134,6 +139,9 @@ def execute(a, out, data):
             if a.command == "euler":
                 require(stable, "R0_CONTROL")
                 return euler.evaluate(rows, rays, points, protocol, data, out)
+            if a.command == "b2":
+                require(stable, "R0_CONTROL")
+                return b2.evaluate(traces, rays, points, protocol, data, out)
             if not stable:
                 data["issues"].append("Nghiệm tham chiếu vượt ngưỡng. Dừng chấm solver và thử hội tụ.")
                 return False
@@ -176,7 +184,16 @@ def evaluate_batch(args, batch, out, data):
                         capture_id=raw.get("capture_id", source.get("validation_id")),
                         config_sha256=raw.get("build_id", source.get("config_sha256")),
                         report=(target/"dashboard.html").relative_to(out).as_posix(), reason="")
-            if kind == "euler":
+            if kind == "b2":
+                for group in report_data["b2"]["groups"]:
+                    records.append(dict(info, case=group["case"], samples=group["checkpoints"],
+                                        metric=f"max_xyz (h={group['h']})", value=group["max_xyz"],
+                                        passed=group["passed"]))
+                for event in report_data["b2"]["events"]:
+                    records.append(dict(info, case=event["case"], samples=1,
+                                        metric=f"event (h={event['h']})", value=event["event"],
+                                        passed=event["passed"]))
+            elif kind == "euler":
                 for group in report_data["euler"]["groups"]:
                     records.append(dict(info, case=group["case"], samples=group["checkpoints"],
                                         metric="max_integration_xyz", value=group["max_integration_xyz"],

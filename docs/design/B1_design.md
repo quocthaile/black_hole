@@ -100,7 +100,7 @@ Hệ số góc trong $F_r$ là $rf=r-1$. Tại quỹ đạo tròn $r=1.5$, nếu
 | $k_6$ | 9017/3168 | −355/33 | 46732/5247 | 49/176 | −5103/18656 | 0 |
 | $b_i$ bậc 5 | 35/384 | 0 | 500/1113 | 125/192 | −2187/6784 | 11/84 |
 
-Một bước DP5 hoàn chỉnh dùng **6 lần gọi RHS**. `stage = 7` kiểm tra tổ hợp cuối. Bản này chỉ dùng công thức bậc 5 của cặp Dormand–Prince 5(4). Ước lượng sai số nhúng, điều chỉnh $h$ và chấp nhận hoặc từ chối bước theo tolerance thuộc B2 dự kiến.
+Một bước DP5 hoàn chỉnh dùng **6 lần gọi RHS**. `stage = 7` kiểm tra tổ hợp cuối. Bản này chỉ dùng công thức bậc 5 của cặp Dormand–Prince 5(4). Ước lượng sai số nhúng, điều chỉnh $h$ và chấp nhận hoặc từ chối bước theo tolerance thuộc B3 dự kiến.
 
 **Ví dụ `tangent5`.** Với $\mathbf x=(5,0,0)$, $\mathbf{dir}=(0,1,0)$ và $h=1/32$, ta có $f=4/5$, $\dot T_0=5/4$, $\dot r_0=\dot\theta_0=0$, $\dot\phi_0=1/\sqrt{20}$. Suy ra $F_r=-0.025+4/20=0.175$. Ở stage 2, $\dot r=(h/5)F_r=0.00109375$. Đây là giá trị lý thuyết để kiểm tra dấu và hệ số trước khi so sánh toàn quỹ đạo.
 
@@ -153,7 +153,9 @@ Nghiệm chuẩn lấy $\mathbf v_0=\mathbf n_{\rm radial}+(\mathbf n-\mathbf n_
 
 **Giới hạn dữ liệu cũ.** [`report.json`][report] ghi 54 ca, trong đó `near_horizon` có $|N_0|\approx5.01436\times10^{-5}$ vượt ngưỡng $2\times10^{-5}$. [Script cũ][xfail] có thể trả exit code 0 khi `unmet_fp32_limits` còn giá trị. Báo cáo ghi `src/b1.hpp` trong khi mã tại `d0861d4` dùng `src/gpu_geodesic.hpp`. SHA-256 của `src/black_hole.cpp` trong báo cáo cũng khác SHA-256 của tệp tại commit này. Cần chạy lại trên đúng commit triển khai B2 trước khi kết luận đạt.
 
-## 6. Thứ tự tích hợp đề xuất
+## 6. Thứ tự tích hợp đề xuất trong bản thiết kế
+
+**Cập nhật B2.** [Giao thức hiện hành](../../src/blackhole-evaluation/DU_LIEU.md#b2) và [lệnh chạy](../../src/blackhole-evaluation/README.md#b2) áp dụng cho `BlackHole3D` trên nhánh B2. Các tham số, layout và cú pháp trace của nguyên mẫu trong các mục trên chỉ áp dụng cho `d0861d4`.
 
 1. Giữ `src/baseline/` và `src/cpu_hotpath/` làm hai mốc. Dùng `BlackHole3D` cho B2 trong tương lai. Giữ cơ chế cache grid, `gridViewProjLocation` và vòng lặp CPU hiện tại.
 2. Đồng bộ đơn vị, `CameraBlock`, `DiskBlock`, `ObjectsBlock` và shader. Xem riêng thay đổi kiểu tham số khối lượng `float` sang `double` trong `BlackHole`, giới hạn zoom và việc giữ tâm cố định khi bật `Gravity`. Ghi riêng các thay đổi có thể ảnh hưởng phép so sánh.

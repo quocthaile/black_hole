@@ -17,7 +17,8 @@ Xem [kiến trúc, công thức](THIET_KE.md), [schema, đơn vị, ví dụ](DU
 | `benchmark` | Một cảnh, hồ sơ B0/B1 cùng cấu hình | So lưới, ma trận, ảnh; kiểm ghép cặp; chỉ tổng hợp FPS, frame time, P99 và speedup khi phạm vi hợp lệ | Đã kiểm validation và tái đọc phiên cũ; [timing](core/timing.py), [test adapter](../../benchmarks/b1/tests/test_protocol.py). Không công bố timing mới |
 | `euler --variant B0` | Phiên riêng của `B0_euler` | Sai lệch tích phân theo RHS lịch sử và sai lệch toàn mô hình theo R0 | [Collector](../../benchmarks/b1/euler/capture.hpp), [phân tích](core/euler.py), [test](tests/test_euler.py) |
 | `batch --batch` | Danh sách phiên chỉ định, ID phân tích, SHA checkout và hash index | Kiểm lại raw và tổng hợp từng phép đo một lần | [Kiểm nguồn](core/provenance.py) |
-| `compare --test-only` | CSV B2 hoặc B3, 8 biến tại 83 mốc λ | Thử bộ đọc XYZ, góc, trạng thái và bất biến | [Fixture](tests/test_evaluation.py). Chưa tích hợp collector B2/B3 |
+| `b2 --variant B2` | `BlackHole3D` cấu hình A, trace theo bước ở h và h/2 | Sai số tại 83 mốc, giao đầu trên năm ca riêng và điều kiện khóa h | [Collector](../../benchmarks/b1/b2_capture.py), [bộ đọc](core/b2.py), [kiểm thử](tests/test_b2.py) |
+| `compare --test-only` | CSV B2 hoặc B3, 8 biến tại 83 mốc λ | Thử bộ đọc XYZ, góc, trạng thái và bất biến | [Fixture](tests/test_evaluation.py). Chưa tích hợp B3 |
 
 ## Cài đặt và chạy độc lập
 
@@ -119,11 +120,42 @@ if ((Import-Csv -LiteralPath "$report/euler_errors.csv").Count -ne 83) { throw '
 
 Xem [quy ước Euler](DU_LIEU.md#euler). `euler-analyze` gọi CLI `euler --variant B0 --experiment "inputs/$eulerId/$eulerAnalysis/euler/experiment.json"`. Khi phân tích lại, giữ nguyên raw và chọn `--analysis-id` mới. Mã 1 của phép kiểm vật lý vẫn giữ toàn bộ sai lệch hợp lệ.
 
+<a id="b2"></a>
+
+## B2 · Corrected Fixed-step DP5 trên Windows
+
+Từ gốc checkout có B2, dùng MSVC x64, OpenGL 4.3 và môi trường Python ở trên. Target `BlackHole3D` mặc định chạy cấu hình A. `--adaptiveEnabled 0 --earlyTerminationEnabled 0 --lodEnabled 0` chọn tường minh cùng cấu hình. EXE từ chối giá trị bật vì các cấu hình B–F chưa triển khai. Lệnh thu độc lập với `prepare` và tùy chọn build B1.
+
+```powershell
+$build = 'build/b2-release'
+cmake --preset msvc-vs2026 -B $build
+if ($LASTEXITCODE) { throw 'Configure' }
+cmake --build $build --config Release --target BlackHole3D
+if ($LASTEXITCODE) { throw 'Build' }
+python benchmarks/b1/generate.py --check
+if ($LASTEXITCODE) { throw 'Snapshot B0/B1' }
+$b2Id = 'b2-' + [guid]::NewGuid().ToString('N')
+$b2Analysis = 'first'
+$session = "benchmarks/results/$b2Id"
+python benchmarks/b1/run.py b2 --session $session --build $build
+if ($LASTEXITCODE) { throw "Xem $session/raw/B2" }
+python benchmarks/b1/run.py b2-analyze --session $session --analysis-id $b2Analysis
+if ($LASTEXITCODE -notin 0,1) { throw "Hồ sơ không hợp lệ. Xem $session/derived/$b2Analysis" }
+$report = "src/blackhole-evaluation/results/$b2Id/$b2Analysis/b2"
+Import-Csv -LiteralPath "$report/convergence.csv"
+Import-Csv -LiteralPath "$report/events.csv"
+if (Test-Path -LiteralPath "$report/b2_lock.json") { Get-Content -LiteralPath "$report/b2_lock.json" }
+```
+
+Mở `$report/dashboard.html`. [Data Protocol B2](DU_LIEU.md#b2) mô tả quy tắc chọn h và giới hạn kết luận. Để chấm lại bản sao đã xác minh, dùng `python src/blackhole-evaluation/blackhole_evaluation.py b2 --variant B2 --experiment "inputs/$b2Id/$b2Analysis/b2/experiment.json"`. Để tạo bản sao mới từ raw, chạy lại `b2-analyze` với ID phân tích mới.
+
+Có thể kiểm tra một khung hình bằng `.\BlackHole3D.exe --snapshot frame.ppm` trong thư mục EXE. Để chạy cả kiểm thử GPU từ gốc repo, đặt `$env:B2_GL_TESTS='1'`, `$env:B2_TEST_BUILD='build/b2-release'` rồi chạy bộ kiểm thử bên dưới. Các ca kiểm thử dùng thư mục tạm riêng.
+
 <a id="batch"></a>
 
 ## Tổng hợp đợt đo
 
-Ví dụ này dùng hai phiên đã chọn ở trên. Mỗi phần tử ghép duy nhất một phiên và một ID phân tích. Để thêm benchmark, dùng `command='benchmark'`, `variant='B0/B1'`, ID phiên và ID đã chạy qua `analyze.py`. Chỉ dùng đợt có SHA và cấu hình đúng mục đích nghiên cứu. Lệnh không tự tìm phiên gần nhất.
+Ví dụ này dùng hai phiên B0 đã chọn ở trên. Mỗi phần tử ghép duy nhất một phiên và một ID phân tích. Để thêm B2, thêm `@{session_id=$b2Id; analysis_id=$b2Analysis; command='b2'; variant='B2'}` vào `$members`. Để thêm benchmark, dùng `command='benchmark'`, `variant='B0/B1'`, ID phiên và ID đã chạy qua `analyze.py`. Chỉ dùng đợt có SHA và cấu hình đúng mục đích nghiên cứu. Lệnh không tự tìm phiên gần nhất.
 
 ```powershell
 $tool = 'src/blackhole-evaluation'
@@ -134,7 +166,11 @@ $members = @(
 )
 foreach ($member in $members) {
     $root = "benchmarks/results/$($member.session_id)"
-    $raw = if ($member.command -eq 'benchmark') { 'plan.json' } else { "raw/B0_$($member.command)/manifest.json" }
+    $raw = switch ($member.command) {
+        'benchmark' { 'plan.json' }
+        'b2' { 'raw/B2/manifest.json' }
+        default { "raw/B0_$($member.command)/manifest.json" }
+    }
     $member.checkout_sha = (Get-Content -LiteralPath "$root/$raw" -Raw -Encoding utf8 | ConvertFrom-Json).checkout_sha
     $member.index_sha256 = (Get-FileHash -LiteralPath "$root/index.json" -Algorithm SHA256).Hash.ToLowerInvariant()
 }
@@ -146,7 +182,7 @@ if ($LASTEXITCODE -notin 0,1) { throw 'Kiểm tra dashboard.json và hồ sơ g�
 Import-Csv -LiteralPath "$tool/results/$batchId/batch.csv"
 ```
 
-`batch` đọc lại raw, tái tính từng báo cáo con và xuất CSV/HTML kèm đường dẫn tới từng phiên. Nếu phát hiện phiên trùng, sai nguồn, sai SHA hoặc thiếu mẫu bắt buộc, CLI trả 2 và không xuất bảng tổng hợp. Có thể truyền cùng `--batch` cho `initial`, `euler` hoặc `benchmark` để kiểm tra tư cách thành viên của một hồ sơ. Khi bỏ `--batch`, các lệnh này chỉ chấm riêng phiên được chỉ định.
+`batch` đọc lại raw, tái tính từng báo cáo con và xuất CSV/HTML kèm đường dẫn tới từng phiên. Nếu phát hiện phiên trùng, sai nguồn, sai SHA hoặc thiếu mẫu bắt buộc, CLI trả 2 và không xuất bảng tổng hợp. Có thể truyền cùng `--batch` cho `initial`, `euler`, `b2` hoặc `benchmark` để kiểm tra tư cách thành viên của một hồ sơ. Khi bỏ `--batch`, các lệnh này chỉ chấm riêng phiên được chỉ định.
 
 ## Benchmark và checkpoint
 
@@ -170,7 +206,7 @@ Khi đã có checkpoint ngoài theo [hợp đồng B2/B3](DU_LIEU.md#2-dữ-li�
 
 ## Đọc kết quả và truy vết
 
-1. Mở `dashboard.html` cục bộ. `dashboard.json` lưu số chưa làm tròn. CLI đối chiếu `experiment.raw_manifest` (initial/euler) hoặc `experiment.raw_session` (benchmark) với `index.json`, manifest lượt và từng artifact. `manifest.json` lưu SHA, cấu hình, mã và đầu vào. Nếu adapter thay đổi, tạo ID phân tích mới từ cùng raw.
+1. Mở `dashboard.html` cục bộ. `dashboard.json` lưu số chưa làm tròn. CLI đối chiếu `experiment.raw_manifest` (initial/euler/b2) hoặc `experiment.raw_session` (benchmark) với `index.json`, manifest lượt và từng artifact. `manifest.json` lưu SHA, cấu hình, mã và đầu vào. Nếu adapter thay đổi, tạo ID phân tích mới từ cùng raw.
 2. Với `initial` đọc riêng toàn vẹn, tự kiểm tra chuẩn, tái hiện dự báo và vật lý. Xem `initial_summary.csv` theo nhóm, rồi `initial_errors.csv` theo khóa tia. Tái hiện đúng sai lệch là PASS của phép đối chứng, không biến vật lý FAIL thành PASS. Xem [hai chuẩn thời gian](THIET_KE.md#initial).
 3. Ví dụ: B1 khớp 19 + 3 ca B0 vẫn có thể cùng vi phạm null vì dùng cùng shader. Hồi quy chỉ kiểm đầu ra; phép đo này lấy trạng thái B0 chứ không đo riêng trạng thái B1. Thiếu chứng cứ VSync khóa timing; UBO thiếu khóa toàn khung. Không dùng thời gian Python/DOP853 làm thời gian GPU.
 4. Mã `0`: đạt trong phạm vi đã chấm. `1`: vượt ngưỡng (hoặc không đủ điều kiện công bố chỉ số cũ); với `initial` là dữ liệu hợp lệ nhưng vật lý FAIL, adapter vẫn giữ báo cáo. `2`: đầu vào, môi trường hoặc tham chiếu của `initial` không đủ để kết luận. `run.py initial` trả 0 chỉ xác nhận thu thành công.

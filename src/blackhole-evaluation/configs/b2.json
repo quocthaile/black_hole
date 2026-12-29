@@ -1,0 +1,21 @@
+{
+  "version": "blackhole-evaluation.b2.v1",
+  "configuration": "A",
+  "adaptiveEnabled": false,
+  "earlyTerminationEnabled": false,
+  "lodEnabled": false,
+  "h": 0.03125,
+  "maxSteps": 8192,
+  "captureRadius": 1.0625,
+  "escapeRadius": 40,
+  "maxObjects": 16,
+  "events": [
+    {"case":"capture", "origin":[5,0,0], "direction":[-1,0,0], "end":5},
+    {"case":"escape", "origin":[39,0,0], "direction":[1,0,0], "end":2},
+    {"case":"sphere_hit", "origin":[5,0,0], "direction":[1,0,0], "end":1,
+     "spheres":[[5.522,0,0,0.003],[5.508,0,0,0.003]]},
+    {"case":"sphere_miss", "origin":[5,0,0], "direction":[1,0,0], "end":1,
+     "spheres":[[5.508,0.004,0,0.003]]},
+    {"case":"disk", "origin":[3,0.1,0], "direction":[-0.6,-0.8,0], "end":1, "disk":[2.2,5.2]}
+  ]
+}

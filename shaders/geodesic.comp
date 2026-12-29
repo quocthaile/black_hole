@@ -1,177 +1,547 @@
 #version 430
 layout(local_size_x = 16, local_size_y = 16) in;
-
 layout(binding = 0, rgba8) writeonly uniform image2D outImage;
+
+// The host converts scene lengths to Schwarzschild radii at upload.
+// Each row occupies 16 bytes on both sides of the std140 interface.
 layout(std140, binding = 1) uniform Camera {
-    vec3 camPos;     float _pad0;
-    vec3 camRight;   float _pad1;
-    vec3 camUp;      float _pad2;
-    vec3 camForward; float _pad3;
+    vec4 camPos;
+    vec4 camRight;
+    vec4 camUp;
+    vec4 camForward;
     float tanHalfFov;
     float aspect;
-    bool moving;
-    int   _pad4;
+    float h;
+    int maxSteps;
+    float captureRadius;
+    float escapeRadius;
+    int traceMode;
+    float endLambda;
+    int adaptiveEnabled;
+    int earlyTerminationEnabled;
+    int lodEnabled;
+    int padding;
 } cam;
 
 layout(std140, binding = 2) uniform Disk {
     float disk_r1;
     float disk_r2;
-    float disk_num;
-    float thickness;
+    vec2 diskPadding;
 };
 
 layout(std140, binding = 3) uniform Objects {
-    int numObjects;
+    ivec4 counts;
     vec4 objPosRadius[16];
     vec4 objColor[16];
-    float  mass[16]; 
 };
 
-const float SagA_rs = 1.269e10;
-const float D_LAMBDA = 1e7;
-const double ESCAPE_R = 1e30;
+uniform vec3 traceDirection;
 
-// Globals to store hit info
-vec4 objectColor = vec4(0.0);
-vec3 hitCenter = vec3(0.0);
-float hitRadius = 0.0;
+const int RUNNING = 0;
+const int CAPTURE = 1;
+const int DISK = 2;
+const int OBJECT = 3;
+const int ESCAPE = 4;
+const int BUDGET = 5;
+const int BAD_DIRECTION = 6;
+const int HORIZON = 7;
+const int POLE = 8;
+const int NONFINITE = 9;
+const int ANGULAR_STEP = 10;
+const int END = 11;
+const float PI = 3.141592653589793;
+const float POLE_MARGIN = 1e-4;
 
 struct Ray {
-    float x, y, z, r, theta, phi;
-    float dr, dtheta, dphi;
-    float E, L;
+    vec4 q;  // T = ct, r, theta, phi. Both lengths are in rs.
+    vec4 dq; // dT, dr, dtheta, dphi per normalized affine parameter.
 };
-Ray initRay(vec3 pos, vec3 dir) {
-    Ray ray;
-    ray.x = pos.x; ray.y = pos.y; ray.z = pos.z;
-    ray.r = length(pos);
-    ray.theta = acos(pos.z / ray.r);
-    ray.phi = atan(pos.y, pos.x);
 
-    float dx = dir.x, dy = dir.y, dz = dir.z;
-    ray.dr     = sin(ray.theta)*cos(ray.phi)*dx + sin(ray.theta)*sin(ray.phi)*dy + cos(ray.theta)*dz;
-    ray.dtheta = (cos(ray.theta)*cos(ray.phi)*dx + cos(ray.theta)*sin(ray.phi)*dy - sin(ray.theta)*dz) / ray.r;
-    ray.dphi   = (-sin(ray.phi)*dx + cos(ray.phi)*dy) / (ray.r * sin(ray.theta));
-
-    ray.L = ray.r * ray.r * sin(ray.theta) * ray.dphi;
-    float f = 1.0 - SagA_rs / ray.r;
-    float dt_dL = sqrt((ray.dr*ray.dr)/f + ray.r*ray.r*(ray.dtheta*ray.dtheta + sin(ray.theta)*sin(ray.theta)*ray.dphi*ray.dphi));
-    ray.E = f * dt_dL;
-
-    return ray;
+bool finiteVector(vec4 value) {
+    return !any(isnan(value)) && !any(isinf(value));
 }
 
-bool intercept(Ray ray, float rs) {
-    return ray.r <= rs;
+// Reject singular coordinates before dividing by f or sin(theta).
+// A failed stage never replaces the last accepted state.
+int checkState(Ray ray) {
+    if (!finiteVector(ray.q) || !finiteVector(ray.dq)) return NONFINITE;
+    if (ray.q.y <= 1.0) return HORIZON;
+    if (ray.q.z <= POLE_MARGIN || ray.q.z >= PI - POLE_MARGIN) return POLE;
+    return RUNNING;
 }
-// Returns true on hit, captures center, radius, and base color
-bool interceptObject(Ray ray) {
-    vec3 P = vec3(ray.x, ray.y, ray.z);
-    for (int i = 0; i < numObjects; ++i) {
-        vec3 center = objPosRadius[i].xyz;
-        float radius = objPosRadius[i].w;
-        if (distance(P, center) <= radius) {
-            objectColor = objColor[i];
-            hitCenter = center;
-            hitRadius = radius;
-            return true;
+
+// Keep the subtraction before division near the horizon. Reassociating
+// (r - 1)/r to 1 - 1/r loses significant digits when r is close to 1.
+float metricFactor(float r) {
+    precise float f = (r - 1.0) / r;
+    return f;
+}
+
+// Project a local static observer's direction onto the spherical basis.
+// pos is relative to the black hole, +z is polar, and phi turns from +x to +y.
+// The initial affine scale is set by E = 1 on the positive time branch.
+int initRay(vec3 pos, vec3 dir, out Ray ray) {
+    ray = Ray(vec4(0.0), vec4(0.0));
+    float r = length(pos);
+    float speed = length(dir);
+    if (!finiteVector(vec4(pos, r)) || !finiteVector(vec4(dir, speed))) return NONFINITE;
+    if (speed <= 0.0) return BAD_DIRECTION;
+    if (r <= 1.0) return HORIZON;
+    float rho = length(pos.xy);
+    if (rho <= POLE_MARGIN * r) return POLE;
+
+    float theta = 0.5 * PI;
+    if (pos.z != 0.0) theta = atan(rho, pos.z);
+    float phi = sign(pos.y) * 0.5 * PI;
+    if (pos.y == 0.0) phi = pos.x < 0.0 ? PI : 0.0;
+    else if (pos.x != 0.0) phi = atan(pos.y, pos.x);
+    ray.q = vec4(0.0, r, theta, phi);
+    int error = checkState(ray);
+    if (error != RUNNING) return error;
+
+    dir /= speed;
+    vec3 eR = pos / r;
+    vec3 ePhi = vec3(-pos.y, pos.x, 0.0) / rho;
+    vec3 eTheta = cross(ePhi, eR);
+    float nr = dot(dir, eR);
+    float nTheta = dot(dir, eTheta);
+    float nPhi = dot(dir, ePhi);
+
+    float f = metricFactor(r);
+    float angularScale = r * sqrt(f);
+    // Null motion requires dT = sqrt(Q / f), with Q = dr^2/f + r^2*A.
+    // Here |dir| = 1 gives Q = 1/f, so dT = 1/f and f*dT = 1 initially.
+    precise float dT = 1.0 / f;
+    ray.dq = vec4(dT, nr, nTheta / angularScale,
+                  nPhi / (angularScale * sin(theta)));
+    return checkState(ray);
+}
+
+// Evaluate all eight derivatives at this stage's state, with rs = 1.
+// Count only actual RHS evaluations. The velocities evolve independently,
+// so no stored energy or angular momentum is used to reconstruct them.
+int geodesicRHS(Ray ray, out Ray slope, inout int calls) {
+    int error = checkState(ray);
+    if (error != RUNNING) return error;
+    ++calls;
+
+    float r = ray.q.y;
+    float theta = ray.q.z;
+    float dT = ray.dq.x;
+    float dr = ray.dq.y;
+    float dtheta = ray.dq.z;
+    float dphi = ray.dq.w;
+    float f = metricFactor(r);
+    float r2 = r * r;
+    float sinTheta = sin(theta);
+    float cosTheta = theta == 0.5 * PI ? 0.0 : cos(theta);
+    float A = dtheta * dtheta + sinTheta * sinTheta * dphi * dphi;
+
+    // The angular coefficient is r*f = r - 1. Using r alone would
+    // accelerate even a circular photon orbit at r = 1.5.
+    float timeTerm = -f * dT * dT / (2.0 * r2);
+    float radialTerm = dr * dr / (2.0 * r2 * f);
+    float angularTerm = (r - 1.0) * A;
+
+    slope.q = ray.dq;
+    slope.dq.x = -dT * dr / (r2 * f);
+    slope.dq.y = timeTerm + radialTerm + angularTerm;
+    slope.dq.z = -2.0 * dr * dtheta / r + sinTheta * cosTheta * dphi * dphi;
+    slope.dq.w = -2.0 * dr * dphi / r - 2.0 * (cosTheta / sinTheta) * dtheta * dphi;
+    if (!finiteVector(slope.dq)) return NONFINITE;
+    return RUNNING;
+}
+
+// Add one coefficient times a derivative to the current tableau row.
+// The step length h is applied only after summing the entire row.
+void addSlope(inout Ray sum, float coefficient, Ray slope) {
+    sum.q += coefficient * slope.q;
+    sum.dq += coefficient * slope.dq;
+}
+
+// Every stage starts at the same y_n. The two vectors together hold
+// the eight components of y_n + h * sum(a_ij * k_j).
+Ray offsetState(Ray start, float h, Ray sum) {
+    return Ray(start.q + h * sum.q, start.dq + h * sum.dq);
+}
+
+// Take one fixed Dormand-Prince fifth-order step in normalized lambda.
+// k1..k6 are slopes, not increments.
+// On failure the caller keeps start and reports the failing stage.
+int dp5Step(Ray start, float h, out Ray nextState,
+            out int calls, out int stage) {
+    calls = 0;
+    Ray k1;
+    stage = 1;
+    int error = geodesicRHS(start, k1, calls);
+    if (error != RUNNING) return error;
+
+    stage = 2;
+    Ray stageState = offsetState(start, h * (1.0 / 5.0), k1);
+    Ray k2;
+    error = geodesicRHS(stageState, k2, calls);
+    if (error != RUNNING) return error;
+
+    // Stage 3 evaluates the slope at y_n + h * (3/40 * k1 + 9/40 * k2).
+    stage = 3;
+    Ray zero = Ray(vec4(0.0), vec4(0.0));
+    Ray sum = zero;
+    addSlope(sum, 3.0 / 40.0, k1);
+    addSlope(sum, 9.0 / 40.0, k2);
+    stageState = offsetState(start, h, sum);
+    Ray k3;
+    error = geodesicRHS(stageState, k3, calls);
+    if (error != RUNNING) return error;
+
+    stage = 4;
+    sum = zero;
+    addSlope(sum, 44.0 / 45.0, k1);
+    addSlope(sum, -56.0 / 15.0, k2);
+    addSlope(sum, 32.0 / 9.0, k3);
+    stageState = offsetState(start, h, sum);
+    Ray k4;
+    error = geodesicRHS(stageState, k4, calls);
+    if (error != RUNNING) return error;
+
+    stage = 5;
+    sum = zero;
+    addSlope(sum, 19372.0 / 6561.0, k1);
+    addSlope(sum, -25360.0 / 2187.0, k2);
+    addSlope(sum, 64448.0 / 6561.0, k3);
+    addSlope(sum, -212.0 / 729.0, k4);
+    stageState = offsetState(start, h, sum);
+    Ray k5;
+    error = geodesicRHS(stageState, k5, calls);
+    if (error != RUNNING) return error;
+
+    stage = 6;
+    sum = zero;
+    addSlope(sum, 9017.0 / 3168.0, k1);
+    addSlope(sum, -355.0 / 33.0, k2);
+    addSlope(sum, 46732.0 / 5247.0, k3);
+    addSlope(sum, 49.0 / 176.0, k4);
+    addSlope(sum, -5103.0 / 18656.0, k5);
+    stageState = offsetState(start, h, sum);
+    Ray k6;
+    error = geodesicRHS(stageState, k6, calls);
+    if (error != RUNNING) return error;
+
+    // The fifth-order weights of k2 and k7 are zero.
+    stage = 7; // Final combination, not a seventh RHS call.
+    sum = zero;
+    addSlope(sum, 35.0 / 384.0, k1);
+    addSlope(sum, 500.0 / 1113.0, k3);
+    addSlope(sum, 125.0 / 192.0, k4);
+    addSlope(sum, -2187.0 / 6784.0, k5);
+    addSlope(sum, 11.0 / 84.0, k6);
+    nextState = offsetState(start, h, sum);
+    return checkState(nextState);
+}
+
+// Camera rays close to the polar axis use a single rotated chart for the
+// entire trajectory. Schwarzschild is spherically symmetric. Put the orbit
+// in local z=0 and the disk's line of nodes along local x, so disk crossings
+// are still phi = k*pi. Directed traces always use the specified +z chart.
+mat3 toWorld = mat3(1.0);
+void cameraChart(inout vec3 origin, inout vec3 dir) {
+    vec3 normal = cross(origin, dir);
+    float magnitude = length(normal);
+    if (magnitude == 0.0 || abs(normal.z) >= 0.25 * magnitude) return;
+    vec3 z = normal / magnitude;
+    vec3 node = cross(vec3(0, 1, 0), z);
+    // A coplanar orbit has no isolated disk crossing.
+    vec3 x = length(node) == 0.0 ? vec3(1, 0, 0) : normalize(node);
+    toWorld = mat3(x, cross(z, x), z);
+    float originY = origin.y;
+    origin = vec3((transpose(toWorld) * origin).xy, 0.0);
+    dir = vec3((transpose(toWorld) * dir).xy, 0.0);
+    if (originY == 0.0 && length(node) > 0.0) origin.y = 0.0;
+}
+
+// Reconstruct the world position in rs only for scene queries.
+vec3 cartesian(vec4 q) {
+    // Hardware sine and cosine approximations can have different errors.
+    // Normalize the two basis directions, leaving the integrated state alone.
+    vec2 polar = normalize(vec2(sin(q.z), cos(q.z)));
+    vec2 azimuth = normalize(vec2(cos(q.w), sin(q.w)));
+    if (q.z == 0.5 * PI) polar = vec2(1.0, 0.0);
+    return toWorld * (q.y * vec3(polar.x * azimuth, polar.y));
+}
+
+// Cubic Hermite interpolation uses both endpoint values and tangents.
+// s is a fraction of one fixed step. No interpolated state starts a new step.
+vec4 hermite(vec4 a, vec4 b, vec4 da, vec4 db, float s) {
+    float t = 1.0 - s;
+    return mix(a, b, s * s * (3.0 - 2.0 * s))
+         + cam.h * s * t * (t * da - s * db);
+}
+
+vec4 coordinates(Ray a, Ray b, float s) {
+    return hermite(a.q, b.q, a.dq, b.dq, s);
+}
+
+struct Event {
+    float fraction;
+    int reason;
+    int objectIndex;
+};
+
+// A threshold or plane crossing brackets a root in r or unwrapped phi.
+// Bisect the interpolant, keeping the first and last values on opposite sides.
+float crossing(Ray a, Ray b, int component, float target) {
+    float low = 0.0;
+    float high = 1.0;
+    bool increasing = b.q[component] > a.q[component];
+    for (int i = 0; i < 22; ++i) {
+        float mid = 0.5 * (low + high);
+        float value = coordinates(a, b, mid)[component];
+        if (increasing ? value < target : value > target) low = mid;
+        else high = mid;
+    }
+    return high;
+}
+
+// Away from the poles, y = 0 exactly when phi is a multiple of pi.
+// Count crossings on (0,1], excluding the launch point and coplanar rays.
+// The angular-step guard allows at most one such crossing per step.
+void checkDisk(Ray a, Ray b, inout Event hit) {
+    if (disk_r2 <= 0.0 || toWorld[1].y == 0.0) return;
+    float start = a.q.w;
+    float end = b.q.w;
+    float plane = round((start + end) / (2.0 * PI)) * PI;
+    if (start == plane || (start - plane) * (end - plane) > 0.0) return;
+
+    float s = crossing(a, b, 3, plane);
+    vec3 point = cartesian(coordinates(a, b, s));
+    float radius = length(point.xz);
+    if (s < hit.fraction && radius >= disk_r1 && radius <= disk_r2) {
+        hit = Event(s, DISK, -1);
+    }
+}
+
+// The distance derivative has the sign of (x - center) dot dx/dlambda.
+// Differentiate the same Hermite curve used for the hit position, then
+// convert the radial and angular components to a Cartesian tangent.
+float distanceSlope(Ray a, Ray b, vec3 center, float s) {
+    vec4 q = coordinates(a, b, s);
+    vec4 velocity = 6.0 * s * (1.0 - s) * (b.q - a.q) / cam.h
+                  + (1.0 - s) * (1.0 - 3.0 * s) * a.dq
+                  + s * (3.0 * s - 2.0) * b.dq;
+    vec3 eR = cartesian(vec4(0.0, 1.0, q.z, q.w));
+    vec3 point = q.y * eR;
+    vec3 ePhi = toWorld * vec3(-sin(q.w), cos(q.w), 0.0);
+    vec3 eTheta = cross(ePhi, eR);
+    vec3 tangent = velocity.y * eR + q.y * velocity.z * eTheta
+                 + q.y * sin(q.z) * velocity.w * ePhi;
+    return dot(point - center, tangent);
+}
+
+// A ray may enter and leave a small sphere within one step. Search for
+// a distance minimum in each of four intervals, including tangencies.
+// The tolerance covers FP32 position rounding at the scene's scale.
+float sphereEntry(Ray a, Ray b, vec4 sphere) {
+    vec3 center = sphere.xyz;
+    float radius = sphere.w;
+    float tolerance = 1e-6 * a.q.y;
+    float left = 0.0;
+    float leftSlope = distanceSlope(a, b, center, left);
+    for (int part = 1; part <= 4; ++part) {
+        float right = float(part) * 0.25;
+        float rightSlope = distanceSlope(a, b, center, right);
+        float nearest = right;
+        if (leftSlope < 0.0 && rightSlope >= 0.0) {
+            float low = left;
+            float high = right;
+            for (int i = 0; i < 18; ++i) {
+                float mid = 0.5 * (low + high);
+                if (distanceSlope(a, b, center, mid) < 0.0) low = mid;
+                else high = mid;
+            }
+            nearest = 0.5 * (low + high);
+        }
+
+        float gap = distance(cartesian(coordinates(a, b, nearest)), center) - radius;
+        if (gap <= tolerance) {
+            if (gap >= -tolerance) return nearest;
+            // The first contact precedes the minimum when the ray penetrates.
+            float low = left;
+            float high = nearest;
+            for (int i = 0; i < 20; ++i) {
+                float mid = 0.5 * (low + high);
+                vec3 point = cartesian(coordinates(a, b, mid));
+                if (distance(point, center) > radius) low = mid;
+                else high = mid;
+            }
+            return high;
+        }
+        left = right;
+        leftSlope = rightSlope;
+    }
+    return 2.0; // Outside the interval [0,1].
+}
+
+// A cubic lies in the convex hull of its four Bezier control points.
+// Bound changes in r, theta and phi from the first point. Multiplying
+// angular changes by r bounds the chord length on the starting sphere.
+float travelBound(Ray a, Ray b) {
+    vec4 first = cam.h * a.dq / 3.0;
+    vec4 last = b.q - a.q;
+    vec4 second = last - cam.h * b.dq / 3.0;
+    vec4 change = max(abs(first), max(abs(second), abs(last)));
+    return change.y + a.q.y * (change.z + change.w) + 2e-6 * a.q.y;
+}
+
+// Compare all eligible events on this step before choosing a stop.
+// Equal fractions retain the earlier test (radial boundary, disk, object).
+Event firstEvent(Ray a, Ray b, inout int sphereTests) {
+    Event hit = Event(2.0, RUNNING, -1);
+    if (a.q.y > cam.captureRadius && b.q.y <= cam.captureRadius && b.dq.y < 0.0) {
+        hit = Event(crossing(a, b, 1, cam.captureRadius), CAPTURE, -1);
+    }
+    if (a.q.y < cam.escapeRadius && b.q.y >= cam.escapeRadius && b.dq.y > 0.0) {
+        hit = Event(crossing(a, b, 1, cam.escapeRadius), ESCAPE, -1);
+    }
+    checkDisk(a, b, hit);
+
+    vec3 start = cartesian(a.q);
+    float bound = travelBound(a, b);
+    for (int i = 0; i < counts.x; ++i) {
+        ++sphereTests;
+        vec4 sphere = objPosRadius[i];
+        if (distance(start, sphere.xyz) > sphere.w + bound) continue;
+        float s = sphereEntry(a, b, sphere);
+        if (s < hit.fraction) hit = Event(s, OBJECT, i);
+    }
+    return hit;
+}
+
+// Test the initial radius and containment before taking any step.
+// The black hole itself is excluded from the list of scene spheres.
+Event initialEvent(Ray ray, vec3 origin, inout int sphereTests) {
+    if (ray.q.y <= cam.captureRadius && ray.dq.y < 0.0) return Event(0.0, CAPTURE, -1);
+    if (ray.q.y >= cam.escapeRadius && ray.dq.y > 0.0) return Event(0.0, ESCAPE, -1);
+    for (int i = 0; i < counts.x; ++i) {
+        ++sphereTests;
+        if (distance(origin, objPosRadius[i].xyz) <= objPosRadius[i].w) {
+            return Event(0.0, OBJECT, i);
         }
     }
-    return false;
+    return Event(0.0, RUNNING, -1);
 }
 
-void geodesicRHS(Ray ray, out vec3 d1, out vec3 d2) {
-    float r = ray.r, theta = ray.theta;
-    float dr = ray.dr, dtheta = ray.dtheta, dphi = ray.dphi;
-    float f = 1.0 - SagA_rs / r;
-    float dt_dL = ray.E / f;
-
-    d1 = vec3(dr, dtheta, dphi);
-    d2.x = - (SagA_rs / (2.0 * r*r)) * f * dt_dL * dt_dL
-         + (SagA_rs / (2.0 * r*r * f)) * dr * dr
-         + r * (dtheta*dtheta + sin(theta)*sin(theta)*dphi*dphi);
-    d2.y = -2.0*dr*dtheta/r + sin(theta)*cos(theta)*dphi*dphi;
-    d2.z = -2.0*dr*dphi/r - 2.0*cos(theta)/(sin(theta)) * dtheta * dphi;
+// Keep the original disk gradient and diffuse sphere shading.
+// Unknown rays are visibly distinct from captures and transparent escapes.
+vec4 shade(Event hit, vec4 q) {
+    if (hit.reason == CAPTURE) return vec4(0.0, 0.0, 0.0, 1.0);
+    if (hit.reason == ESCAPE) return vec4(0.0);
+    if (hit.reason == DISK) {
+        float ratio = q.y / disk_r2;
+        return vec4(1.0, ratio, 0.2, ratio);
+    }
+    if (hit.reason == OBJECT) {
+        int i = hit.objectIndex;
+        vec3 point = cartesian(q);
+        vec3 normal = point - objPosRadius[i].xyz;
+        vec3 view = cam.camPos.xyz - point;
+        float diffuse = 0.0;
+        if (hit.fraction > 0.0 && length(normal) > 0.0 && length(view) > 0.0) {
+            diffuse = max(dot(normalize(normal), normalize(view)), 0.0);
+        }
+        return vec4(objColor[i].rgb * (0.1 + 0.9 * diffuse), objColor[i].a);
+    }
+    if (hit.reason == BUDGET) return vec4(0.0, 0.5, 1.0, 1.0);
+    return vec4(1.0, 0.0, 1.0, 1.0);
 }
-void rk4Step(inout Ray ray, float dL) {
-    vec3 k1a, k1b;
-    geodesicRHS(ray, k1a, k1b);
 
-    ray.r      += dL * k1a.x;
-    ray.theta  += dL * k1a.y;
-    ray.phi    += dL * k1a.z;
-    ray.dr     += dL * k1b.x;
-    ray.dtheta += dL * k1b.y;
-    ray.dphi   += dL * k1b.z;
-
-    ray.x = ray.r * sin(ray.theta) * cos(ray.phi);
-    ray.y = ray.r * sin(ray.theta) * sin(ray.phi);
-    ray.z = ray.r * cos(ray.theta);
+// Texture coordinates and pixel rows both increase upwards on the quad.
+// A positive vertical offset therefore adds camUp. initRay normalizes dir.
+vec3 pixelDirection(ivec2 pixel, ivec2 size) {
+    vec2 screen = 2.0 * (vec2(pixel) + 0.5) / vec2(size) - 1.0;
+    float u = screen.x * cam.aspect * cam.tanHalfFov;
+    float v = screen.y * cam.tanHalfFov;
+    return cam.camForward.xyz + u * cam.camRight.xyz + v * cam.camUp.xyz;
 }
-bool crossesEquatorialPlane(vec3 oldPos, vec3 newPos) {
-    bool crossed = (oldPos.y * newPos.y < 0.0);
-    float r = length(vec2(newPos.x, newPos.z));
-    return crossed && (r >= disk_r1 && r <= disk_r2);
+
+// One invocation writes per-step history only for directed traces. A trace
+// keeps the accepted state at the step endpoint, even on a segment with a hit.
+struct TraceRecord {
+    vec4 q;
+    vec4 dq;
+    vec4 color;
+    vec4 times;    // lambda, first intersection lambda (-1 if absent), h, target
+    ivec4 counts;  // accepted, rejected, RHS evaluations, sphere tests
+    ivec4 status;  // stop reason, first event, object index, failed stage
+};
+layout(std430, binding = 4) writeonly buffer History {
+    TraceRecord records[];
+};
+
+void recordState(int index, Ray ray, vec4 color, float lambda, float hitLambda,
+                 ivec4 work, int stop, Event hit, int stage) {
+    if (cam.traceMode == 0) return;
+    records[index] = TraceRecord(ray.q, ray.dq, color,
+        vec4(lambda, hitLambda, cam.h, cam.endLambda), work,
+        ivec4(stop, hit.reason, hit.objectIndex, stage));
+}
+
+bool boundary(int reason) {
+    return reason == CAPTURE || reason == ESCAPE;
+}
+
+// A (000) keeps the first contact while marching to a safety boundary,
+// the requested trace endpoint, or the step budget. Never restart at a root.
+vec4 march(vec3 origin, vec3 dir) {
+    Ray ray;
+    vec3 worldOrigin = origin;
+    if (cam.traceMode == 0) cameraChart(origin, dir);
+    int stop = initRay(origin, dir, ray);
+    ivec4 work = ivec4(0);
+    Event hit = Event(0.0, RUNNING, -1);
+    if (stop == RUNNING) hit = initialEvent(ray, worldOrigin, work.w);
+    float hitLambda = hit.reason == RUNNING ? -1.0 : 0.0;
+    vec4 color = hit.reason == RUNNING ? vec4(0.0) : shade(hit, ray.q);
+    if (boundary(hit.reason)) stop = hit.reason;
+    recordState(0, ray, color, 0.0, hitLambda, work, stop, hit, 0);
+    float lambda = 0.0;
+    for (int step = 1; stop == RUNNING && step <= cam.maxSteps; ++step) {
+        Ray nextState;
+        int calls, stage;
+        stop = dp5Step(ray, cam.h, nextState, calls, stage);
+        work.z += calls;
+        if (stop == RUNNING && abs(nextState.q.w - ray.q.w) >= PI) stop = ANGULAR_STEP;
+        if (stop != RUNNING) {
+            recordState(step, ray, color, lambda, hitLambda, work, stop, hit, stage);
+            break;
+        }
+        Event candidate = firstEvent(ray, nextState, work.w);
+        if (hit.reason == RUNNING && candidate.reason != RUNNING) {
+            hit = candidate;
+            hitLambda = lambda + hit.fraction * cam.h;
+            color = shade(hit, coordinates(ray, nextState, hit.fraction));
+        }
+        // Check safety independently: a sphere may precede a boundary
+        // on the very same segment. Do not overwrite the first event.
+        ray = nextState;
+        lambda += cam.h;
+        ++work.x;
+        if (ray.q.y <= cam.captureRadius && ray.dq.y < 0.0) stop = CAPTURE;
+        else if (ray.q.y >= cam.escapeRadius && ray.dq.y > 0.0) stop = ESCAPE;
+        else if (cam.traceMode != 0 && lambda == cam.endLambda) stop = END;
+        else if (step == cam.maxSteps) stop = BUDGET;
+        recordState(step, ray, color, lambda, hitLambda, work, stop, hit, 0);
+    }
+    if (hit.reason != RUNNING || stop == END) return color;
+    return shade(Event(0.0, stop, -1), ray.q);
 }
 
 void main() {
-    int WIDTH  = cam.moving ? 200 : 200;
-    int HEIGHT = cam.moving ? 150 : 150;
-
-    ivec2 pix = ivec2(gl_GlobalInvocationID.xy);
-    if (pix.x >= WIDTH || pix.y >= HEIGHT) return;
-
-    // Init Ray
-    float u = (2.0 * (pix.x + 0.5) / WIDTH - 1.0) * cam.aspect * cam.tanHalfFov;
-    float v = (1.0 - 2.0 * (pix.y + 0.5) / HEIGHT) * cam.tanHalfFov;
-    vec3 dir = normalize(u * cam.camRight - v * cam.camUp + cam.camForward);
-    Ray ray = initRay(cam.camPos, dir);
-
-    vec4 color = vec4(0.0);
-    vec3 prevPos = vec3(ray.x, ray.y, ray.z);
-    float lambda = 0.0;
-
-    bool hitBlackHole = false;
-    bool hitDisk      = false;
-    bool hitObject    = false;
-
-    int steps = cam.moving ? 60000 : 60000;
-
-    for (int i = 0; i < steps; ++i) {
-        if (intercept(ray, SagA_rs)) { hitBlackHole = true; break; }
-        rk4Step(ray, D_LAMBDA);
-        lambda += D_LAMBDA;
-
-        vec3 newPos = vec3(ray.x, ray.y, ray.z);
-        if (crossesEquatorialPlane(prevPos, newPos)) { hitDisk = true; break; }
-        if (interceptObject(ray)) { hitObject = true; break; }
-        prevPos = newPos;
-        if (ray.r > ESCAPE_R) break;
-    }
-
-    if (hitDisk) {
-        double r = length(vec3(ray.x, ray.y, ray.z)) / disk_r2;
-        vec3 diskColor = vec3(1.0, r, 0.2);
-        //r = 1.0 - abs(r - 0.5) * 2.0;
-        color = vec4(diskColor, r);
-
-    } else if (hitBlackHole) {
-        color = vec4(0.0, 0.0, 0.0, 1.0);
-
-    } else if (hitObject) {
-        // Compute shading
-        vec3 P = vec3(ray.x, ray.y, ray.z);
-        vec3 N = normalize(P - hitCenter);
-        vec3 V = normalize(cam.camPos - P);
-        float ambient = 0.1;
-        float diff = max(dot(N, V), 0.0);
-        float intensity = ambient + (1.0 - ambient) * diff;
-        vec3 shaded = objectColor.rgb * intensity;
-        color = vec4(shaded, objectColor.a);
-
-    } else {
-        color = vec4(0.0);
-    }
-
-    imageStore(outImage, pix, color);
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(outImage);
+    if (any(greaterThanEqual(pixel, size))) return;
+    if (cam.traceMode != 0 && any(notEqual(pixel, ivec2(0)))) return;
+    // Only A is implemented. Never label an unsupported combination as B2.
+    if (cam.adaptiveEnabled != 0 || cam.earlyTerminationEnabled != 0 || cam.lodEnabled != 0) return;
+    vec3 dir = cam.traceMode != 0 ? traceDirection : pixelDirection(pixel, size);
+    vec4 color = march(cam.camPos.xyz, dir);
+    if (cam.traceMode == 0) imageStore(outImage, pixel, color);
 }

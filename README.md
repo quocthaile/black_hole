@@ -10,7 +10,7 @@
 |---|---|---|---|---|
 | B0 | Historical Baseline | Giữ renderer lịch sử, dựng lại lưới mỗi khung; GPU dùng Forward Euler | Snapshot khóa | [Mã B0](src/baseline/black_hole.cpp) · [shader](src/baseline/geodesic.comp) |
 | B1 | CPU Hot Path Optimization | Tái sử dụng lưới và vị trí uniform, giữ shader Euler | Snapshot khóa, có kiểm tra hồi quy | [Mã B1](src/cpu_hotpath/black_hole.cpp) · [nhật ký](docs/benckmark/B1_verification.md) |
-| B2 | Corrected Fixed-step DP5 | Sửa điều kiện đầu và dùng bước cố định DP5 | Có nguyên mẫu lịch sử; chưa tích hợp | [Ghi chú nguyên mẫu](docs/design/B1_design.md) |
+| B2 | Corrected Fixed-step DP5 | Sửa điều kiện đầu và dùng bước cố định DP5 | Đã tích hợp vào `BlackHole3D`, cấu hình A (000) | [Thu trace và kiểm định B2](src/blackhole-evaluation/README.md#b2) · [Data Protocol](src/blackhole-evaluation/DU_LIEU.md#b2) |
 | B3 | Adaptive Geodesic Marching | Điều khiển bước theo ước lượng sai số cục bộ | Yêu cầu nghiên cứu; chưa tích hợp | [H-02](docs/architecture/AGENT_REQUIREMENTS.md#h-02-adaptive-geodesic-marching) |
 
 <a id="evaluation"></a>
@@ -42,7 +42,7 @@ flowchart TD
     end
     A --> F
     E --> H
-    L["CSV B2/B3 nếu được cung cấp"] --> H
+    L["BlackHole3D · B2, trace h và h/2"] --> D
 ```
 
 Từ gốc repo, dùng Python 3.12 với [dependencies](src/blackhole-evaluation/requirements.txt).
@@ -58,9 +58,10 @@ if ($LASTEXITCODE) { throw 'reference' }
 - [Thu và phân tích B0](src/blackhole-evaluation/README.md#initial) tại λ = 0: kiểm tra điều kiện null và so cùng tia vật lý ngay sau `initRay()`. Không đo sai số tích lũy.
 - [Benchmark B0/B1](docs/benckmark/B1_performance_validation.md#9-quy-trình-powershell): kiểm lưới, ma trận và ảnh. Chỉ công bố tốc độ theo từng phạm vi đủ điều kiện. Đầu ra khớp không chứng minh nghiệm đúng.
 - [Trace Euler B0](src/blackhole-evaluation/README.md#euler) lưu bước 0 và từng bước GPU. Trên 83 mốc λ, `euler` so với DOP853 giải RHS lịch sử và với R0. [Đợt đo](src/blackhole-evaluation/README.md#batch) chỉ tổng hợp phiên có raw đã xác minh.
+- [B2](src/blackhole-evaluation/README.md#b2) kiểm 83 mốc GPU và năm ca sự kiện ở mỗi mức bước. `b2_lock.json` ghi h sau khi cả hai mức đạt. Timing và các cấu hình B–F chưa được đánh giá ở đây.
 - CLI không đối số chỉ in trợ giúp. `compare --test-only` thử bộ đọc B2/B3 bằng CSV rời. `demo` minh họa bằng hồ sơ lịch sử và nghiệm CPU.
 
-Mặc định `BLACK_HOLE_B1_BENCHMARK=OFF`. Khi bật, CMake sinh chín target đo B0/B1 và hai target thu riêng `B0_initial`, `B0_euler` trong cây build. Target phát triển `BlackHole3D` bắt đầu từ B1. [Runner](benchmarks/b1/run.py) lưu phiên tách biệt trong `benchmarks/results/`. Adapter tạo hồ sơ và dashboard theo ID mới.
+Mặc định `BLACK_HOLE_B1_BENCHMARK=OFF`. Khi bật, CMake sinh chín target đo B0/B1 và hai target thu riêng `B0_initial`, `B0_euler` trong cây build. `BlackHole3D` giữ cache lưới B1 và có sẵn chế độ thu B2 ở cả hai cấu hình build. [Runner](benchmarks/b1/run.py) lưu phiên tách biệt trong `benchmarks/results/`. Adapter tạo hồ sơ và dashboard theo ID mới.
 
 ## Source layout and baseline provenance
 
@@ -95,7 +96,7 @@ The baseline is preserved from [quocthaile/black_hole](https://github.com/quocth
 at commit [`dc263bb5a1b72f5a24190d2e38b84b5c8fe9a317`](https://github.com/quocthaile/black_hole/tree/dc263bb5a1b72f5a24190d2e38b84b5c8fe9a317),
 the original revision used for the B0 snapshot. All seven files in
 `src/baseline/` retain the original contents. Keep this directory and
-`src/cpu_hotpath/` unchanged when developing B1. Edit `src/black_hole.cpp`
+`src/cpu_hotpath/` unchanged when developing B2. Edit `src/black_hole.cpp`
 and `shaders/` for the development target.
 
 ## Checking B0 and B1
@@ -113,7 +114,7 @@ The second command lists any additional untracked, non-ignored files.
 The [archived M0 tools and manifest](https://github.com/quocthaile/black_hole/tree/d1965d089ac594fa4c3d28a0450354c33515624c/benchmarks)
 remain available for reproducing historical PresentMon captures. They are
 independent of the CMake targets. The old integrity check also locked the
-development shaders, which need to change for B1.
+development shaders, which changed for B2.
 
 In both snapshots, the GPU function `rk4Step()` performs one Forward Euler
 update. The archived CPU file uses four-stage RK4. See the historical
@@ -127,11 +128,10 @@ The 3D runtime requires OpenGL 4.3 with compute shaders. The 2D and CPU referenc
 files are archived sources without build targets. MSVC builds use `/utf-8`
 to preserve original Unicode identifiers.
 
-Use PowerShell with Visual Studio 2026 and set `VCPKG_ROOT` to your vcpkg installation.
+From the root of this B2 checkout, use PowerShell with Visual Studio 2026 and set `VCPKG_ROOT` to your vcpkg installation.
 
 ```powershell
-git clone --branch research/bottleneck-corrected https://github.com/quocthaile/black_hole.git
-cd black_hole
+git rev-parse HEAD
 $env:VCPKG_ROOT = 'C:/vcpkg'
 cmake --preset msvc-vs2026
 cmake --build --preset MSVC-Release

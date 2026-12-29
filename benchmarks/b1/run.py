@@ -155,7 +155,8 @@ def capture(session, plan, index, mode, gpu, scene_filter=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=("prepare", "validate", "timing", "profile",
-                                            "initial", "initial-analyze", "euler", "euler-analyze"))
+                                            "initial", "initial-analyze", "euler", "euler-analyze",
+                                            "b2", "b2-analyze"))
     parser.add_argument("--analysis-id", help="New offline analysis ID")
     parser.add_argument("--configuration", choices=("Debug", "Release"), default="Release",
                         help="B0 probes. Debug captures are diagnostic only.")
@@ -169,6 +170,13 @@ def main():
     args = parser.parse_args()
     session = args.session
     require(args.protocol.resolve() == HERE/"protocol.json", "Use the checked-in B1 protocol")
+    if args.command in ("b2", "b2-analyze"):
+        import b2_capture
+        require(args.configuration == "Release", "Use BlackHole3D Release for B2")
+        if args.command == "b2":
+            return b2_capture.capture(session, args.build.resolve())
+        require(args.analysis_id, "Missing --analysis-id")
+        return b2_capture.analyze(session, args.analysis_id)
     if args.command in ("initial", "initial-analyze", "euler", "euler-analyze"):
         import initial_capture
         kind = args.command.split("-")[0]

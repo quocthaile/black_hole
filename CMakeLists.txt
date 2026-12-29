@@ -54,6 +54,11 @@ add_black_hole_shaders(BlackHole3D_cpu_hotpath src/cpu_hotpath)
 # Active development: keep the original target name for tools and presets.
 add_black_hole_executable(BlackHole3D src/black_hole.cpp)
 add_black_hole_shaders(BlackHole3D shaders)
+# Bind trace captures to the host source even in a locally modified checkout.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS src/black_hole.cpp)
+file(SHA256 "${CMAKE_CURRENT_SOURCE_DIR}/src/black_hole.cpp" BLACK_HOLE_HOST_SHA256)
+target_compile_definitions(BlackHole3D PRIVATE
+    BLACK_HOLE_HOST_SHA256="${BLACK_HOLE_HOST_SHA256}" BLACK_HOLE_CONFIG="$<CONFIG>")
 
 option(BLACK_HOLE_B1_BENCHMARK "Build instrumented copies of the frozen snapshots" OFF)
 if(BLACK_HOLE_B1_BENCHMARK)

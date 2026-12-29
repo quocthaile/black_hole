@@ -143,6 +143,31 @@ def html(data):
         for link in dict.fromkeys(r["report"] for r in data["batch"]):
             body += '<p><a href="'+escape(link)+'">'+escape(link)+'</a></p>'
         section("Đợt "+escape(m["batch_id"]), body)
+    if "b2" in data:
+        result = data["b2"]
+        raw = m["experiment"]["raw"]
+        body = "<p>"+escape(raw["gl_renderer"]+" · "+m["session_id"]+" / "+m["analysis_id"])+"</p>"
+        body += table(result["groups"], dict(case="Tia", h="h", checkpoints="Mốc", max_xyz="ΔXYZ (rₛ)",
+                      max_angle="Δ góc (rad)", max_exact="Giải tích", max_N="max |N|", max_dE="max |ΔE|",
+                      max_dLz="max |ΔLz|", max_dL="max |ΔL|", accepted="Nhận", rejected="Loại",
+                      rhs="RHS", passed="Đạt"))
+        body += ('<p>83 mốc trực tiếp từ các bước GPU ở mỗi mức h. Tia inclined chỉ xét ngưỡng riêng'
+                 ' của tám biến ở λ = 0. Giảm h có thể làm tăng sai số làm tròn FP32.</p>'
+                 '<p><a href="checkpoints_h.csv">GPU h</a> · <a href="checkpoints_half.csv">GPU h/2</a>'
+                 ' · <a href="checkpoints.csv">R0</a> · <a href="errors.csv">Sai số từng mốc</a>'
+                 ' · <a href="solvers.csv">Tổng hợp</a> · <a href="convergence.csv">So hai mức h</a>'
+                 ' · <a href="manifest.json">Manifest</a></p>')
+        section("DP5 · Cấu hình A", body)
+        body = table(result["events"], dict(case="Ca", h="h", event="Giao đầu", object="ID",
+                     expected="Chuẩn", expected_object="ID chuẩn", event_lambda="λ giao", reference_lambda="λ chuẩn",
+                     lambda_error="|Δλ|", stop="Dừng", stop_lambda="λ dừng", passed="Đạt"))
+        body += ('<p><a href="events.csv">Chi tiết sự kiện</a> · Chỉ so λ khi loại giao và ID khớp.'
+                 ' Với miss, không có λ giao. Cấu hình A tiếp tục tới biên an toàn hoặc cuối đoạn.</p>')
+        if result["locked_h"] is not None:
+            body += f'<p><a href="b2_lock.json">Đã khóa h = {result["locked_h"]}</a> sau khi kiểm tra cả hai mức.</p>'
+        else:
+            body += '<p>Chưa đủ điều kiện khóa h.</p>'
+        section("Phân loại và thời điểm giao", body)
     if "euler" in data:
         e = data["euler"]
         raw = m["experiment"]["raw"]
