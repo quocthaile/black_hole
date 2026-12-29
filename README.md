@@ -10,12 +10,46 @@
 |---|---|---|---|---|
 | B0 · `BlackHole3D_baseline` | [src/baseline/black_hole.cpp](src/baseline/black_hole.cpp) | `BlackHole3D_baseline.exe` | [src/baseline/](src/baseline/) | Historical Baseline, dựng lưới mỗi khung, Forward Euler. Snapshot 7 tệp; đối chứng lịch sử, không phải nghiệm chuẩn. |
 | B1 · `BlackHole3D_cpu_hotpath` | [src/cpu_hotpath/black_hole.cpp](src/cpu_hotpath/black_hole.cpp) | `BlackHole3D_cpu_hotpath.exe` | [src/cpu_hotpath/](src/cpu_hotpath/) | CPU Hot Path Optimization, cache lưới và vị trí uniform, giữ Euler. Snapshot 4 tệp; [kiểm tra hồi quy](docs/benckmark/B1_verification.md). |
-| B2 · `BlackHole3D_fixed_step_dp5` | [src/fixed_step_dp5/black_hole.cpp](src/fixed_step_dp5/black_hole.cpp) | `BlackHole3D_fixed_step_dp5.exe` | [src/fixed_step_dp5/](src/fixed_step_dp5/) | Corrected Fixed-step DP5, A = 000. Chốt 4 tệp; cần kiểm chứng lại bằng EXE này. Hiệu năng: **CHƯA ĐO – chờ người dùng thực hiện trên Windows**. |
-| Phát triển · `BlackHole3D` | [src/black_hole.cpp](src/black_hole.cpp) | `BlackHole3D.exe` | [shaders/](shaders/) | Startup mặc định của Visual Studio. Hiện có DP5 cố định; [B3 thích nghi](docs/architecture/AGENT_REQUIREMENTS.md#h-02-adaptive-geodesic-marching) chưa triển khai, không phải kết quả B3. |
+| B2 · `BlackHole3D_fixed_step_dp5` | [src/fixed_step_dp5/black_hole.cpp](src/fixed_step_dp5/black_hole.cpp) | `BlackHole3D_fixed_step_dp5.exe` | [src/fixed_step_dp5/](src/fixed_step_dp5/) | Corrected Fixed-step DP5, A = 000. Chốt 4 tệp; dùng đúng EXE này để kiểm chứng độc lập. Hiệu năng: **CHƯA ĐO – chờ người dùng thực hiện trên Windows**. |
+| Phát triển · `BlackHole3D` | [src/black_hole.cpp](src/black_hole.cpp) | `BlackHole3D.exe` | [shaders/](shaders/) | Startup của Visual Studio. Chọn A–F lúc chạy: DP5 cố định hoặc [B3 DP5(4)](docs/design/B3_design.md), dừng sớm và LOD theo chuyển động camera. |
 
-Khi kiểm B2, chọn **BlackHole3D_fixed_step_dp5** ngay cả khi hai bản còn cùng thuật toán.
+Khi kiểm snapshot B2, chọn **BlackHole3D_fixed_step_dp5**. Khi so tốc độ A–F, thu lại A bằng **BlackHole3D**.
 Không dùng EXE phát triển thay thế. Mỗi bản có thư mục chạy, DLL và shader riêng theo cấu hình.
 Chỉ sửa host và shader phát triển khi làm B3. Giữ nguyên cả ba snapshot.
+
+## Chạy bản phát triển A–F
+
+Sau khi [build Release](#build), mở PowerShell từ gốc repo. Chọn **một** cấu hình;
+bỏ `--config` tương đương A. Giữ nút chuột trái và kéo để đổi góc; lăn chuột để zoom.
+
+```powershell
+Push-Location build/msvc-vs2026/bin/Release/BlackHole3D
+try {
+    & .\BlackHole3D.exe --config F
+    if ($LASTEXITCODE) { throw 'Kiểm tra OpenGL và shader trong thư mục EXE' }
+} finally { Pop-Location }
+```
+
+| Mã | Cờ | Bộ giải | Dừng sớm | LOD khi chuyển động |
+|---|---|---|---|---|
+| A | `000` | B2 | Tắt | Tắt |
+| B | `100` | B3 | Tắt | Tắt |
+| C | `010` | B2 | Bật | Tắt |
+| D | `110` | B3 | Bật | Tắt |
+| E | `011` | B2 | Bật | Bật |
+| F | `111` | B3 | Bật | Bật |
+
+CMake và bộ đọc dùng [cùng bảng cờ](src/blackhole-evaluation/configs/af.json).
+Cũng có thể thay `--config F` bằng `--adaptiveEnabled 1 --earlyTerminationEnabled 1 --lodEnabled 1`.
+Không trộn hai cách; không dùng `001` hoặc `101`. Với `--manual-frame` chỉ truyền đường dẫn
+phiên: chương trình đọc cờ từ ticket khớp plan. E/F đổi 200×150 → 100×75 khi camera
+thực sự di chuyển, phục hồi ngay khi đứng yên; hiển thị luôn 800×600.
+
+[Kiểm trace và so ảnh](src/blackhole-evaluation/README.md#af) ·
+[Đo tay từng lượt](docs/benckmark/HUONG_DAN_DO_TAY_B2_B3.md#af-manual) ·
+[Ghép khối theo ID](docs/benckmark/HUONG_DAN_DO_TAY_B2_B3.md#af-batch).
+Timing, FPS, P99, speedup, profile, workload toàn lượt và tài nguyên: **CHƯA ĐO**.
+Không dùng trace hoặc lượt đọc ảnh để tính tốc độ.
 
 <a id="evaluation"></a>
 
@@ -23,34 +57,25 @@ Chỉ sửa host và shader phát triển khi làm B3. Giữ nguyên cả ba sna
 
 [Chức năng CLI](src/blackhole-evaluation/README.md#commands) · [Thiết kế và công thức](src/blackhole-evaluation/THIET_KE.md) · [Hợp đồng dữ liệu](src/blackhole-evaluation/DU_LIEU.md) · [Quy trình B0/B1](docs/benckmark/HUONG_DAN_BENCHMARK_B1.md)
 
+Sơ đồ tổng quan cho người chạy thí nghiệm: tách nguồn thu trước khi đối chiếu từng phiên với dữ liệu gốc.
+
 ```mermaid
 flowchart TD
-    B0["B0 · baseline"] --> GEN["CMake sinh bản đo B0/B1"]
-    B1["B1 · cpu_hotpath"] --> GEN
-    GEN --> PAIR["Validation, timing và profile theo cặp replay"]
-    GEN --> PROBE["B0_initial và B0_euler"]
-    B2["B2 · BlackHole3D_fixed_step_dp5"] --> TRACE["Trace số học · h và h/2"]
-    B2 --> MANUAL{"Đo tay F8/F9 · chọn một lượt"}
-    MANUAL --> T["Timing toàn khung"]
-    MANUAL --> P["Profile CPU và GPU"]
-    MANUAL --> W["Workload GLSL và SSBO"]
-    DEV["BlackHole3D · phát triển"] -.-> B3["B3 dự kiến · DP5(4) thích nghi"]
-    PAIR --> C["C++ Collector"]
-    PROBE --> C
-    TRACE --> C
-    T --> C
-    P --> C
-    W --> C
-    C --> RAW["Raw và manifest"]
-    RAW --> A["Adapter xác minh nguồn, build và dữ liệu"]
-    subgraph OFF["Python ngoại tuyến"]
-        A --> E["blackhole-evaluation"]
-        R["R0 · giải tích và DOP853 FP64"] --> ERR["Kiểm chứng sai số"]
-        E --> ERR
-        ERR --> CSV["CSV và HTML theo phép thử"]
-        E --> CSV
-        E --> BATCH["Batch · tính lại từng ID đã chọn"]
-    end
+    accTitle: Đường thu và đánh giá Black Hole
+    accDescr: B0 và B1 dùng replay. Snapshot B2 và bản phát triển có trace riêng. Chỉ bản phát triển dùng cho so sánh A đến F.
+    LEGACY["B0 và B1"] --> REPLAY["Replay và probe lịch sử"]
+    SNAP["Snapshot B2"] --> B2TRACE["Trace tại h và h/2"]
+    SNAP --> MANUAL["F8/F9: timing, profile hoặc workload"]
+    DEV["BlackHole3D A–F"] --> MANUAL
+    DEV --> DIAG["Trace từng lần thử hoặc ảnh và bản đồ giao"]
+    DIAG --> RAW["Dữ liệu gốc và manifest"]
+    REPLAY --> RAW
+    B2TRACE --> RAW
+    MANUAL --> RAW
+    RAW --> CHECK["Adapter kiểm nguồn và bản dựng"]
+    CHECK --> EVAL["blackhole-evaluation ngoại tuyến"]
+    R0["R0: giải tích và DOP853 FP64"] --> EVAL
+    EVAL --> REPORT["Báo cáo từng phiên và batch theo ID"]
 ```
 
 Python không nằm trong vòng lặp render. Có thể phân tích lại cùng raw đã đóng bằng ID phân tích mới.

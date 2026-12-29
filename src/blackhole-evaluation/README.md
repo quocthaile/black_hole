@@ -19,11 +19,13 @@ Xem [kiến trúc, công thức](THIET_KE.md), [schema, đơn vị, ví dụ](DU
 | `batch --batch` | Danh sách phiên chỉ định, ID phân tích, SHA checkout và hash index | Kiểm lại raw và tổng hợp từng phép đo một lần | [Kiểm nguồn](core/provenance.py) |
 | `b2 --variant B2` | `BlackHole3D_fixed_step_dp5` cấu hình A, trace theo bước ở h và h/2 | Sai số tại 83 mốc, giao đầu trên năm ca riêng và điều kiện khóa h | [Collector](../../benchmarks/b1/b2_capture.py), [bộ đọc](core/b2.py), [kiểm thử](tests/test_b2.py) |
 | `frame --variant B2` | Phiên đo tay F8/F9 trên `BlackHole3D_fixed_step_dp5` Release | Timing toàn khung, profile CPU/GPU hoặc workload theo lượt riêng | [Hướng dẫn đo tay và batch](../../docs/benckmark/HUONG_DAN_DO_TAY_B2_B3.md) · [bộ đọc](core/frame.py) |
-| `compare --test-only` | CSV thử B2, 8 biến tại 83 mốc λ | Thử bộ đọc XYZ, góc, trạng thái và bất biến | [Fixture](tests/test_evaluation.py). Chưa tích hợp B3 |
+| `frame --variant development` | Một lượt A–F, ticket `manual-frame-v3` | Timing / profile / workload, camera tĩnh, đường lặp hoặc chuột | [Đo tay](../../docs/benckmark/HUONG_DAN_DO_TAY_B2_B3.md#af-manual) · [ghép khối](../../docs/benckmark/HUONG_DAN_DO_TAY_B2_B3.md#af-batch) |
+| `af --variant development` | Trace hoặc ảnh của `BlackHole3D` A–F, một cấu hình mỗi phiên | Sai số so với R0, kiểm bước thử, hồi quy A, ảnh và giao đầu | [Cách thu](#af) · [giao thức](DU_LIEU.md#af) · [test](tests/test_af_diagnostics.py) |
+| `compare --test-only` | CSV thử B2 hoặc B3, 8 biến tại 83 mốc λ | Chỉ thử bộ đọc XYZ, góc, trạng thái và bất biến | [Fixture](tests/test_evaluation.py). Không phải bằng chứng GPU |
 
 ## Cài đặt và chạy độc lập
 
-Từ gốc repo. `cpu`, `benchmark`, generator và runner thu chỉ cần thư viện chuẩn Python ≥ 3.10.
+Từ gốc repo. `cpu`, `benchmark`, generator và runner B1 chỉ cần thư viện chuẩn Python ≥ 3.10.
 `frame` và batch có mục `frame` dùng Windows CNG để kiểm chữ ký ngoại tuyến. Các lệnh tính nghiệm, kể cả `initial-analyze` và test công cụ, dùng NumPy/SciPy. Dùng Python 3.12 cho bản ghim sau đây.
 Các phép tính Python độc lập không cần CMake hay GPU. Trên Linux có thể dùng `python3.12 -m venv` và kích hoạt qua `bin/activate`.
 
@@ -127,7 +129,7 @@ Xem [quy ước Euler](DU_LIEU.md#euler). `euler-analyze` gọi CLI `euler --var
 
 **Chốt nguồn không phải nghiệm thu số đo.** [Bốn tệp B2](../fixed_step_dp5/) tách khỏi `BlackHole3D` phát triển. Không hoán đổi EXE, shader, dự án hoặc hồ sơ driver giữa hai target. [Manifest nguồn](../../benchmarks/b1/b2_snapshot.json) kiểm tên tệp và SHA-256 sau chuẩn hóa CRLF → LF, không phải `b2_lock.json` do kiểm định h sinh ra.
 
-Từ gốc checkout có B2, dùng MSVC x64, OpenGL 4.3 và môi trường Python ở trên. Target `BlackHole3D_fixed_step_dp5` mặc định chạy cấu hình A. `--adaptiveEnabled 0 --earlyTerminationEnabled 0 --lodEnabled 0` chọn tường minh cùng cấu hình. EXE từ chối giá trị bật vì các cấu hình B–F chưa triển khai. Lệnh thu độc lập với `prepare` và tùy chọn build B1.
+Từ gốc checkout có B2, dùng MSVC x64, OpenGL 4.3 và môi trường Python ở trên. Target `BlackHole3D_fixed_step_dp5` mặc định chạy cấu hình A. `--adaptiveEnabled 0 --earlyTerminationEnabled 0 --lodEnabled 0` chọn tường minh cùng cấu hình. EXE snapshot không có B–F. Dùng [target phát triển](#af) để so A–F. Lệnh thu độc lập với `prepare` và tùy chọn build B1.
 
 ```powershell
 python benchmarks/b1/check_b2.py --check
@@ -156,7 +158,122 @@ Mở `$report/dashboard.html`. [Data Protocol B2](DU_LIEU.md#b2) mô tả quy t�
 
 Có thể kiểm tra một khung hình bằng `.\BlackHole3D_fixed_step_dp5.exe --snapshot frame.ppm` trong thư mục EXE. Để chạy cả kiểm thử GPU từ gốc repo, đặt `$env:B2_GL_TESTS='1'`, `$env:B2_TEST_BUILD='build/b2-release'` rồi chạy bộ kiểm thử công cụ mà không đặt lại biến này về 0. Các ca kiểm thử dùng thư mục tạm riêng.
 
+<a id="af"></a>
+
+## Chẩn đoán A–F trên cùng bản phát triển
+
+[Adapter](../../benchmarks/b1/af_capture.py) chạy EXE tự động **chỉ để kiểm trace hoặc ảnh**.
+Các lệnh này không nhấn phím, không thu timing, không xác nhận FPS hay speedup.
+Chạy từ gốc repo với môi trường Python 3.12 ở trên, Windows x64, OpenGL 4.3.
+Trong CMake Tools chọn `msvc-vs2026`, `MSVC-Release`, build cả `BlackHole3D` và
+`BlackHole3D_fixed_step_dp5`. Nếu có thay đổi nguồn, header, shader hoặc cấu hình,
+build lại trước khi tạo phiên. Xem [hướng dẫn build](../../docs/benckmark/HUONG_DAN_DO_TAY_B2_B3.md#build).
+
+| `--config` | Cờ | Solver | Dừng sớm | LOD | `--against` khi kiểm ảnh |
+|---|---|---|---|---|---|
+| A | `000` | B2 | Tắt | Tắt | Không; đây là đối chứng phát triển |
+| B | `100` | B3 | Tắt | Tắt | Không; đối chứng của D |
+| C | `010` | B2 | Bật | Tắt | Phiên ảnh A |
+| D | `110` | B3 | Bật | Tắt | Phiên ảnh B |
+| E | `011` | B2 | Bật | Bật | Phiên ảnh C |
+| F | `111` | B3 | Bật | Bật | Phiên ảnh D |
+
+### A · Tái kiểm B2 và so hồi quy
+
+Ví dụ dưới tạo **hai** phiên khác nhau. Với `--snapshot-session`, adapter kiểm lại
+phiên B2, khớp EXE và driver, rồi chạy `--snapshot` của cả hai target. Dữ liệu A
+luôn do `BlackHole3D` thu; không đổi nhãn B2 thành A.
+
+```powershell
+$tool = 'src/blackhole-evaluation'
+$runner = 'benchmarks/b1/run.py'
+$build = 'build/msvc-vs2026'
+$tag = 'af-' + [guid]::NewGuid().ToString('N')
+$raw = "benchmarks/results/$tag"
+python $runner b2 --session "$raw-b2" --build $build
+if ($LASTEXITCODE) { throw 'Xem raw/B2/stderr.log' }
+python $runner b2-analyze --session "$raw-b2" --analysis-id check
+if ($LASTEXITCODE -notin 0,1) { throw 'Hồ sơ B2 không hợp lệ' }
+python $runner af --session "$raw-A" --build $build --config A --mode trace --snapshot-session "$raw-b2"
+if ($LASTEXITCODE) { throw 'Kiểm tra build và raw/AF/trace.stderr.log' }
+python $runner af-analyze --session "$raw-A" --analysis-id check
+if ($LASTEXITCODE -notin 0,1) { throw 'Xem derived/check/stderr.log' }
+$reportA = "$tool/results/$tag-A/check/af"
+Import-Csv "$reportA/regression.csv" | Format-Table
+Import-Csv "$reportA/events.csv" | Format-Table
+Invoke-Item "$reportA/dashboard.html"
+```
+
+`regression.csv` so từng trường của mọi bước ở h = 1/32 và 1/64, bao gồm
+83 mốc và 5 ca giao mỗi mức, cùng ảnh RGB 800 × 600. Nếu khác, đọc `first`,
+`differences.csv` (trace) hoặc `difference.ppm` (ảnh). Chỉ báo cáo B2 độc lập
+có thể tạo `b2_lock.json`. Kiểm ảnh dừng sớm dùng RGBA8 và bản đồ giao, không dùng ảnh PPM này.
+
+### F · Chấm trace, sau đó kiểm LOD so với D
+
+Giữ các biến PowerShell vừa khai báo. Mỗi lệnh thu dùng đường dẫn mới. Với B–E,
+thay mã ở cả `--config` và tên phiên theo bảng. Có thể ghép cả **trace** C với A,
+D với B bằng `--against` để kiểm giao đầu mà không yêu cầu cùng thời điểm dừng.
+
+```powershell
+python $runner af --build $build --session "$raw-F" --config F --mode trace
+if ($LASTEXITCODE) { throw 'Thu trace F' }
+python $runner af-analyze --session "$raw-F" --analysis-id check
+if ($LASTEXITCODE -notin 0,1) { throw 'Kiểm tra raw/AF và log phân tích F' }
+Import-Csv "$tool/results/$tag-F/check/af/solvers.csv" | Format-Table
+Import-Csv "$tool/results/$tag-F/check/af/events.csv" | Format-Table
+python $runner af --build $build --session "$raw-img-D" --config D --mode images
+if ($LASTEXITCODE) { throw 'Thu ảnh D' }
+python $runner af --build $build --session "$raw-img-F" --config F --mode images
+if ($LASTEXITCODE) { throw 'Thu ảnh F' }
+python $runner af-analyze --session "$raw-img-F" --analysis-id lod --against "$raw-img-D"
+if ($LASTEXITCODE -notin 0,1) { throw 'Kiểm tra cặp ảnh D/F' }
+$reportF = "$tool/results/$tag-img-F/lod/af"
+Import-Csv "$reportF/images.csv" | Format-Table frame,phase,P,mae_rgb,event_fraction,id_fraction,passed
+Invoke-Item "$reportF/dashboard.html"
+```
+
+Đường camera lặp theo số khung, không kéo chuột. A/C và B/D phải khớp từng pixel,
+nhãn và ID. C/E và D/F phải khớp sau phục hồi; ở mức 100 × 75 chỉ đọc sai số,
+**chưa chốt ngưỡng chất lượng**. Không truyền `--against` thì chỉ kiểm hồ sơ một
+phía. Các ô sai số trống không có nghĩa là sai số bằng 0.
+
+### Khảo sát tolerance và phân tích lại
+
+Mỗi giá trị là một phiên trace B, D hoặc F. So các dòng cùng tên tia trong
+`convergence.csv` (XYZ, góc, accepted, rejected, RHS), đồng thời kiểm `events.csv`.
+Không coi chi phí trace bị chặn tại mốc là chi phí render.
+
+```powershell
+foreach ($tol in 'loose','default','tight') {
+    $id = "$tag-B-$tol"
+    python $runner af --build $build --session "benchmarks/results/$id" --mode trace --config B --tolerance $tol
+    if ($LASTEXITCODE) { throw "Thu $id" }
+    python $runner af-analyze --session "benchmarks/results/$id" --analysis-id sweep
+    if ($LASTEXITCODE -notin 0,1) { throw "Kiểm tra $id" }
+    Import-Csv "$tool/results/$id/sweep/af/convergence.csv" | Format-Table
+}
+python "$tool/blackhole_evaluation.py" af --variant development --experiment "inputs/$tag-F/check/af/experiment.json"
+if ($LASTEXITCODE -notin 0,1) { throw 'Kiểm tra raw, index và bản sao' }
+```
+
+Mã `0` của lệnh thu chỉ xác nhận hồ sơ. Khi phân tích, `0` chỉ áp dụng trong phạm vi
+đã chấm, `1` là dữ liệu hợp lệ nhưng có tiêu chí không đạt, `2` là lỗi đầu vào hoặc
+môi trường. Không sửa raw để chạy lại. Với lỗi hash bản sao hoặc khi adapter thay đổi,
+chạy `af-analyze` với ID phân tích mới. Khi sai EXE, shader hay thiếu raw, thu phiên mới.
+Đọc [quy tắc truy vết](DU_LIEU.md#af) trước khi chọn `batch_entry.json`.
+
 <a id="frame"></a>
+
+## Toàn khung A–F · CHƯA ĐO
+
+Với EXE phát triển, dùng [quy trình A/F và các tùy chọn B–E](../../docs/benckmark/HUONG_DAN_DO_TAY_B2_B3.md#af-manual).
+Chọn `frame-prepare --variant development --config A` (hoặc B–F), một trong ba chế độ và
+một cảnh; dùng `--scene path` cho chuyển động lặp. Không đưa cờ cấu hình lên lệnh EXE
+khi dùng ticket. Sau F9, chạy `frame-analyze` với ID mới. Xem [giao thức v3](DU_LIEU.md#af-frame)
+và [cách tạo danh sách ID kèm blocks](../../docs/benckmark/HUONG_DAN_DO_TAY_B2_B3.md#af-batch).
+`summary.csv` giữ cả lượt không đủ điều kiện, `pairs.csv` nêu nguyên nhân loại từng cặp,
+`speedups.csv` chỉ tổng hợp khi có đủ năm cặp hợp lệ trên cùng điều kiện.
 
 ## Toàn khung B2/A · CHƯA ĐO – chờ người dùng thực hiện trên Windows
 
@@ -187,6 +304,8 @@ foreach ($member in $members) {
     $root = "benchmarks/results/$($member.session_id)"
     $raw = switch ($member.command) {
         'benchmark' { 'plan.json' }
+        'frame' { 'plan.json' }
+        'af' { 'raw/AF/manifest.json' }
         'b2' { 'raw/B2/manifest.json' }
         default { "raw/B0_$($member.command)/manifest.json" }
     }
@@ -201,7 +320,7 @@ if ($LASTEXITCODE -notin 0,1) { throw 'Kiểm tra dashboard.json và hồ sơ g�
 Import-Csv -LiteralPath "$tool/results/$batchId/batch.csv"
 ```
 
-`batch` đọc lại raw, tái tính từng báo cáo con và xuất CSV/HTML kèm đường dẫn tới từng phiên. Nếu phát hiện phiên trùng, sai nguồn, sai SHA hoặc thiếu mẫu bắt buộc, CLI trả 2 và không xuất bảng tổng hợp. Có thể truyền cùng `--batch` cho `initial`, `euler`, `b2`, `frame` hoặc `benchmark` để kiểm tra tư cách thành viên của một hồ sơ. Khi bỏ `--batch`, các lệnh này chỉ chấm riêng phiên được chỉ định.
+`batch` đọc lại raw, tái tính từng báo cáo con và xuất CSV/HTML kèm đường dẫn tới từng phiên. Nếu phát hiện phiên trùng, sai nguồn, sai SHA hoặc thiếu mẫu bắt buộc, CLI trả 2 và không xuất bảng tổng hợp. Có thể truyền cùng `--batch` cho `initial`, `euler`, `b2`, `af`, `frame` hoặc `benchmark` để kiểm tra tư cách thành viên của một hồ sơ. Khi bỏ `--batch`, các lệnh này chỉ chấm riêng phiên được chỉ định.
 
 ## Benchmark và checkpoint
 
@@ -220,7 +339,8 @@ if ($LASTEXITCODE) { throw 'Xem dashboard của cảnh static' }
 ```
 
 Khi đã có checkpoint ngoài theo [hợp đồng B2/B3](DU_LIEU.md#2-dữ-liệu-b2b3), dùng
-`compare --test-only --variant B2 --csv inputs/b2/checkpoints.csv`. B3 chưa được nhận.
+`compare --test-only --variant B2 --csv inputs/b2/checkpoints.csv` hoặc đổi thành
+`--variant B3` với CSV tương ứng. Không nhập CSV rời vào batch.
 [Template](examples/checkpoints.template.csv) chỉ là định dạng. Không có dữ liệu thực thì ghi NOT RUN.
 
 ## Đọc kết quả và truy vết
@@ -235,6 +355,7 @@ Khi đã có checkpoint ngoài theo [hợp đồng B2/B3](DU_LIEU.md#2-dữ-li�
 ```powershell
 $env:B1_GL_TESTS = '0'
 $env:B2_GL_TESTS = '0'
+$env:AF_GL_TESTS = '0'
 Push-Location 'src/blackhole-evaluation'
 try {
     python -m unittest discover -s tests -v
@@ -244,7 +365,7 @@ python -m unittest discover -s benchmarks/b1/tests -v
 if ($LASTEXITCODE) { throw 'Test giao thức' }
 ```
 
-Fixture có nhãn là dữ liệu giả kiểm thử đường đọc, không phải bằng chứng renderer. Test replay C++ chỉ bật với `$env:B1_GL_TESTS='1'` sau build Release và khi có desktop. [Điểm vào](blackhole_evaluation.py) điều phối các module ở bảng trên; [files](core/files.py) giới hạn đường dẫn, [report](core/report.py) dựng HTML ngoại tuyến.
+Fixture có nhãn là dữ liệu giả kiểm thử đường đọc, không phải bằng chứng renderer. Test replay C++ chỉ bật với `$env:B1_GL_TESTS='1'` sau build Release và khi có desktop. Để kiểm thêm EXE phát triển, thay dòng tắt AF bằng `$env:AF_GL_TESTS='1'` và `$env:AF_TEST_BUILD='build/msvc-vs2026'` trước khi chạy bộ test. [Điểm vào](blackhole_evaluation.py) điều phối các module ở bảng trên; [files](core/files.py) giới hạn đường dẫn, [report](core/report.py) dựng HTML ngoại tuyến.
 
 | Cũ | Hiện hành | Quy tắc |
 |---|---|---|

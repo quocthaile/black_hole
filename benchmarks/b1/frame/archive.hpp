@@ -15,7 +15,21 @@ using Files = std::map<std::string, std::string>;
 struct Plan {
     fs::path session;
     std::string id, capture, mode, scene, hash;
+    std::string configuration = "A", flags = "000";
+
+    // A repeatable frame-indexed path is not a mouse replay.
+    const char* cameraPath() const {
+        if (scene == "path") return "path-v1";
+        if (scene == "camera") return "manual";
+        return "static";
+    }
 };
+
+#ifdef BLACK_HOLE_AF
+inline constexpr char frameSchema[] = "manual-frame-v3";
+#else
+inline constexpr char frameSchema[] = "manual-frame-v2";
+#endif
 
 #ifdef BLACK_HOLE_FRAME_ID
 // Reject junctions as well as file links before reading a ticket or writing raw.
@@ -95,15 +109,23 @@ public:
         };
         // Same field order as frame_capture.ticket(). Reject a mismatched
         // target or scope before consuming the key or creating any raw files.
-        check(field() == "manual-frame-v2" && field() == plan.id, "Session mismatch");
+        check(field() == frameSchema && field() == plan.id, "Session mismatch");
         plan.hash = field();
         check(plan.hash == hexHash(readFile(session / "plan.json")), "PLAN_HASH");
         plan.capture = field();
         plan.mode = field();
         plan.scene = field();
-        check(std::regex_match(plan.capture, std::regex("[0-9a-f]{32}")) &&
-              (plan.mode == "timing" || plan.mode == "profile" || plan.mode == "workload") &&
-              (plan.scene == "static" || plan.scene == "camera"), "Frame configuration");
+        bool knownScene = plan.scene == "static" || plan.scene == "camera";
+#ifdef BLACK_HOLE_AF
+        knownScene = knownScene || plan.scene == "path";
+        plan.configuration = field();
+        plan.flags = field();
+        check(plan.flags == gpu_geodesic::flagsFor(plan.configuration), "Frame label/flags mismatch");
+        check(field() == plan.cameraPath(), "Frame camera path mismatch");
+#endif
+        check(knownScene && std::regex_match(plan.capture, std::regex("[0-9a-f]{32}")) &&
+              (plan.mode == "timing" || plan.mode == "profile" || plan.mode == "workload"),
+              "Frame configuration");
         check(field() == BLACK_HOLE_VARIANT && field() == BLACK_HOLE_TARGET, "Wrong target: " BLACK_HOLE_TARGET);
         check(field() == (plan.mode == "profile" ? b1bench::gpuScope : "none"), "GPU scope mismatch");
         check(field() == BLACK_HOLE_FRAME_ID && std::string(BLACK_HOLE_CONFIG) == "Release" &&
@@ -144,7 +166,11 @@ public:
         auto raw = plan.session / "raw/frame";
         check(fs::create_directory(raw / "loaded"), "Existing loaded directory");
         std::ostringstream manifest;
-        manifest << R"({"schema":"manual-frame-v2","source":"renderer","capture_mode":"manual",)"
+        manifest << R"({"schema":")" << frameSchema << R"(","source":"renderer","capture_mode":"manual",)"
+#ifdef BLACK_HOLE_AF
+                 << R"("configuration":")" << plan.configuration << R"(","flags":")" << plan.flags
+                 << R"(","camera_path":")" << plan.cameraPath() << R"(",)"
+#endif
                  << R"("variant":")" << BLACK_HOLE_VARIANT << R"(","target":")" << BLACK_HOLE_TARGET
                  << R"(","build_id":")" << BLACK_HOLE_FRAME_ID
                  << R"(","gpu_scope":")" << (plan.mode == "profile" ? b1bench::gpuScope : "none") << "\","

@@ -13,7 +13,7 @@
 
 - **Target phát triển · `BlackHole3D`**: [CMake dòng 46–56](https://github.com/quocthaile/black_hole/blob/f5fef575128729595c6e8fa7d01d06db9240570c/CMakeLists.txt#L46-L56) chọn `src/black_hole.cpp` và `shaders/`. Không dùng thay mốc B1 khi target này tiếp tục thay đổi.
 - **Cả ba target tại f5fef575** dùng [shader dòng 83–149](https://github.com/quocthaile/black_hole/blob/f5fef575128729595c6e8fa7d01d06db9240570c/shaders/geodesic.comp#L83-L149) gọi RHS một lần trong `rk4Step()`, cập nhật Euler, miền 200 × 150, trần 60.000 bước mỗi tia. 30.000 tia hữu ích khi phủ đủ miền. Không dùng số điểm ảnh cửa sổ 800 × 600 làm số tia.
-- **B2 · Corrected Fixed-step DP5 và B3 · Adaptive Geodesic Marching**: [Thiết kế gốc](https://github.com/quocthaile/black_hole/blob/f5fef575128729595c6e8fa7d01d06db9240570c/docs/B1_from_B1a.md#L134-L158) và [tham chiếu của nguyên mẫu d0861d4](https://github.com/quocthaile/black_hole/blob/d0861d43fe4860751b3b2a60f9731867df829f1f/benchmarks/scripts/b1_reference.py#L14-L63). B2 hiện có đường thu và phân tích GPU. B3 vẫn trong kế hoạch.
+- **B2 · Corrected Fixed-step DP5 và B3 · Adaptive Geodesic Marching**: [Thiết kế gốc](https://github.com/quocthaile/black_hole/blob/f5fef575128729595c6e8fa7d01d06db9240570c/docs/B1_from_B1a.md#L134-L158) và [tham chiếu của nguyên mẫu d0861d4](https://github.com/quocthaile/black_hole/blob/d0861d43fe4860751b3b2a60f9731867df829f1f/benchmarks/scripts/b1_reference.py#L14-L63). Snapshot B2 dùng giao thức riêng. [B3](../../docs/design/B3_design.md) và B2 phát triển dùng chung EXE, nhưng không trộn với snapshot.
 
 Tại `f5fef575`, ba tệp `geodesic.comp` trên bản tải về có cùng SHA-256 `9924ebbcaa42a667a429eee73fd9d438843ace32718af5d0118ba5893e23d4fe`. Hai cặp `grid.vert` và `grid.frag` của B0/B1 khác xuống dòng CRLF/LF, trùng nội dung sau chuẩn hóa xuống dòng. Khi chạy thật, lưu lại cả băm từng tệp thực nạp và chính sách chuẩn hóa. Tệp nhị phân và các tệp shader đã cài trên máy đích cần được xác nhận riêng. SHA byte CRLF có thể khác SHA nguồn đã nạp qua chế độ văn bản.
 
@@ -132,7 +132,8 @@ Với từng dòng thật của solver, tính lại $N=-f(dT/d\lambda)^2+(dr/d\l
 | Đọc lại `cpu-archive.csv` | Đối chiếu lại các cột của 22 ca lịch sử | Không xác minh lại buffer gốc, driver hoặc tốc độ Windows |
 | Giải tích và hai dung sai | Kiểm tra tám biến của radial, circle và độ nhạy XYZ của ba tia | Chênh hai nghiệm số không phải cận sai số tuyệt đối |
 | DP5 CPU FP64 | So h từ 1/2 đến 1/512 trên 17 mốc chung của inclined, 6 RHS/bước | Chỉ là phép đối chứng CPU. Bậc $p=\log_2(e_h/e_{h/2})$ để trống nếu một sai số không lớn hơn $10^{-10}r_s$ theo quy tắc bảo thủ của bản thử |
-| B2 cấu hình A | Kiểm vị trí, góc, điều kiện đầu, bất biến và bộ đếm trên ba đoạn tại hai mức bước. Kiểm giao đầu trên năm ca riêng | Không suy rộng ra toàn ảnh. CSV rời B2 chỉ dùng thử bộ đọc; chưa nhận B3 |
+| B2 cấu hình A | Kiểm vị trí, góc, điều kiện đầu, bất biến và bộ đếm trên ba đoạn tại hai mức bước. Kiểm giao đầu trên năm ca riêng | Không suy rộng ra toàn ảnh. CSV rời B2/B3 chỉ dùng thử bộ đọc |
+| A–F phát triển | Kiểm riêng trace, lần thử, hồi quy, ảnh và đường camera | LOD chỉ có khi dừng sớm bật; chưa có ngưỡng MAE ảnh giảm. Tốc độ chỉ từ các cặp timing đủ điều kiện |
 | CSV B0/B1 mới | Đánh giá cặp chạy của cùng một cảnh sau kiểm tra đầu ra | Cần log xác minh nguồn đầu vào, shader, đồng hồ và phần cứng |
 
 ## 5. Phạm vi hiện hành và hướng thử tiếp theo
@@ -140,10 +141,10 @@ Với từng dòng thật của solver, tính lại $N=-f(dT/d\lambda)^2+(dr/d\l
 1. **B1 đã triển khai.** Xem [DU_LIEU.md](DU_LIEU.md). Bộ thu C++ riêng chạy 19 + 3 ca, đối chứng âm bỏ kiểm tra x trên bản thử. Đảm bảo `x_only` và `repeat_x` đều bị phát hiện. Test Python chỉ xác nhận khả năng phát hiện các trường bị sửa trong CSV.
 2. **Đo B0/B1.** Mỗi cảnh tĩnh, đổi camera, đổi lưới có ít nhất 5 cặp đảo chiều AB/BA. Thử thêm tỷ lệ thay đổi 0%, 10%, 50%, 100%. Ghi tỷ lệ thực. Không suy FPS từ số lần gọi API.
 3. **B2.** Đã xuất tám biến và bộ đếm tại các mốc λ chạm trực tiếp. Có thể mở rộng bộ kiểm định bằng ca tiếp tuyến, gần cực, sát chân trời và tia tới hạn.
-4. **Sự kiện và B3.** Bổ sung tệp nhãn chuẩn độc lập gồm `case,reason,lambda_hit,object,source`. So riêng sai số λ, vị trí tại cùng λ, loại sự kiện và chỉ số vật thể. Kiểm tra giao tại λ = 0, mép đĩa, nhiều sự kiện trong một bước và thứ tự giao. Không lấy lý do dừng của solver làm nhãn chuẩn. Ghi từng lần nhận, loại, thử lại và RHS thực.
-5. **Thí nghiệm tách tác động.** Khi bản phát triển có B3, đo lại A và B trên **cùng build** của `BlackHole3D`, khóa LOD tắt và giữ chính sách dừng. Ghi target, build và cờ mỗi lượt. Không dùng A của snapshot B2 thay A mới. Tách tiếp thí nghiệm bật/tắt dừng sớm và thí nghiệm LOD. So thời gian GPU khi đã đạt ngưỡng sai số trong miền tương ứng.
+4. **Sự kiện và B3.** [Bộ chấm](core/af_trace.py) so từng loại giao, ID và λ với đáp án độc lập của B2. Giao đầu quyết định màu, không đồng nghĩa với điểm ngừng tích phân. Lưu riêng bộ đếm mỗi lần thử để phát hiện bước loại làm thay đổi nghiệm.
+5. **Thí nghiệm tách tác động.** Chỉ ghép timing trên **cùng build** của `BlackHole3D`. Không dùng A của snapshot B2 thay A mới. Xem [§7](#af-design) và [cách chọn khối](../../docs/benckmark/HUONG_DAN_DO_TAY_B2_B3.md#af-batch).
 
-Nguồn yêu cầu gồm [AGENT_REQUIREMENTS.md, B-02, B-03 và H-01 đến H-06](https://github.com/quocthaile/black_hole/blob/f5fef575128729595c6e8fa7d01d06db9240570c/docs/AGENT_REQUIREMENTS.md), `PROTOCOL.md`, Chương 5, mục 6.3 và Phụ lục C trong gói khung KLTN ngày 25/12/2026. Các ngưỡng và số lần lặp là lựa chọn của giao thức thí nghiệm. Cấu trúc thư mục, CLI và cột bổ sung của bản thử thuộc công cụ độc lập. Các phép thử Adaptive Geodesic Marching, bật/tắt Early Termination và LOD vẫn trong kế hoạch.
+Nguồn yêu cầu gồm [AGENT_REQUIREMENTS.md, B-02, B-03 và H-01 đến H-06](https://github.com/quocthaile/black_hole/blob/f5fef575128729595c6e8fa7d01d06db9240570c/docs/AGENT_REQUIREMENTS.md), `PROTOCOL.md`, Chương 5, mục 6.3 và Phụ lục C trong gói khung KLTN ngày 25/12/2026. Các ngưỡng và số lần lặp là lựa chọn của giao thức thí nghiệm. Cấu trúc thư mục, CLI và cột bổ sung của bản thử thuộc công cụ độc lập. Đã có đường thu A–F; timing thủ công, profile, workload toàn lượt và tài nguyên: **CHƯA ĐO**.
 
 <a id="initial"></a>
 
@@ -207,3 +208,37 @@ Không đổi vị trí hoặc ép riêng thời gian. Nếu tự kiểm tra tha
 **Đối chứng lý thuyết FP64, không phải số đo:** với `radial`, `circle`, `inclined` lần lượt $S=1.25,1,1.16$.
 Riêng `circle` cho $\dot T_{B0}=1$, $\dot T_{null}=\sqrt3$, $\dot T_{ref}=3$.
 Ba số khác nhau vì A giữ tiếp tuyến không gian B0, còn B dựng lại từ hướng vật lý. Không suy độ trôi bất biến, sai số quỹ đạo hay ảnh từ một mẫu.
+
+<a id="af-design"></a>
+
+## 7. Kiểm chứng và tách tác động A–F
+
+[Thiết kế B3](../../docs/design/B3_design.md) mô tả hệ số, đơn vị và các điều kiện biên.
+[Bảng cấu hình](configs/af.json) là nguồn chung cho CMake và Python. Solver B2/B3 là một
+lựa chọn thuật toán trong `BlackHole3D`, không phải hai bản dựng khác nhau.
+
+1. **Nghiệm ở cùng λ.** [Bộ đọc trace](core/af_trace.py) ghép hai luồng trạng thái và lần
+   thử theo thứ tự ca, mức và số thứ tự. Kiểm lại quyết định, số RHS và bước đề nghị, so
+   trạng thái trước/sau bước loại; chỉ lấy đầu mút đã nhận ở đúng lưới λ. Không nội suy tám
+   biến, không dùng R0 thay thế dữ liệu thiếu. Ba đoạn luôn có 83 mốc và được chấm với
+   cùng ngưỡng của [protocol.json](configs/protocol.json). Hai mức bước cố định, ba mức
+   tolerance thích nghi và nghiệm FP64 là ba phép khảo sát khác nhau. `b2_lock.json` chỉ
+   sinh ở đường snapshot. Khi so A với snapshot, đối chiếu **mọi** cột từng bước, rồi
+   so ảnh RGB cuối khung; không coi đó là so sánh tốc độ.
+2. **Ảnh trên cùng đầu vào.** [Bộ đọc ảnh](core/af_images.py) so A/C và B/D trên lưới gốc:
+   RGBA8, first event và ID phải trùng. Với C/E, D/F, nội suy tuyến tính tại tâm pixel
+   trên 800×600, kẹp biên, lấy trung bình trị tuyệt đối chênh lệch của 3 kênh RGB thang
+   0–255. Nhãn và ID dùng điểm gần nhất; tỷ lệ sai tính riêng trên 480.000 pixel.
+   Phân biệt bắt đầu chuyển động, chuyển động, phục hồi và đứng yên. Phục hồi phải khớp
+   chính xác; ảnh mức thấp chỉ báo sai số. Dữ liệu đếm trong lượt ảnh không thay workload.
+3. **Công việc.** [Collector](../../benchmarks/b1/frame/workload.hpp) đếm P bằng số slot
+   GPU đã ghi, không lấy số invocation kể cả padding. [Bộ đọc](core/frame.py) kiểm chéo
+   với lưới và tổng histogram. Mỗi bước nhận tốn 6 RHS ở B2, 7 ở B3; bước loại hoặc lỗi
+   có thể dừng ở một stage trung gian. Dùng ΣRHS/ΣP và Σaccepted/ΣP trên khung 60–359.
+4. **Thời gian.** [Bộ ghép](core/af_batch.py) chỉ dùng sáu ID timing đã chọn ở từng khối,
+   kiểm thứ tự F8/F9, mã cấu hình và điều kiện. Khóa so cặp bỏ nhãn, solver và ba công tắc,
+   nhưng giữ máy, driver, nguồn điện, SHA, build, shader, scene, camera từng khung, tham số
+   và swap. Khóa nhóm riêng thêm lại cấu hình. Với XY, tính $s_i=t_{X,i}/t_{Y,i}$ rồi mới
+   lấy trung vị và min–max của các $s_i$. Không gộp các khung để tính lại P99. Thiếu 5 cặp
+   thì giữ từng tỷ số và lý do loại nhưng để trống kết luận tổng hợp. Không tạo kết luận
+   chất lượng từ timing hoặc khi chưa có bằng chứng số học/ảnh tương ứng.

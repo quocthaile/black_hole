@@ -79,7 +79,7 @@ Theo `frames.template.csv`, ghi trọn từng lượt theo thời gian thực hi
 
 ## 2. Dữ liệu B2/B3
 
-B3 chưa triển khai. Chỉ thử bộ đọc B2 với `checkpoints.template.csv`. Ghi theo thứ tự radial, circle, inclined, tổng cộng 83 dòng. Quy ước vị trí theo $r_s$, $T=ct/r_s$, $E_0=1$, góc radian và trục cực $+z$. Cột `dT,dr,dtheta,dphi` là đạo hàm theo λ. Dùng lưới λ chung ghi trong `configs/rays.json`. Các mốc này biểu diễn chính xác bằng số nhị phân nên bản thử yêu cầu khớp λ tuyệt đối.
+Dùng [hồ sơ B2](#b2) cho snapshot và [hồ sơ A–F](#af) cho EXE phát triển. CSV rời B2 hoặc B3 chỉ thử bộ đọc với `--test-only`. Ghi theo thứ tự radial, circle, inclined, tổng cộng 83 dòng. Quy ước vị trí theo $r_s$, $T=ct/r_s$, $E_0=1$, góc radian và trục cực $+z$. Cột `dT,dr,dtheta,dphi` là đạo hàm theo λ. Dùng lưới λ chung ghi trong `configs/rays.json`. Các mốc này biểu diễn chính xác bằng số nhị phân nên yêu cầu khớp λ tuyệt đối.
 
 ```powershell
 .\.venv\Scripts\python.exe blackhole_evaluation.py compare --test-only --variant B2 --csv inputs/b2/checkpoints.csv
@@ -96,7 +96,7 @@ B3 chưa triển khai. Chỉ thử bộ đọc B2 với `checkpoints.template.cs
 | Từng biến của hai nghiệm giải tích | $5\times10^{-5}$ |
 | Sai số XYZ và sai số góc | $5\times10^{-4}r_s$ và $5\times10^{-4}$ rad |
 | Trị tuyệt đối của N, ΔE, ΔLz, ΔL | $5\times10^{-4}$ mỗi đại lượng |
-| Sự kiện B2, chỉ trong lệnh `b2` | Đúng loại, đúng vật thể và $\lvert\Delta\lambda\rvert\le5\times10^{-4}$ nếu có giao |
+| Sự kiện, chỉ trong hồ sơ trace `b2` hoặc `af` | Đúng loại, đúng vật thể và $\lvert\Delta\lambda\rvert\le5\times10^{-4}$ nếu có giao |
 
 Bản thử kiểm tra thêm tám biến tại λ = 0 của cả ba tia với giới hạn $5\times10^{-5}$ để phát hiện nhập sai hướng. Ngưỡng này cho tia nghiêng là một lựa chọn bổ sung. Nếu thay đổi giao thức, cập nhật phiên bản rồi áp dụng lại cho cả hai phía của thí nghiệm.
 
@@ -147,6 +147,116 @@ flowchart LR
 | `disk` | Tìm nghiệm $y(\lambda)=0$ bằng `brentq` trên quỹ đạo Cartesian DOP853 FP64 và kiểm bán kính tại nghiệm. Hai cấu hình R0 phải khớp λ trong 1% ngưỡng `event_lambda`, quy tắc kiểm chuẩn riêng của B2 |
 
 `events.csv` lưu riêng λ giao đầu và λ dừng, số bước, chi phí RHS và số lần xét cầu. Chỉ tính sai số λ khi loại giao và ID đều khớp. Trượt ngưỡng vẫn giữ số đo và không sinh tệp khóa. Kiểm thử bổ sung về giao tại gốc, ID 15, M vượt 16, hai giao trùng nhau và lỗi stage nằm trong [test_b2.py](tests/test_b2.py).
+
+<a id="af"></a>
+
+### blackhole-evaluation.af.v1 · Trace và ảnh của bản phát triển
+
+[Các lệnh thu và phân tích](README.md#af) dùng chung [bảng cấu hình](configs/af.json).
+`variant=development`, `target=BlackHole3D`, `executable=BlackHole3D.exe`, `run_id=AF`.
+`solver` là `B2` hoặc `B3`, độc lập với tên target. `config` là nhãn A–F;
+`flags` là **chuỗi** ba bit theo thứ tự `adaptiveEnabled,earlyTerminationEnabled,lodEnabled`.
+A/B/C/D/E/F lần lượt là `000/100/010/110/011/111`. Không có `001` hay `101`.
+Mỗi phiên có đúng một chế độ `trace` hoặc `images` và một cấu hình.
+Không dùng dữ liệu chẩn đoán này làm thời gian render hay thay cho phiên F8/F9.
+
+**Danh tính và truy vết.** [Adapter](../../benchmarks/b1/af_capture.py) tạo
+`benchmarks/results/<session>/` mới, kiểm [bản dựng](../../benchmarks/b1/af_build.py)
+MSVC Release x64, đối chiếu project, SHA-256 host, dấu nhúng EXE, shader stage,
+header và các tệp cấu hình. `build_id` là ID nhúng của **target phát triển**;
+`runtime_hash` và `build_files` ràng buộc byte thực trong `build/runtime/` và
+archive, gồm các DLL. Không nhầm với `build_id` của manifest trace B2.
+
+| Đường dẫn trong phiên | Phép kiểm |
+|---|---|
+| `raw/AF/manifest.json` và `index.json` | Hash manifest, `source=gpu`, `status=OK`, ID phiên và lần thu, SHA checkout, `dirty_paths`, máy, GPU, driver, mode, cấu hình, danh mục và hash tệp. Chỉ mục chẩn đoán này không thay vé và chữ ký của đo tay. |
+| `raw/AF/startup.txt` | `capture_id`, EXE Release, build, hash host, GL vendor/renderer/version, cờ, h, giới hạn, tolerance và tham số điều khiển. Camera/Disk/Objects theo std140: 144/16/528 byte; bước History 96 byte. Trace kiểm thêm mã cờ GPU trả về trước khi ghi CSV. |
+| `raw/AF/loaded.comp` | Khớp chuỗi GLSL thực nạp sau chuẩn hóa CRLF → LF. Chỉ chế độ ảnh chèn `#define FRAME_IMAGE` ngay sau `#version`. |
+| `raw/AF/cases.txt`, `steps.csv`, `attempts.csv` | Chỉ trace. Đối chiếu đầu vào chuẩn, thứ tự ca, trạng thái, bước thử, giao và bộ đếm như bên dưới. |
+| `raw/AF/frames.csv`, `<frame>.rgba`, `<frame>.map` | Chỉ ảnh. Dùng kích thước thật của từng khung, không đọc vùng đệm workgroup hoặc phần SSBO dư. |
+
+`af-analyze` khóa bản sao đã kiểm trong `inputs/<session>/<analysis>/af/` cùng
+`experiment.json`; [bộ đọc](core/af.py) đối chiếu lại raw, index, archive, hash adapter
+và mọi tệp bản sao. `--against` lưu cả ID, hash manifest và index phía đối chứng;
+kiểm trùng máy, GPU, driver, build, mode và tolerance, không tự chọn phiên gần nhất.
+Kết quả ở `results/<session>/<analysis>/af/`: `manifest.json`, `dashboard.json`,
+`dashboard.html`, `batch_entry.json` và các tệp theo chế độ. Nhật ký CLI ở
+`benchmarks/results/<session>/derived/<analysis>/`. Một lần thu chỉ chọn một ID phân tích
+trong batch. Không nhập FIXTURE hoặc tự sửa metadata để đổi target.
+
+#### Trace · cùng mốc λ, khác số lần thử
+
+Như B2, `cases.txt` dùng ba tia và năm ca giao đã định nghĩa ở trên. A/C/E có hai
+mức cố định h và h/2. B/D/F có một mức `adaptive` mỗi phiên, bước đầu 1/32.
+`dp54-v1` dùng `atol,rtol` vô hướng. Mặc định là `1e-6,1e-5`; `loose` nhân 10,
+`tight` nhân 0,1. Không thay DOP853 FP64 khi đổi tolerance GPU.
+`h_min=1/65536`, `h_max=0.25`, `safety=0.9`, `minFactor=0.2`,
+`maxFactor=4`, tối đa 8.192 bước nhận và 16.384 lần thử.
+
+* `steps.csv` cùng header với B2, nhưng sau hàng 0 có **một hàng mỗi lần thử**.
+  `h` là bước vừa thử, `lambda` và tám biến là trạng thái đã nhận. `reason` chỉ
+  lý do dừng tích phân; `event,object,event_lambda,red,green,blue,alpha` lưu giao
+  đầu không đổi. C/D/E/F dừng tại đầu mút bước phát hiện đĩa hoặc cầu, kể cả
+  trường hợp đã giao tại gốc. A/B tiếp tục tới biên hoặc đích.
+* `attempts.csv` có header `case,attempt,h,error,accepted,rhs,reason`, không có
+  hàng 0. Số thứ tự bắt đầu từ 1 mỗi ca và mức. `accepted` ở **đây** bằng 0/1,
+  `rhs` là số lần gọi thật trong lần thử này. `error` trống khi không tính được
+  hoặc khi dùng B2. Lần nhận có `reason=running`, kể cả bước cuối.
+* [Bộ đọc](core/af_trace.py) kiểm chéo hai CSV. B2 có 6 RHS/bước nhận và không
+  loại bước. B3 không tái dùng stage: bước nhận có 7 RHS, sai số RMS ≤ 1;
+  `error_too_large` có 7 RHS và sai số > 1. Lỗi stage có thể dùng ít RHS hơn.
+  Bước loại tăng `rejected`, cộng RHS thực, không đổi λ, trạng thái, giao,
+  màu hay `sphere_tests`. Quy tắc bước kế: chặn `safety × e^(-1/5)` trong
+  [0,2; 4], lấy 4 nếu e = 0, lấy 0,2 nếu lỗi stage/hình học, không tăng ngay
+  sau khi thử lại; chặn tiếp trong khoảng h. Cho phép sai khác tương đối
+  `2e-5` khi đối chiếu công thức FP64 với `pow` của GPU, không nới ngưỡng e hay λ.
+* B3 cắt bước tại mốc kế tiếp hoặc đích. Phần dư dương nhỏ hơn `h_min` cũng
+  phải qua kiểm sai số, không ép nhận. [Bộ so](core/compare.py) chỉ đọc các
+  đầu mút đã nhận, không nội suy checkpoint, không dùng lần loại làm mốc thứ hai.
+  `checkpoints_h.csv`, `checkpoints_half.csv` hoặc `checkpoints_adaptive.csv`
+  có đúng 83 dòng theo header:
+
+```csv
+case,lambda,T,r,theta,phi,dT,dr,dtheta,dphi,accepted,rejected,rhs,reason,object
+```
+
+`checkpoints.csv` luôn là R0. Xem `reference.csv` trước `errors.csv`, `solvers.csv`,
+`events.csv` và `convergence.csv`. Lưới bắt buộc làm thay đổi bước B3: không suy
+workload ảnh từ trace. So trace A/C hay B/D bằng `--against` chỉ yêu cầu cùng giao
+đầu, ID, λ giao và RGBA; `steps_delta,rhs_delta` bằng thử trừ đối chứng.
+
+Riêng A có thể ghim `--snapshot-session` vào một phiên B2 vừa kiểm. Bản B2 cục bộ
+phải khớp runtime đã lưu. Hồi quy đối chiếu từng trường của mọi bước hai mức,
+thêm `development.ppm` và `snapshot.ppm` (RGB8 từ back buffer, gốc trên trái).
+`regression.csv` lưu số khác và vị trí đầu tiên; nếu có khác, `differences.csv`
+liệt kê từng trường, `difference.ppm` lưu độ lệch tuyệt đối RGB. Không tạo
+`b2_lock.json` trong luồng phát triển.
+
+#### Ảnh · dừng sớm và chuyển mức
+
+`frames.csv` dùng `frame,azimuth,elevation,radius,width,height`; hai góc tính bằng
+radian, bán kính camera bằng mét. Quỹ đạo lập trình [path_pose](core/af_config.py)
+dùng cùng khung 0–359 cho mọi cấu hình: chuyển động ở 90–149 và 210–269, còn lại
+đứng yên. Lưu 0, 89, 90, 120, 149, 150, 209, 210, 240, 269, 270, 359. Xác định
+chuyển mức theo khung liền trước, không theo ảnh lưu gần nhất. E/F giảm xuống
+100 × 75 (7.500 tia) khi di chuyển, phục hồi ngay mức 200 × 150 (30.000 tia).
+A–D luôn 200 × 150. FOV 60°, Gravity tắt, hai cầu, lưới hiển thị 800 × 600.
+
+* Thứ tự bộ nhớ OpenGL từ trái qua phải, từ dưới lên. Mỗi pixel có 4 byte
+  RGBA8 trong `.rgba` và 4 số nguyên int32 little-endian trong `.map`:
+  `event,object,accepted,rhs`. Nhãn 1/2/3/4 là capture/disk/object/escape,
+  0 là không có giao; ID cầu 0 hoặc 1, ngoài cầu là −1.
+* [Bộ đọc ảnh](core/af_images.py) xuất `images.csv`. Cặp A/C và B/D kiểm bằng
+  nhau từng byte RGBA, nhãn và ID ở cùng khung. `rgba_pixels,max_delta,first_x,first_y`
+  tính trên lưới compute khi cùng kích thước; `fewer_steps` đếm tia thực hiện ít
+  bước hơn, delta bằng thử trừ đối chứng. Không ghép hai lưới khác kích thước theo chỉ số tia.
+* C/E và D/F đo `mae_rgb` trên lưới hiển thị, thang [0,255], lấy mẫu tại tâm pixel,
+  lọc song tuyến tính và chặn biên như GL_LINEAR/GL_CLAMP_TO_EDGE. Nhãn và ID
+  dùng nearest-neighbor; `event_fraction,id_fraction` là tỷ lệ lệch trên 480.000
+  pixel, `first_label_x,first_label_y` theo lưới hiển thị. Phân loại `static`,
+  `motion_start`, `moving`, `recovery`. Đứng yên và phục hồi phải khớp tuyệt đối.
+  Khi giảm mức, để trống `passed` về chất lượng vì chưa có ngưỡng; ảnh không đối
+  chứng cũng không được coi là sai số 0. Không suy tốc độ từ số tia.
 
 <a id="initial"></a>
 
@@ -268,3 +378,46 @@ Không nhập hai ID phân tích của cùng phiên, cùng `capture_id`, cùng i
 **Dẫn xuất.** Dưới thư mục công cụ, `inputs/<session>/<analysis>/frame/` giữ bản sao đã kiểm và `experiment.json`. Trong `results/<session>/<analysis>/frame/`, đọc dashboard, `summary.csv` (target, phạm vi, trạng thái, lý do, `eligible`), `metrics.csv` (đơn vị và số mẫu), `frames.csv` (kể cả warmup). Timing dùng `frame_ns`, profile dùng các khoảng CPU/GPU và `rebuilt`, workload lưu `P,M,accepted,rejected,rhs,sphere_tests,errors,budget` và tính số bước, RHS mỗi tia. Chọn thủ công từng `batch_entry.json`; không tính hai lần một phiên chỉ vì thay ID phân tích.
 
 **Tương thích.** Tại [21fb040](https://github.com/quocthaile/black_hole/tree/21fb040a204ef1fa14001efab0985b4d469171ee), `manual-frame-v1` dùng `BlackHole3D.exe` và timestamp ngoài hàm. Đọc lại hồ sơ cũ bằng đúng checkout và công cụ khi thu, với raw, khóa và chỉ mục gốc; dùng ID phân tích mới. Không sửa nguồn gốc, tự gán scope mới hoặc trộn khác phạm vi. Các phiên replay B0/B1 có profile thiếu scope cũng cần công cụ gốc trên nhánh tương ứng.
+
+<a id="af-frame"></a>
+
+## 7. manual-frame-v3 · BlackHole3D phát triển
+
+[Đo tay](../../docs/benckmark/HUONG_DAN_DO_TAY_B2_B3.md#af-manual) ·
+[Chuẩn bị và xác minh](../../benchmarks/b1/frame_capture.py) · [Đọc dữ liệu](core/frame.py).
+Giữ nguyên cách ký, khóa một lần, nhật ký F8/F9, thời gian, kiểm cửa sổ, swap và
+`gl_command_v1` của §6. **Không** đổi nhãn phiên v2. Mỗi phiên có đúng một cấu hình.
+Chỉ mục ký băm plan và manifest; cả bản sao phân tích và raw được đọc lại trước khi chấm.
+
+| Thành phần | Khác biệt bắt buộc ở v3 |
+|---|---|
+| Plan, ticket và manifest | `variant=development`, `target=BlackHole3D`, EXE Release x64. Ticket khóa thêm mã, chuỗi ba bit và `camera_path`; đối chiếu bản dựng với [af_build.py](../../benchmarks/b1/af_build.py). Các giá trị thuộc `settings` của plan phải trùng [af.json](configs/af.json) và [b2.json](configs/b2.json) cho bộ điều khiển mặc định. |
+| Startup và nguồn thực nạp | `af_configuration`, `flags`, `camera_path`, UBO Camera 144 byte; `shader_camera` đọc cờ từ UBO, `shader_controller` ghi trần lần thử, atol, rtol, h_min, h_max, safety, minFactor, maxFactor, khoảng mốc bằng 0. Tham số lưu cả khi solver cố định không dùng chúng. Kiểm năm shader; chỉ workload thêm `FRAME_WORKLOAD`. |
+| Từng khung | `static` giữ nguyên camera; `camera` là kéo tay, chỉ mô tả; `path` dùng `path-v1` theo chỉ số, không có sự kiện kéo giả. Đọc 360 hàng theo thứ tự. Từ vị trí thật, tính lại chuyển động và lưới; chỉ E/F được giảm xuống 100×75. Bản phân tích bổ sung mức LOD và số nhóm dispatch. |
+| Workload | Thêm `stop_*` theo mã kết thúc, tổng bằng P từng khung. `distribution.csv` chứa `counter,value,rays` cho accepted và rhs trên 300 khung chính; kiểm tổng tia và tổng có trọng số. Không suy số RHS từ bước nhận nếu có lỗi hoặc lần thử bị loại. |
+| Báo cáo | `session_id`, `capture_id`, `analysis_id`, cờ và build gắn với từng lượt. Kiểm cả hai đầu swap, bằng chứng driver, nguồn điện, sàn đồng hồ và đường camera trước khi tính `eligible`. Giữ query thiếu và lý do, không thay bằng 0. |
+
+### Danh sách đợt và khối so sánh
+
+Mỗi mục `sessions` dùng đúng sáu trường trong `batch_entry.json`: command, variant, session_id,
+analysis_id, checkout_sha, index_sha256. Có thể chọn báo cáo `af` để đối chiếu sai số cùng
+bản dựng. Không được tính trùng lần thu, kể cả qua hai ID phân tích. CSV rời và FIXTURE
+không có tư cách tham gia. Không nhập dashboard thay cho đầu vào gốc.
+
+Trường **tùy chọn** `blocks` là **mảng các mảng**, mỗi mảng con chứa sáu `session_id`
+timing đã khai báo trong `sessions`. Mỗi ID chỉ ở một khối. Thứ tự theo F8/F9, mỗi khối là
+một phép xoay trái của ABCDEF, khối sau xoay thêm một vị trí theo máy, build và cảnh.
+Thiếu `blocks` thì chỉ báo từng phiên và nhóm, không tự ghép. Xem [lệnh tạo batch và
+đọc báo cáo](../../docs/benckmark/HUONG_DAN_DO_TAY_B2_B3.md#af-batch).
+`pairs.csv` ghi khối, thứ tự, cặp, ID hai bên, thời gian, tỷ số hoặc lý do loại;
+`speedups.csv` nhóm theo cặp và điều kiện. Chỉ nhóm đủ năm cặp hợp lệ mới có thống kê
+tốc độ. Mã thoát 1 cho dữ liệu hợp lệ không đạt tiêu chí, 2 cho hồ sơ sai, 0 không tự
+xác nhận chất lượng ảnh giảm, đủ cặp hoặc đủ điều kiện timing.
+
+Nếu có phiên `af`, `accuracy.csv` tổng hợp **riêng từng mức của từng phiên trace**:
+cực đại sai số trên ba tia, số ca giao đạt và chi phí cộng trên tám ca. `image_summary.csv`
+tách từng cặp ảnh theo pha; lấy trung bình MAE và tỷ lệ sai, cộng số tia giảm bước và
+chênh lệch công việc. Không gộp qua phiên hoặc qua máy. Cột `diagnostics` trong
+`summary.csv` liên kết tới các phiên được chọn có cùng EXE, build, shader đã stage,
+máy, GPU, driver và cấu hình (kể cả tolerance); không xem một trace khác tham số
+là chứng cứ cho timing. Tên phiên và ID phân tích cho phép tìm lại báo cáo con.

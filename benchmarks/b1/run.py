@@ -177,12 +177,18 @@ def trace_cli(argv):
 def main():
     # Separate parsers keep the manual and numerical modes out of the B1 scheduler.
     if len(sys.argv) > 1:
+        if sys.argv[1] in ("af", "af-analyze"):
+            import af_capture
+            return af_capture.cli(sys.argv[1:])
         if sys.argv[1] in ("frame-prepare", "frame-analyze"):
             import frame_capture
             return frame_capture.cli(sys.argv[1:])
         if sys.argv[1] in ("b2", "b2-analyze"):
             return trace_cli(sys.argv[1:])
     parser = argparse.ArgumentParser(description=__doc__, epilog=(
+        "Development: af --config A..F --mode trace|images --session PATH --build PATH; "
+        "af-analyze --session PATH --analysis-id ID [--against PATH]. "
+        "For manual A-F use frame-prepare --variant development --config A..F, including --scene path. "
         "Manual B2/A: frame-prepare --session PATH --build PATH --variant B2 "
         "--mode timing|profile|workload --scene static|camera [--driver JSON]. "
         "After manual F8/F9: frame-analyze --session PATH --analysis-id ID. "
@@ -224,6 +230,11 @@ def main():
 
 
 if __name__ == "__main__":
+    # Redirected Windows streams may default to a legacy code page. A Vietnamese
+    # diagnostic must not turn a successful offline analysis into exit code 2.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
     try:
         sys.exit(main())
     except (ValueError, OSError, KeyError, TypeError, IndexError, subprocess.SubprocessError) as exc:

@@ -52,8 +52,18 @@ inline void inspectScene(Engine& engine) {
     auto scene = readUniformBlock<gpu_geodesic::ObjectsBlock>(engine.objectsUBO);
     auto& s = engine.settings;
     check(cam.h == s.h && cam.maxSteps == s.maxSteps && cam.captureRadius == s.captureRadius &&
-          cam.escapeRadius == s.escapeRadius && !cam.traceMode && !cam.adaptiveEnabled &&
-          !cam.earlyTerminationEnabled && !cam.lodEnabled && scene.counts.x == 2, "Shader controls");
+          cam.escapeRadius == s.escapeRadius && !cam.traceMode && cam.adaptiveEnabled == s.adaptiveEnabled &&
+          cam.earlyTerminationEnabled == s.earlyTerminationEnabled && cam.lodEnabled == s.lodEnabled &&
+          scene.counts.x == 2, "Shader controls");
+#ifdef BLACK_HOLE_AF
+    // These are the values read from binding 1, not a second copy of the CLI.
+    check(cam.maxAttempts == s.maxAttempts && cam.tolerances == s.tolerances &&
+          cam.controller == s.controller && cam.controller.w == 0.0f, "Adaptive UBO mismatch");
+    b1bench::info << std::setprecision(17) << "shader_controller=" << cam.maxAttempts;
+    for (int i = 0; i < 4; ++i) b1bench::info << ',' << cam.tolerances[i];
+    for (int i = 0; i < 4; ++i) b1bench::info << ',' << cam.controller[i];
+    b1bench::info << '\n';
+#endif
     b1bench::info << std::setprecision(17)
                   << "shader_camera=" << cam.h << ',' << cam.maxSteps << ',' << cam.captureRadius
                   << ',' << cam.escapeRadius << ',' << cam.traceMode << ',' << cam.adaptiveEnabled
@@ -95,7 +105,8 @@ class Capture {
     void showTitle(GLFWwindow* window) {
         if (lastTitle == state.title()) return;
         lastTitle = state.title();
-        std::string title = BLACK_HOLE_TARGET " | A 000 | " + plan.mode + " | " + plan.scene + " | " + lastTitle;
+        std::string title = BLACK_HOLE_TARGET " | " + plan.configuration + " " + plan.flags +
+                            " | " + plan.mode + " | " + plan.scene + " | " + lastTitle;
         glfwSetWindowTitle(window, title.c_str());
     }
 
@@ -111,8 +122,9 @@ public:
         frames.resize(total);
     }
 
-    void interrupted(const char* reason) const {
+    void interrupted(const char* reason) {
         if (!enabled) return;
+        if (glfwGetCurrentContext()) workload.release();
         try {
             archive.interrupted(reason);
         } catch (const std::exception& error) {
@@ -121,22 +133,32 @@ public:
     }
 
     void ready(Engine& e) {
-        using namespace b1bench;
         const auto& s = e.settings;
         check(s.h == 1.0f/32 && s.maxSteps == 8192 && s.captureRadius == 1.0625f &&
-              s.escapeRadius == 40 && !s.adaptiveEnabled && !s.earlyTerminationEnabled && !s.lodEnabled &&
-              e.COMPUTE_WIDTH == 200 && e.COMPUTE_HEIGHT == 150 && !Gravity, "B2/A configuration");
-        preflight(e);
+              s.escapeRadius == 40 && e.COMPUTE_WIDTH == 200 && e.COMPUTE_HEIGHT == 150 && !Gravity,
+              "Initial scene or integration parameters");
+#ifdef BLACK_HOLE_AF
+        check(s.configuration == plan.configuration && s.adaptiveEnabled == plan.flags[0] - '0' &&
+              s.earlyTerminationEnabled == plan.flags[1] - '0' && s.lodEnabled == plan.flags[2] - '0',
+              "Engine does not match verified manual ticket");
+        b1bench::info << "af_configuration=" << plan.configuration << "\nflags=" << plan.flags
+                      << "\ncamera_path=" << plan.cameraPath() << '\n';
+        if (countsWork()) workload.configure(s);
+#else
+        check(!s.adaptiveEnabled && !s.earlyTerminationEnabled && !s.lodEnabled, "B2/A configuration");
+#endif
+        b1bench::preflight(e);
         inspectScene(e);
         glBindTexture(GL_TEXTURE_2D, e.texture);
         GLint w = 0, h = 0;
         glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &w);
         glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &h);
         check(w == e.COMPUTE_WIDTH && h == e.COMPUTE_HEIGHT, "Compute texture");
+        auto& info = b1bench::info;
         info << std::setprecision(17) << "capture_id=" << plan.capture << "\nscene=" << plan.scene
              << "\nmode=" << plan.mode << "\nconfiguration=" << BLACK_HOLE_CONFIG
              << "\ntarget=" << BLACK_HOLE_TARGET
-             << "\ngpu_scope=" << (plan.mode == "profile" ? gpuScope : "none")
+             << "\ngpu_scope=" << (plan.mode == "profile" ? b1bench::gpuScope : "none")
              << "\nhost_sha256=" << BLACK_HOLE_HOST_SHA256 << "\nsteady=" << Timer::is_steady
              << "\ncompute=" << w << ',' << h << "\nfov_deg=" << fieldOfView
              << "\nmaxObjects=" << gpu_geodesic::maxObjects << "\nmaxSteps=" << s.maxSteps
@@ -150,7 +172,11 @@ public:
         // Keep configuration and source ID in one literal so prepare can
         // distinguish a misplaced Debug/RelWithDebInfo EXE before launch.
         info << "build_id=" << BLACK_HOLE_FRAME_ID << "\nmsvc=" << _MSC_FULL_VER
+#ifdef BLACK_HOLE_AF
+             << "\nimage=manual-frame-v3/" BLACK_HOLE_TARGET "/" BLACK_HOLE_CONFIG "/" BLACK_HOLE_FRAME_ID "\n";
+#else
              << "\nimage=manual-frame-v2/" BLACK_HOLE_TARGET "/" BLACK_HOLE_CONFIG "/" BLACK_HOLE_FRAME_ID "\n";
+#endif
 #endif
         for (size_t i = 0; i < objects.size(); ++i) {
             const auto& obj = objects[i];
@@ -160,10 +186,11 @@ public:
             info << '\n';
         }
         if (countsWork()) workload.allocate(w, h);
-        checkGL("manual configuration");
-        if (plan.mode == "profile") prepareQueries(true, total);
-        checkGL("manual startup");
-        std::cout << "B2/A h=" << s.h << " budget=" << s.maxSteps << " 800x600 compute=" << w << 'x' << h
+        b1bench::checkGL("manual configuration");
+        if (plan.mode == "profile") b1bench::prepareQueries(true, total);
+        b1bench::checkGL("manual startup");
+        std::cout << BLACK_HOLE_VARIANT "/" << plan.configuration << " h=" << s.h
+                  << " budget=" << s.maxSteps << " 800x600 compute=" << w << 'x' << h
                   << " FOV=" << fieldOfView << " gravity=" << Gravity << '\n';
         showTitle(e.window);
         opened = utcMs();
@@ -215,6 +242,19 @@ public:
             b1bench::events |= 4;
         frame.computeWidth = e.COMPUTE_WIDTH;
         frame.computeHeight = e.COMPUTE_HEIGHT;
+#ifdef BLACK_HOLE_AF
+        // Check the selected grid against the pose actually submitted. A held
+        // button does not imply movement. This check issues no GL readbacks.
+        bool moving = false;
+        if (state.count > 0) {
+            const auto& previous = frames[state.count - 1];
+            moving = camera.azimuth != previous.azimuth || camera.elevation != previous.elevation ||
+                     camera.radius != previous.radius;
+        }
+        const bool coarse = e.settings.lodEnabled && moving;
+        check(frame.computeWidth == (coarse ? 100 : 200) && frame.computeHeight == (coarse ? 75 : 150),
+              "Camera/LOD mismatch");
+#endif
         frame.azimuth = camera.azimuth;
         frame.elevation = camera.elevation;
         frame.radius = camera.radius;
@@ -226,18 +266,17 @@ public:
     }
 
     void after(GLFWwindow* window, Frame* frame) {
-        using namespace b1bench;
         if (frame) {
             const int i = state.count;
-            if (!i && getInterval) firstInterval = getInterval();
-            if (countsWork()) frame->work = workload.read();
-            if (plan.mode == "profile") collectDelayed(i);
-            frame->events = events;
+            if (!i && b1bench::getInterval) firstInterval = b1bench::getInterval();
+            if (countsWork()) frame->work = workload.read(frame->computeWidth, frame->computeHeight, i >= warmup);
+            if (plan.mode == "profile") b1bench::collectDelayed(i);
+            frame->events = b1bench::events;
             state.completeFrame();
             if (state.count == total) {
                 completed = utcMs();
-                if (getInterval) lastInterval = getInterval();
-                calibrate(b1bench::after);
+                if (b1bench::getInterval) lastInterval = b1bench::getInterval();
+                b1bench::calibrate(b1bench::after);
             }
         }
         windowStatus(window);
@@ -247,12 +286,12 @@ public:
     // Serialize after F9 or cancellation only. Preserve partial evidence with
     // an explicit reason, including a session closed before the first F8.
     int finish(GLFWwindow* window) {
-        using namespace b1bench;
+        workload.release();
         windowStatus(window);
         if (!state.done()) state.fail("MISSING_F9");
         Files files;
         files["opened.txt"] = "INCOMPLETE until signed index\n" + plan.capture + "\n";
-        for (const auto& [name, source] : sources) files["loaded/" + name] = source;
+        for (const auto& [name, source] : b1bench::sources) files["loaded/" + name] = source;
         std::ostringstream samples, clock, queries, actions;
         samples << "frame,warmup,width,height,fb_width,fb_height,compute_width,compute_height,"
                    "azimuth,elevation,radius,horizontal_moves,gravity,event_flags";
@@ -260,6 +299,13 @@ public:
         if (plan.mode == "profile")
             samples << ",objects_ns,grid_ns,matrix_ns,draw_grid_ns,dispatch_cpu_ns,quad_cpu_ns,swap_ns,poll_ns,rebuilt";
         if (countsWork()) samples << ",P,M,accepted,rejected,rhs,sphere_tests,errors,budget";
+#ifdef BLACK_HOLE_AF
+        if (countsWork()) {
+            files["distribution.csv"] = workload.distribution();
+            for (std::size_t code = 1; code < std::size(stopNames); ++code)
+                samples << ",stop_" << stopNames[code];
+        }
+#endif
         samples << '\n' << std::setprecision(17);
         int changed = 0;
         for (int i = 0; i < state.count; ++i) {
@@ -279,18 +325,22 @@ public:
                 const auto& w = f.work;
                 samples << ',' << w.rays << ',' << w.spheres << ',' << w.accepted << ',' << w.rejected
                         << ',' << w.rhs << ',' << w.sphereTests << ',' << w.errors << ',' << w.budget;
+#ifdef BLACK_HOLE_AF
+                for (std::size_t code = 1; code < w.stops.size(); ++code) samples << ',' << w.stops[code];
+#endif
             }
             samples << '\n';
         }
         if (state.confirmed && plan.scene == "camera" && !changed) state.fail("NO_CAMERA_MOTION");
         files["frames.csv"] = samples.str();
         if (plan.mode == "profile") {
-            writeQueries(state.count, queries);
+            b1bench::writeQueries(state.count, queries);
             files["queries.csv"] = queries.str();
         }
         clock << "before,after\n";
         if (completed)
-            for (size_t i = 0; i < before.size(); ++i) clock << before[i] << ',' << b1bench::after[i] << '\n';
+            for (std::size_t i = 0; i < b1bench::before.size(); ++i)
+                clock << b1bench::before[i] << ',' << b1bench::after[i] << '\n';
         files["clock.csv"] = clock.str();
         actions << "event,utc_ms,frame_count\nREADY," << opened << ",0\n";
         if (f8) actions << "F8," << f8 << ",0\n";
@@ -299,10 +349,10 @@ public:
         actions << "END," << utcMs() << ',' << state.count << '\n';
         files["events.csv"] = actions.str();
         windowStatus(window);
-        info << "changed_frames=" << changed << "\nevent_flags=" << events
+        b1bench::info << "changed_frames=" << changed << "\nevent_flags=" << b1bench::events
              << "\nswap_first=" << firstInterval << "\nswap_last=" << lastInterval
              << "\nglfw_error=" << glfwError << "\ngl_error=" << glError << '\n';
-        files["startup.txt"] = info.str();
+        files["startup.txt"] = b1bench::info.str();
         archive.finish(state, files);
         if (!state.failure.empty()) std::cerr << "INCOMPLETE " << state.failure << '\n';
         return state.failure.empty() ? 0 : 2;

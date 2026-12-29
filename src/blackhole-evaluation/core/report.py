@@ -120,16 +120,58 @@ def initial_sections(data, section):
                                                 max="Lớn nhất", pixel="Pixel (x,y)")))
 
 
+def af_sections(data, section):
+    """Keep the numerical tests, native images and display-grid comparisons distinct."""
+    manifest = data["manifest"]
+    raw = manifest["experiment"]["raw"]
+    results = data["af"]
+    description = (f'{raw["config"]} ({raw["flags"]}) · {raw["solver"]} · {raw["mode"]} · '
+                   f'{raw["gl_renderer"]} · {manifest["session_id"]} / {manifest["analysis_id"]}')
+    body = "<p>" + escape(description) + "</p><p>Build <code>" + escape(raw["build_id"]) + "</code></p>"
+    body += '<p><a href="manifest.json">Hồ sơ</a> · <a href="batch_entry.json">Mục cho batch</a></p>'
+    section("Bằng chứng A–F", body)
+    if results["groups"]:
+        body = table(results["groups"], dict(level="Mức", tolerance="Dung sai", case="Tia", checkpoints="Mốc",
+                     max_xyz="ΔXYZ (rₛ)", max_angle="Δ góc (rad)", max_exact="Giải tích", max_N="max |N|",
+                     max_dE="max |ΔE|", max_dLz="max |ΔLz|", max_dL="max |ΔL|", accepted="Nhận",
+                     rejected="Loại", rhs="RHS", passed="Đạt"))
+        body += ('<p>83 mốc trên mỗi mức. B3 cắt bước tại mốc; không dùng số bước này làm workload ảnh.</p>'
+                 '<p><a href="errors.csv">Sai số từng mốc</a> · <a href="convergence.csv">Hội tụ</a></p>')
+        section("Quỹ đạo và bất biến", body)
+        section("Giao đầu và dừng tích phân", table(results["events"], dict(level="Mức", case="Ca",
+                event="Giao", object="ID", expected="Chuẩn", expected_object="ID chuẩn", event_lambda="λ giao",
+                reference_lambda="λ chuẩn", lambda_error="|Δλ|", stop="Dừng", stop_lambda="λ dừng",
+                accepted="Nhận", rejected="Loại", rhs="RHS", passed="Đạt")) + '<a href="events.csv">Chi tiết</a>')
+    if results["regression"]:
+        section("Hồi quy", table(results["regression"], dict(level="Mức", case="Ca", differences="Số lệch",
+                first="Lệch đầu", max_delta="Lệch RGB lớn nhất", steps_delta="Δ bước", rhs_delta="Δ RHS",
+                passed="Khớp")) + '<a href="regression.csv">Chi tiết</a>')
+    if results["images"]:
+        fields = dict(frame="Khung", phase="Pha", pair="Cặp", P="Tia", no_event="Không giao",
+                      rgba_pixels="Pixel RGBA lệch", max_delta="Max Δ", first_x="x đầu", first_y="y đầu",
+                      mae_rgb="MAE RGB", event_fraction="Tỷ lệ lệch nhãn", id_fraction="Tỷ lệ lệch ID",
+                      fewer_steps="Tia giảm bước", steps_delta="Δ bước", rhs_delta="Δ RHS", passed="Khớp")
+        rows = [dict.fromkeys(fields) | row for row in results["images"]]
+        body = table(rows, fields) + (
+            '<p>RGBA8 so trực tiếp khi cùng lưới. MAE dùng RGB 0–255, lọc tuyến tính trên lưới 800×600; '
+            'nhãn và ID lấy điểm gần nhất. Không có ngưỡng chất lượng cho ảnh giảm độ phân giải.</p>'
+            '<a href="images.csv">Chi tiết ảnh</a>')
+        section("Ảnh theo đường camera", body)
+
+
 def frame_sections(data, section):
     """Separate per-run data from the statistics of comparable timing sessions."""
     runs = data["frame_runs"]
     rows = [dict(dict.fromkeys(("frame_ms", "fps", "p99_ms")), **r) for r in runs]
     for row in rows:
         row["group"] = row["conditions"][:12]
-    body = table(rows, dict(session_id="Phiên", target="Target", scene="Cảnh", mode="Chế độ",
+        row.setdefault("diagnostics", None)
+    body = table(rows, dict(session_id="Phiên", target="Target", configuration="Mã", solver="Solver",
+                            scene="Cảnh", mode="Chế độ",
                             gpu_scope="Phạm vi GPU", group="Điều kiện",
                             samples="Khung", changed_frames="Đổi góc", frame_ms="frame_ms (ms)",
-                            fps="fps (khung/s)", p99_ms="p99_ms (ms)", status="Trạng thái", reason="Lý do"))
+                            fps="fps (khung/s)", p99_ms="p99_ms (ms)", status="Trạng thái", reason="Lý do",
+                            diagnostics="Phiên kiểm chứng cùng điều kiện"))
     body += ('<p>Thời gian vòng render gồm swap và poll. FPS tính từ tổng thời gian 300 khung chính.'
              ' P99 là phần tử thứ 297 sau khi sắp tăng. Các chỉ số này không đo độ trễ hiển thị.</p>'
              '<p><a href="summary.csv">Từng lượt</a> · <a href="manifest.json">Hồ sơ</a></p>')
@@ -152,11 +194,14 @@ def frame_sections(data, section):
         if run["mode"] == "workload":
             body += ('<p>P là số tia thực, M là số cầu. sphere_tests đếm ứng viên được xét.'
                      ' RHS gồm cả bước lỗi dở dang. budget đếm tia hết ngân sách.</p>')
-        body += '<p>DP5 bước cố định để trống atol, rtol, h_min và h_max.</p>'
-    section("Đo tay toàn khung · B2/A", body)
+            if "flags" in run:
+                body += '<p><a href="distribution.csv">Phân bố số bước nhận và RHS từng tia</a></p>'
+        body += '<p>DP5 cố định không sử dụng bộ điều khiển sai số, kể cả khi bản phát triển lưu các tham số này.</p>'
+    section("Đo tay toàn khung", body)
     if "frame_groups" in data:
         groups = [dict(g, group=g["conditions"][:12]) for g in data["frame_groups"]]
-        body = table(groups, dict(group="Điều kiện", target="Target", scene="Cảnh", runs="Lượt", metric="Chỉ số",
+        body = table(groups, dict(group="Điều kiện", target="Target", configuration="Mã", flags="Cờ",
+                                  scene="Cảnh", runs="Lượt", metric="Chỉ số",
                                   unit="Đơn vị", median="Trung vị", minimum="Min", maximum="Max",
                                   status="Trạng thái"))
         if groups:
@@ -166,6 +211,17 @@ def frame_sections(data, section):
         body += ('<p>Cần ít nhất 5 lượt timing hợp lệ cùng điều kiện. Mỗi lượt có trọng số bằng nhau.'
                  ' Cảnh camera chỉ mô tả tương tác, không dùng để tính speedup theo cặp.</p>')
         section("Thống kê giữa các lượt timing", body)
+    if "speedups" in data:
+        groups = [dict(row, group=row["conditions"][:12]) for row in data["speedups"]]
+        body = table(groups, dict(group="Điều kiện", scene="Cảnh", pair="Cặp", effect="Kỹ thuật",
+                     pairs="Cặp khớp", excluded="Loại", median="Trung vị", minimum="Min", maximum="Max",
+                     status="Mẫu"))
+        body += ('<p>Từng cặp lấy frame_ms bên trái chia bên phải, rồi mới tính trung vị. '
+                 'LOD chỉ được so với ET bật. Trên cảnh static, C/E và D/F chỉ đo chi phí bật LOD: '
+                 'không khung nào giảm lưới. A/F là tác động tổng hợp. Thời gian không chứng minh độ đúng.</p>'
+                 '<p><a href="pairs.csv">Từng cặp và lý do loại</a> · '
+                 '<a href="speedups.csv">Tổng hợp</a></p>')
+        section("Speedup theo khối A–F", body)
 
 
 def html(data):
@@ -182,12 +238,32 @@ def html(data):
         parts.append(f'<section><h2><span>{idx:02}</span>{title}</h2>{body}</section>')
     if m["command"] == "initial":
         initial_sections(data, section)
+    if "af" in data:
+        af_sections(data, section)
     if "frame_runs" in data:
         frame_sections(data, section)
+    if "af_accuracy" in data:
+        body = table(data["af_accuracy"], dict(session_id="Phiên", configuration="Mã", level="Mức",
+                     tolerance="Dung sai", checkpoints="Mốc", events_passed="Ca giao đạt", events="Tổng ca",
+                     max_xyz="Max ΔXYZ", max_angle="Max Δ góc", max_event_error="Max |Δλ|",
+                     accepted="Nhận", rejected="Loại", rhs="RHS", passed="Đạt"))
+        body += ('<p>Đếm trên 3 đoạn có mốc và 5 ca sự kiện, không phải toàn khung. '
+                 '<a href="accuracy.csv">Tải bảng số học</a></p>')
+        section("Độ đúng và chi phí từng trace", body)
+    if "af_images" in data:
+        body = table(data["af_images"], dict(session_id="Phiên", pair="Cặp", phase="Pha", frames="Khung",
+                     P="Tia/khung", mae_rgb="MAE RGB", event_fraction="Tỷ lệ lệch nhãn",
+                     id_fraction="Tỷ lệ lệch ID", fewer_steps="Tia giảm bước", steps_delta="Δ bước",
+                     rhs_delta="Δ RHS", status="Đối chiếu"))
+        body += ('<p>Trung bình sai số theo pha. Số tia giảm bước và Δ là tổng trên các khung của pha. '
+                 '<a href="image_summary.csv">Tải bảng ảnh</a></p>')
+        section("Dừng sớm, chuyển mức và phục hồi", body)
     if "batch" in data:
-        body = table(data["batch"], dict(session_id="Phiên", target="Target", gpu_scope="Phạm vi GPU",
+        body = '<details><summary>Xem từng chỉ số của các phiên</summary>'
+        body += table(data["batch"], dict(session_id="Phiên", target="Target", configuration="Mã",
+                     flags="Cờ", scene="Cảnh", gpu_scope="Phạm vi GPU",
                      case="Nhóm", samples="Số mẫu",
-                     metric="Chỉ số", value="Giá trị", status="Phép kiểm", reason="Ghi chú"))
+                     metric="Chỉ số", value="Giá trị", status="Phép kiểm", reason="Ghi chú")) + '</details>'
         if any(row["command"] != "frame" for row in data["batch"]):
             body += ('<p>XYZ theo rₛ shader. Kết quả vật lý xét đồng thời các tiêu chí trong báo cáo con.'
                      ' Dấu gạch ngang chỉ số đo chưa có ngưỡng riêng.</p>')

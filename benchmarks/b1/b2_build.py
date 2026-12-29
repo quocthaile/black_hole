@@ -63,7 +63,8 @@ def frame_id(source):
     return hash_bytes(("\n".join(lines)+"\n").encode("utf-8"))
 
 
-def check_project(project, build_id, host_hash, original_runtime, live_source):
+def check_project(project, build_id, host_hash, original_runtime, live_source, *,
+                  target=B2_TARGET, variant="B2", source_file=HOST):
     """Check the Release|x64 group, not a matching string in another configuration."""
     cache = safe_path(project/"CMakeCache.txt").read_text(encoding="utf-8-sig")
     fields = dict(line.split("=", 1) for line in cache.splitlines()
@@ -73,18 +74,18 @@ def check_project(project, build_id, host_hash, original_runtime, live_source):
             and fields["CMAKE_GENERATOR:INTERNAL"] == "Visual Studio 18 2026"
             and "/O2" in flags and "/DNDEBUG" in flags, "FRAME_BUILD")
     # These are paths on the capture machine. Never open them when reading an archive.
-    output = PureWindowsPath(fields["CMAKE_CACHEFILE_DIR:INTERNAL"])/BIN
+    output = PureWindowsPath(fields["CMAKE_CACHEFILE_DIR:INTERNAL"])/"bin/Release"/target
     home = PureWindowsPath(fields["CMAKE_HOME_DIRECTORY:INTERNAL"])
-    host = home/HOST
+    host = home/source_file
     if live_source is not None:
         require(home == PureWindowsPath(live_source), "FRAME_PROJECT_SOURCE")
     require(output.is_absolute() and output == PureWindowsPath(original_runtime), "FRAME_RUNTIME")
     try:
-        xml = ET.parse(safe_path(project/PROJECT))
+        xml = ET.parse(safe_path(project/(target+".vcxproj")))
     except ET.ParseError as error:
         raise ValueError("FRAME_RELEASE_PROJECT XML") from error
     compiled = [PureWindowsPath(node.attrib["Include"]) for node in xml.findall(".//{*}ClCompile[@Include]")]
-    require(xml.findtext(".//{*}ProjectName") == B2_TARGET and compiled == [host], "FRAME_PROJECT_TARGET")
+    require(xml.findtext(".//{*}ProjectName") == target and compiled == [host], "FRAME_PROJECT_TARGET")
 
     def release(tag):
         condition = "'$(Configuration)|$(Platform)'=='Release|x64'"
@@ -92,14 +93,15 @@ def check_project(project, build_id, host_hash, original_runtime, live_source):
         require(len(matches) == 1, "FRAME_RELEASE_PROJECT "+tag)
         return matches[0]
 
-    require(release("TargetName").text == B2_TARGET and
+    require(release("TargetName").text == target and
             all(PureWindowsPath(release(tag).text) == output for tag in ("OutDir", "LocalDebuggerWorkingDirectory")),
             "FRAME_PROJECT_RUNTIME")
     group = release("ItemDefinitionGroup")
     definitions = group.findtext("{*}ClCompile/{*}PreprocessorDefinitions", "").split(";")
     require(group.findtext("{*}ClCompile/{*}Optimization") == "MaxSpeed"
-            and f'BLACK_HOLE_TARGET="{B2_TARGET}"' in definitions
-            and 'BLACK_HOLE_VARIANT="B2"' in definitions
+            and f'BLACK_HOLE_TARGET="{target}"' in definitions
+            and f'BLACK_HOLE_VARIANT="{variant}"' in definitions
+            and (("BLACK_HOLE_AF" in definitions) == (variant == "development"))
             and f'BLACK_HOLE_REPO="{home.as_posix()}"' in definitions
             and f'BLACK_HOLE_HOST_SHA256="{host_hash}"' in definitions
             and f'BLACK_HOLE_FRAME_ID="{build_id}"' in definitions

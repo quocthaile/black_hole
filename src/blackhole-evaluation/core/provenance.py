@@ -5,12 +5,13 @@ import sys
 
 from .files import ROOT, digest, read_csv, read_json, require
 from .initial_protocol import seal
-from .targets import B2_TARGET
+from .targets import AF_TARGET, AF_VARIANT, B2_TARGET
 
 REPO = ROOT.parents[1]
 COLLECTOR = REPO/"benchmarks/b1"
 RAW = REPO/"benchmarks/results"
-VARIANTS = {"initial": "B0", "euler": "B0", "benchmark": "B0/B1", "b2": "B2", "frame": "B2"}
+VARIANTS = {"initial": ("B0",), "euler": ("B0",), "benchmark": ("B0/B1",),
+            "b2": ("B2",), "frame": ("B2", AF_VARIANT), "af": (AF_VARIANT,)}
 
 
 def identifier(value):
@@ -28,7 +29,8 @@ def select(path):
     """Pin one analysis per capture, before computing any statistics."""
     require(path.is_relative_to(ROOT/"inputs"), "BATCH_PATH")
     batch = read_json(path, strict=True)
-    require(set(batch) == {"batch_id", "sessions"}, "BATCH_SCHEMA")
+    require(set(batch) in ({"batch_id", "sessions"}, {"batch_id", "sessions", "blocks"}), "BATCH_SCHEMA")
+    require(isinstance(batch.get("blocks", []), list), "BATCH_BLOCKS")
     identifier(batch["batch_id"])
     entries = batch["sessions"]
     require(isinstance(entries, list) and entries, "EMPTY_BATCH")
@@ -37,18 +39,24 @@ def select(path):
         require(set(entry) == {"command", "variant", "session_id", "analysis_id", "checkout_sha",
                                "index_sha256"}, "BATCH_SCHEMA")
         kind = entry["command"]
-        require(kind in VARIANTS and entry["variant"] == VARIANTS[kind], "BATCH_VARIANT")
+        require(kind in VARIANTS and entry["variant"] in VARIANTS[kind], "BATCH_VARIANT")
         identifier(entry["analysis_id"])
         session = session_path(entry["session_id"])
         index = session/"index.json"
-        if kind == "frame":
+        if kind in ("frame", "af"):
             frame_adapter().safe_path(index)
         require(digest(index) == entry["index_sha256"], "BATCH_INDEX")
         pinned = read_json(index, strict=True)
         if kind == "frame":
             adapter = frame_adapter()
             meta, _ = adapter.verify(session)
+            require(meta["variant"] == entry["variant"] and meta["source"] == "renderer", "BATCH_SOURCE")
             captures = [("capture", meta["capture_id"]), ("frame", seal(meta["artifacts"]))]
+        elif kind == "af":
+            from . import af
+            meta, _ = af.adapter().verify(session)
+            require(meta["source"] == "gpu" and meta["variant"] == AF_VARIANT, "BATCH_SOURCE")
+            captures = [("capture", meta["capture_id"]), ("af", seal(meta["artifacts"]))]
         elif kind == "benchmark":
             path = session/"plan.json"
             require(digest(path) == pinned["plan_sha256"], "PLAN_HASH")
@@ -70,6 +78,8 @@ def select(path):
             captures = [("capture", meta["capture_id"]), (kind, meta["utc"], seal(meta["artifacts"]))]
         if entry["variant"] == "B2":
             require(meta.get("target") == B2_TARGET, "BATCH_TARGET")
+        if entry["variant"] == AF_VARIANT:
+            require(meta.get("target") == AF_TARGET, "BATCH_TARGET")
         require(meta["session_id"] == entry["session_id"] and meta["checkout_sha"] == entry["checkout_sha"],
                 "BATCH_IDENTITY")
         keys = {("session", session.name.casefold()), ("index", entry["index_sha256"]), *captures}
@@ -81,7 +91,9 @@ def select(path):
 def check_selection(batch, kind, session, analysis, meta, manifest):
     index = digest(session/"index.json")
     if batch:
-        require(any(s["command"] == kind and s["variant"] == VARIANTS[kind] and s["session_id"] == session.name
+        # Replay plans predate the variant field. Only frame has two allowed targets.
+        variant = meta["variant"] if kind == "frame" else VARIANTS[kind][0]
+        require(any(s["command"] == kind and s["variant"] == variant and s["session_id"] == session.name
                     and s["analysis_id"] == analysis and s["checkout_sha"] == meta["checkout_sha"]
                     and s["index_sha256"] == index for s in batch["sessions"]), "OUTSIDE_BATCH")
         manifest["batch_id"] = batch["batch_id"]

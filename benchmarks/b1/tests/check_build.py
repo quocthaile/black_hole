@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import b2_build as b2
+import af_build
 import check_b2
 from common import ROOT, digest, require
 
@@ -14,6 +15,8 @@ from common import ROOT, digest, require
 def copy_sources(root):
     # No Git metadata, sessions, keys, binaries, or build products in the source copy.
     files = [*b2.sources(ROOT), "CMakePresets.json", "vcpkg.json", "src/black_hole.cpp",
+             "src/af_settings.hpp.in", "src/blackhole-evaluation/configs/af.json",
+             "src/blackhole-evaluation/configs/rays.json",
              *("shaders/"+name for name in b2.SHADERS)]
     for variant in ("baseline", "cpu_hotpath"):
         files.extend("src/"+variant+"/"+name for name in ("black_hole.cpp", *b2.SHADERS))
@@ -43,14 +46,42 @@ def check_build(cmake, source):
     # Change only the development shader. Both the staged bytes and the
     # development image identity should change; B2 must remain untouched.
     dev_image = digest(dev/"BlackHole3D.exe")
+    initial_af = af_build.inspect_build(source, build, dev)
     shader = source/"shaders/geodesic.comp"
     with shader.open("ab") as output:
         output.write(b"\n// development shader only\n")
+    try:
+        af_build.inspect_build(source, build, dev)
+    except ValueError as error:
+        require("FRAME_RELEASE_PROJECT" in str(error), str(error))
+    else:
+        raise AssertionError("Stale development build accepted")
     run("--build", build, "--config", "Release", "--target", "BlackHole3D", b2.B2_TARGET)
     require(digest(dev/shader.name) == digest(shader) and digest(dev/"BlackHole3D.exe") != dev_image,
             "Development target did not refresh")
     check_b2.verify(source)
     require(b2.inspect_build(source, build, runtime) == initial, "B2 changed with development shader")
+    require(af_build.inspect_build(source, build, dev)[0] != initial_af[0], "Stale development identity")
+
+    # Exercise the inverse mistakes too. Never alter the real runtime or a source snapshot.
+    for name in (af_build.EXE, shader.name, "grid.vert"):
+        path = dev/name
+        saved = path.read_bytes()
+        try:
+            if name == "grid.vert":
+                path.unlink()
+            else:
+                shutil.copyfile(runtime/(b2.EXE if name == af_build.EXE else name), path)
+            af_build.inspect_build(source, build, dev)
+        except FileNotFoundError:
+            require(name == "grid.vert", "Unexpected missing input")
+        except ValueError as error:
+            expected = "AF_STALE_EXE" if name == af_build.EXE else "AF_STAGE"
+            require(expected in str(error), str(error))
+        else:
+            raise AssertionError(f"Accepted invalid development artifact: {name}")
+        finally:
+            path.write_bytes(saved)
 
     # Feed real files to the same validator used by b2 and frame-prepare.
     # Restore the temporary output after each negative case.

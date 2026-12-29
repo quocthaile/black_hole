@@ -1,0 +1,161 @@
+"""Read the bottom-up RGBA8 and int32 diagnostic maps, never timing data.
+
+Inputs: frames.csv and the numbered .rgba/.map files from --images. Output:
+per-frame metrics for images.csv. Example:
+python benchmarks/b1/run.py af-analyze --session benchmarks/results/f --analysis-id check --against benchmarks/results/d
+"""
+import numpy as np
+
+from . import af_config
+from .files import number, read_csv, require
+
+FRAME_COLUMNS = "frame azimuth elevation radius width height".split()
+DISPLAY = (800, 600)
+
+
+def frames(folder, settings):
+    """Reject path or size substitutions before interpreting any pixels."""
+    rows = read_csv(folder/"frames.csv", FRAME_COLUMNS)
+    require(list(rows[0]) == FRAME_COLUMNS and tuple(int(r["frame"]) for r in rows)
+            == af_config.IMAGE_FRAMES, "AF_IMAGE_FRAMES")
+    for row in rows:
+        frame = int(row["frame"])
+        pose = tuple(number(row[k]) for k in FRAME_COLUMNS[1:4])
+        # The path uses dyadic angles and the host prints all FP32 digits. A
+        # relative tolerance on the SI radius would allow kilometres of drift.
+        require(pose == af_config.path_pose(frame), "AF_PATH_POSE")
+        reduced = settings["lodEnabled"] and af_config.moving(frame)
+        width, height = int(row["width"]), int(row["height"])
+        require((width, height) == ((100, 75) if reduced else (200, 150)), "AF_IMAGE_LOD")
+        for suffix, stride in (("rgba", 4), ("map", 16)):
+            require((folder/f"{frame}.{suffix}").stat().st_size == width*height*stride,
+                    "AF_IMAGE_LENGTH")
+    return rows
+
+
+def read_frame(folder, row, settings):
+    """The event, ID, accepted and RHS values all refer to the same invocation."""
+    frame = int(row["frame"])
+    shape = (int(row["height"]), int(row["width"]), 4)
+    rgba = np.fromfile(folder/f"{frame}.rgba", dtype=np.uint8).reshape(shape)
+    records = np.fromfile(folder/f"{frame}.map", dtype="<i4").reshape(shape)
+    event, obj, accepted, rhs = np.moveaxis(records, 2, 0)
+    require(np.all((event >= 0) & (event <= 4)), "AF_IMAGE_EVENT")
+    require(np.all(np.where(event == 3, (obj >= 0) & (obj < 2), obj == -1)), "AF_IMAGE_OBJECT")
+    require(np.all((accepted >= 0) & (accepted <= settings["maxSteps"])), "AF_IMAGE_STEPS")
+    if settings["adaptiveEnabled"]:
+        require(np.all((rhs >= 7*accepted) & (rhs <= 7*settings["maxAttempts"])), "AF_IMAGE_RHS")
+    else:
+        # A partial final step is possible only after a non-terminal contact
+        # or when there was no contact. Boundary and early stops are complete.
+        require(np.all((rhs >= 6*accepted) & (rhs <= 6*accepted+6)), "AF_IMAGE_RHS")
+        finished = (event == 1) | (event == 4)
+        if settings["earlyTerminationEnabled"]:
+            finished = event != 0
+        require(np.all(rhs[finished] == 6*accepted[finished]), "AF_IMAGE_RHS")
+    return rgba, records
+
+
+def bilinear(rgb, size=DISPLAY):
+    """Sample pixel centres using GL_LINEAR and GL_CLAMP_TO_EDGE, in byte units."""
+    image = rgb.astype(np.float64)
+    for axis, count in enumerate(reversed(size)):
+        source_size = image.shape[axis]
+        coordinate = (np.arange(count) + 0.5) * source_size / count - 0.5
+        coordinate = np.clip(coordinate, 0, source_size - 1)
+        index = np.floor(coordinate).astype(int)
+        weight = coordinate - index
+        weight = weight[:, None, None] if axis == 0 else weight[None, :, None]
+        a = np.take(image, index, axis=axis)
+        b = np.take(image, np.minimum(index + 1, source_size - 1), axis=axis)
+        image = a + weight*(b-a)
+    return image
+
+
+def nearest(labels, size=DISPLAY):
+    """Both actual grids divide the display exactly; never interpolate object IDs."""
+    width, height = size
+    rows, cols = labels.shape[:2]
+    require(width % cols == height % rows == 0, "AF_DISPLAY_SIZE")
+    return labels.repeat(height//rows, axis=0).repeat(width//cols, axis=1)
+
+
+def pixel_diff(a, b):
+    """Coordinates are in the input array's row order; no implicit Y flip."""
+    require(a.shape == b.shape, "AF_SAME_GRID")
+    delta = np.abs(a.astype(np.int16) - b.astype(np.int16))
+    mask = np.any(delta != 0, axis=2)
+    indices = np.argwhere(mask)
+    y, x = map(int, indices[0]) if len(indices) else (None, None)
+    return dict(rgba_pixels=len(indices), max_delta=int(delta.max()), first_x=x, first_y=y)
+
+
+def compare_frame(baseline, candidate, require_exact):
+    """Report display-space errors separately from exact native-grid comparisons."""
+    rgb0, map0 = baseline
+    rgb1, map1 = candidate
+    same = rgb0.shape == rgb1.shape
+    exact = pixel_diff(rgb0, rgb1) if same else dict.fromkeys(
+        ("rgba_pixels", "max_delta", "first_x", "first_y"))
+    if same and not exact["rgba_pixels"]:
+        mae = 0.0
+    else:
+        mae = float(np.mean(np.abs(bilinear(rgb0[:, :, :3]) - bilinear(rgb1[:, :, :3]))))
+    labels0 = nearest(map0[:, :, :2])
+    labels1 = nearest(map1[:, :, :2])
+    differences = labels0 != labels1
+    event_fraction, id_fraction = differences.mean(axis=(0, 1))
+    first = np.argwhere(differences.any(axis=2))
+    y, x = map(int, first[0]) if len(first) else (None, None)
+    fewer = int((map1[:, :, 2] < map0[:, :, 2]).sum()) if same else None
+    steps_delta, rhs_delta = map1[:, :, 2:].sum(axis=(0, 1)) - map0[:, :, 2:].sum(axis=(0, 1))
+    # There is no image quality threshold for the reduced-resolution grid.
+    passed = None
+    if require_exact:
+        passed = bool(same and not exact["rgba_pixels"] and not len(first))
+    return dict(**exact, mae_rgb=mae, event_fraction=float(event_fraction),
+                id_fraction=float(id_fraction), first_label_x=x, first_label_y=y, fewer_steps=fewer,
+                steps_delta=int(steps_delta), rhs_delta=int(rhs_delta), passed=passed)
+
+
+def score(folder, meta, against):
+    """Use the same ordered path for all pairs, including both recovery transitions."""
+    rows = frames(folder, meta["settings"])
+    if against:
+        other, path = against
+        reference = frames(path.parent, other["settings"])
+        pair = other["config"] + meta["config"]
+        require(pair in ("AC", "BD", "CE", "DF"), "AF_IMAGE_PAIR")
+    output = []
+    for i, row in enumerate(rows):
+        frame = int(row["frame"])
+        moving = af_config.moving(frame)
+        was_moving = frame > 0 and af_config.moving(frame-1)
+        if moving != was_moving:
+            phase = "motion_start" if moving else "recovery"
+        else:
+            phase = "moving" if moving else "static"
+        image = read_frame(folder, row, meta["settings"])
+        pixels = image[1]
+        no_event = int((pixels[:, :, 0] == 0).sum())
+        result = dict(case=frame, frame=frame, phase=phase, config=meta["config"],
+                      width=int(row["width"]), height=int(row["height"]), P=int(pixels.size//4),
+                      accepted=int(pixels[:, :, 2].sum()), rhs=int(pixels[:, :, 3].sum()),
+                      no_event=no_event, passed=None)
+        # Keep the same CSV columns for an unpaired diagnostic; blanks are
+        # deliberately different from a zero error measured against a control.
+        result.update(dict.fromkeys(("pair", "rgba_pixels", "max_delta", "first_x", "first_y",
+                                     "mae_rgb", "event_fraction", "id_fraction", "first_label_x",
+                                     "first_label_y", "fewer_steps", "steps_delta", "rhs_delta")))
+        if against:
+            require(all(number(row[key]) == number(reference[i][key]) for key in FRAME_COLUMNS[1:4]),
+                    "AF_IMAGE_CAMERA")
+            base = read_frame(path.parent, reference[i], other["settings"])
+            exact = pair in ("AC", "BD") or not moving
+            result.update(pair=pair, **compare_frame(base, image, exact))
+            if np.any(base[1][:, :, 0] == 0):
+                result["passed"] = False
+        if no_event:
+            result["passed"] = False
+        output.append(result)
+    return output

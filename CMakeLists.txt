@@ -55,6 +55,24 @@ add_black_hole_shaders(BlackHole3D_cpu_hotpath src/cpu_hotpath)
 function(add_dp5_target target host shader_dir)
     add_black_hole_executable(${target} ${host})
     add_black_hole_shaders(${target} ${shader_dir})
+    if(target STREQUAL "BlackHole3D")
+        # Only development consumes the A-F matrix. Keep the snapshot's inputs independent.
+        set(af_spec "src/blackhole-evaluation/configs/af.json")
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${af_spec}")
+        file(READ "${af_spec}" af_json)
+        foreach(label IN ITEMS A B C D E F)
+            string(JSON bits GET "${af_json}" flags "${label}")
+            string(APPEND af_rows "    {\"${label}\", \"${bits}\"},\n")
+        endforeach()
+        foreach(key IN ITEMS atol rtol h_min h_max minFactor maxFactor safety maxAttempts
+                             parameter_version lod_policy image_frames)
+            string(JSON ${key} GET "${af_json}" "${key}")
+        endforeach()
+        string(REGEX REPLACE "[^-0-9,]" "" image_frames "${image_frames}")
+        configure_file(src/af_settings.hpp.in generated/af_settings.hpp @ONLY)
+        target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
+        target_compile_definitions(${target} PRIVATE BLACK_HOLE_AF)
+    endif()
     target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/b1")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${host}")
     file(SHA256 "${CMAKE_CURRENT_SOURCE_DIR}/${host}" host_hash)
@@ -73,6 +91,10 @@ function(add_dp5_target target host shader_dir)
         benchmarks/b1/protocol.json src/blackhole-evaluation/configs/protocol.json
         src/blackhole-evaluation/configs/b2.json
         ${shader_dir}/geodesic.comp ${shader_dir}/grid.vert ${shader_dir}/grid.frag)
+    if(target STREQUAL "BlackHole3D")
+        list(APPEND frame_inputs ${af_spec} src/af_settings.hpp.in
+            src/blackhole-evaluation/configs/rays.json CMakePresets.json vcpkg.json)
+    endif()
     list(SORT frame_inputs)
     set(frame_hashes "${target}\n")
     foreach(source IN LISTS frame_inputs)
@@ -90,7 +112,7 @@ endfunction()
 
 add_dp5_target(BlackHole3D_fixed_step_dp5 src/fixed_step_dp5/black_hole.cpp src/fixed_step_dp5)
 target_compile_definitions(BlackHole3D_fixed_step_dp5 PRIVATE BLACK_HOLE_VARIANT="B2")
-# Keep this as the startup target. Future B3 work belongs here, not in B2.
+# Keep this as the startup target. A-F run in the same executable.
 add_dp5_target(BlackHole3D src/black_hole.cpp shaders)
 target_compile_definitions(BlackHole3D PRIVATE BLACK_HOLE_VARIANT="development")
 

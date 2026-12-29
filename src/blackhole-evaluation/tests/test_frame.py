@@ -48,13 +48,16 @@ class ManualReader(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 frame.check_source(dict(META, **change))
 
-    def test_cli_declines_unimplemented_b3(self):
-        for command in ("frame", "b2", "compare"):
+    def test_cli_distinguishes_solver_from_target(self):
+        for command in ("frame", "b2", "af", "compare"):
             args = ["blackhole_evaluation.py", command, "--variant", "B3"]
-            args += ["--csv", "x", "--test-only"] if command == "compare" else ["--experiment", "x"]
+            args += ["--csv", "x"] if command == "compare" else ["--experiment", "x"]
             with patch("sys.argv", args), redirect_stderr(StringIO()), self.assertRaises(SystemExit) as error:
                 cli.parse_args()
             self.assertEqual(error.exception.code, 2)
+        with patch("sys.argv", ["blackhole_evaluation.py", "compare", "--variant", "B3",
+                                "--csv", "x.csv", "--test-only"]):
+            self.assertTrue(cli.parse_args().test_only)
 
     def test_startup_uses_archived_fixed_host_target_and_scope(self):
         meta = dict(META, mode="profile", gpu_scope=GPU_SCOPE,

@@ -20,7 +20,9 @@ layout(std140, binding = 1) uniform Camera {
     int adaptiveEnabled;
     int earlyTerminationEnabled;
     int lodEnabled;
-    int padding;
+    int maxAttempts;
+    vec4 tolerances; // scalar atol, rtol, hMin, hMax in normalized units
+    vec4 controller; // safety, minFactor, maxFactor, trace checkpoint spacing
 } cam;
 
 layout(std140, binding = 2) uniform Disk {
@@ -49,6 +51,11 @@ const int POLE = 8;
 const int NONFINITE = 9;
 const int ANGULAR_STEP = 10;
 const int END = 11;
+const int ERROR_TOO_LARGE = 12; // trial rejected, not a terminal status
+const int STEP_UNDERFLOW = 13;
+const int NO_PROGRESS = 14;
+const int ATTEMPT_BUDGET = 15;
+const int INVALID_PARAMETERS = 16;
 const float PI = 3.141592653589793;
 const float POLE_MARGIN = 1e-4;
 
@@ -59,6 +66,26 @@ struct Ray {
 
 bool finiteVector(vec4 value) {
     return !any(isnan(value)) && !any(isinf(value));
+}
+
+// Validate the actual GPU controls as well as checking them on the host.
+// LOD changes the image extent on the host; there is no LOD-only A-F mode.
+bool validSettings() {
+    if (cam.adaptiveEnabled < 0 || cam.adaptiveEnabled > 1 ||
+        cam.earlyTerminationEnabled < 0 || cam.earlyTerminationEnabled > 1 ||
+        cam.lodEnabled < 0 || cam.lodEnabled > cam.earlyTerminationEnabled) return false;
+    if (!finiteVector(vec4(cam.h, cam.endLambda, cam.captureRadius, cam.escapeRadius)) ||
+        cam.h <= 0.0 || cam.captureRadius <= 1.0 || cam.escapeRadius <= cam.captureRadius ||
+        cam.maxSteps <= 0 || cam.maxAttempts <= 0) return false;
+    if (cam.traceMode != 0 && cam.endLambda <= 0.0) return false;
+    if (cam.adaptiveEnabled == 0) return true;
+
+    vec4 t = cam.tolerances;
+    vec4 c = cam.controller;
+    return finiteVector(t) && finiteVector(c) &&
+           t.x > 0.0 && t.y > 0.0 && t.z > 0.0 && t.z <= cam.h && cam.h <= t.w &&
+           c.x > 0.0 && c.x < 1.0 && c.y > 0.0 && c.y < 1.0 &&
+           c.z > 1.0 && c.w >= 0.0;
 }
 
 // Reject singular coordinates before dividing by f or sin(theta).
@@ -165,12 +192,40 @@ Ray offsetState(Ray start, float h, Ray sum) {
     return Ray(start.q + h * sum.q, start.dq + h * sum.dq);
 }
 
-// Take one fixed Dormand-Prince fifth-order step in normalized lambda.
+// E = b5 - b4 from Dormand & Prince (1980), the negative of SciPy 1.17
+// RK45.E. The coefficients sum to zero: subtracting k7 from each slope
+// avoids subtracting two almost identical FP32 endpoint states. In
+// particular, a constant derivative contributes exactly zero to the error.
+void addDifference(inout Ray sum, float weight, Ray slope, Ray k7) {
+    sum.q += weight * (slope.q - k7.q);
+    sum.dq += weight * (slope.dq - k7.dq);
+}
+
+// The eight components use the same scalar tolerances but separate scales.
+// Lambda is the independent variable, never a ninth component of the RMS.
+float scaledError(Ray start, Ray nextState, float h, Ray difference) {
+    float atol = cam.tolerances.x;
+    float rtol = cam.tolerances.y;
+    vec4 qScale = atol + rtol * max(abs(start.q), abs(nextState.q));
+    vec4 dqScale = atol + rtol * max(abs(start.dq), abs(nextState.dq));
+    if (!finiteVector(qScale) || !finiteVector(dqScale) ||
+        any(lessThanEqual(qScale, vec4(0.0))) || any(lessThanEqual(dqScale, vec4(0.0)))) {
+        return -1.0;
+    }
+    vec4 qError = h * difference.q / qScale;
+    vec4 dqError = h * difference.dq / dqScale;
+    float rms = sqrt((dot(qError, qError) + dot(dqError, dqError)) / 8.0);
+    if (isnan(rms) || isinf(rms)) return -1.0;
+    return rms;
+}
+
+// Take one Dormand-Prince fifth-order step in normalized lambda.
 // k1..k6 are slopes, not increments.
 // On failure the caller keeps start and reports the failing stage.
 int dp5Step(Ray start, float h, out Ray nextState,
-            out int calls, out int stage) {
+            out int calls, out int stage, out float errorNorm) {
     calls = 0;
+    errorNorm = -1.0;
     Ray k1;
     stage = 1;
     int error = geodesicRHS(start, k1, calls);
@@ -235,7 +290,23 @@ int dp5Step(Ray start, float h, out Ray nextState,
     addSlope(sum, -2187.0 / 6784.0, k5);
     addSlope(sum, 11.0 / 84.0, k6);
     nextState = offsetState(start, h, sum);
-    return checkState(nextState);
+    error = checkState(nextState);
+    if (error != RUNNING || cam.adaptiveEnabled == 0) return error;
+
+    // B3 only. No FSAL reuse: every accepted trial costs seven actual RHS
+    // calls, while a failed stage may have evaluated fewer than seven.
+    Ray k7;
+    error = geodesicRHS(nextState, k7, calls);
+    if (error != RUNNING) return error;
+    Ray difference = zero;
+    addDifference(difference, 71.0 / 57600.0, k1, k7);
+    addDifference(difference, -71.0 / 16695.0, k3, k7);
+    addDifference(difference, 71.0 / 1920.0, k4, k7);
+    addDifference(difference, -17253.0 / 339200.0, k5, k7);
+    addDifference(difference, 22.0 / 525.0, k6, k7);
+    errorNorm = scaledError(start, nextState, h, difference);
+    if (errorNorm < 0.0) return NONFINITE;
+    return RUNNING;
 }
 
 // Camera rays close to the polar axis use a single rotated chart for the
@@ -269,15 +340,16 @@ vec3 cartesian(vec4 q) {
 }
 
 // Cubic Hermite interpolation uses both endpoint values and tangents.
-// s is a fraction of one fixed step. No interpolated state starts a new step.
-vec4 hermite(vec4 a, vec4 b, vec4 da, vec4 db, float s) {
+// s is a fraction of the accepted step h, not the next proposal. No
+// interpolated state starts a new step.
+vec4 hermite(vec4 a, vec4 b, vec4 da, vec4 db, float s, float h) {
     float t = 1.0 - s;
     return mix(a, b, s * s * (3.0 - 2.0 * s))
-         + cam.h * s * t * (t * da - s * db);
+         + h * s * t * (t * da - s * db);
 }
 
-vec4 coordinates(Ray a, Ray b, float s) {
-    return hermite(a.q, b.q, a.dq, b.dq, s);
+vec4 coordinates(Ray a, Ray b, float s, float h) {
+    return hermite(a.q, b.q, a.dq, b.dq, s, h);
 }
 
 struct Event {
@@ -288,13 +360,13 @@ struct Event {
 
 // A threshold or plane crossing brackets a root in r or unwrapped phi.
 // Bisect the interpolant, keeping the first and last values on opposite sides.
-float crossing(Ray a, Ray b, int component, float target) {
+float crossing(Ray a, Ray b, int component, float target, float h) {
     float low = 0.0;
     float high = 1.0;
     bool increasing = b.q[component] > a.q[component];
     for (int i = 0; i < 22; ++i) {
         float mid = 0.5 * (low + high);
-        float value = coordinates(a, b, mid)[component];
+        float value = coordinates(a, b, mid, h)[component];
         if (increasing ? value < target : value > target) low = mid;
         else high = mid;
     }
@@ -304,15 +376,15 @@ float crossing(Ray a, Ray b, int component, float target) {
 // Away from the poles, y = 0 exactly when phi is a multiple of pi.
 // Count crossings on (0,1], excluding the launch point and coplanar rays.
 // The angular-step guard allows at most one such crossing per step.
-void checkDisk(Ray a, Ray b, inout Event hit) {
+void checkDisk(Ray a, Ray b, float h, inout Event hit) {
     if (disk_r2 <= 0.0 || toWorld[1].y == 0.0) return;
     float start = a.q.w;
     float end = b.q.w;
     float plane = round((start + end) / (2.0 * PI)) * PI;
     if (start == plane || (start - plane) * (end - plane) > 0.0) return;
 
-    float s = crossing(a, b, 3, plane);
-    vec3 point = cartesian(coordinates(a, b, s));
+    float s = crossing(a, b, 3, plane, h);
+    vec3 point = cartesian(coordinates(a, b, s, h));
     float radius = length(point.xz);
     if (s < hit.fraction && radius >= disk_r1 && radius <= disk_r2) {
         hit = Event(s, DISK, -1);
@@ -322,9 +394,9 @@ void checkDisk(Ray a, Ray b, inout Event hit) {
 // The distance derivative has the sign of (x - center) dot dx/dlambda.
 // Differentiate the same Hermite curve used for the hit position, then
 // convert the radial and angular components to a Cartesian tangent.
-float distanceSlope(Ray a, Ray b, vec3 center, float s) {
-    vec4 q = coordinates(a, b, s);
-    vec4 velocity = 6.0 * s * (1.0 - s) * (b.q - a.q) / cam.h
+float distanceSlope(Ray a, Ray b, vec3 center, float s, float h) {
+    vec4 q = coordinates(a, b, s, h);
+    vec4 velocity = 6.0 * s * (1.0 - s) * (b.q - a.q) / h
                   + (1.0 - s) * (1.0 - 3.0 * s) * a.dq
                   + s * (3.0 * s - 2.0) * b.dq;
     vec3 eR = cartesian(vec4(0.0, 1.0, q.z, q.w));
@@ -337,30 +409,34 @@ float distanceSlope(Ray a, Ray b, vec3 center, float s) {
 }
 
 // A ray may enter and leave a small sphere within one step. Search for
-// a distance minimum in each of four intervals, including tangencies.
+// a distance minimum in each interval, including tangencies. B2 keeps
+// its four intervals. A longer B3 segment uses up to 32 subintervals
+// (at most 1/128 in lambda per interval for the proposed hMax = 1/4).
 // The tolerance covers FP32 position rounding at the scene's scale.
-float sphereEntry(Ray a, Ray b, vec4 sphere) {
+float sphereEntry(Ray a, Ray b, vec4 sphere, float h) {
     vec3 center = sphere.xyz;
     float radius = sphere.w;
     float tolerance = 1e-6 * a.q.y;
     float left = 0.0;
-    float leftSlope = distanceSlope(a, b, center, left);
-    for (int part = 1; part <= 4; ++part) {
-        float right = float(part) * 0.25;
-        float rightSlope = distanceSlope(a, b, center, right);
+    float leftSlope = distanceSlope(a, b, center, left, h);
+    int intervals = 4;
+    if (cam.adaptiveEnabled != 0) intervals = int(clamp(ceil(h * 128.0), 4.0, 32.0));
+    for (int part = 1; part <= intervals; ++part) {
+        float right = float(part) / float(intervals);
+        float rightSlope = distanceSlope(a, b, center, right, h);
         float nearest = right;
         if (leftSlope < 0.0 && rightSlope >= 0.0) {
             float low = left;
             float high = right;
             for (int i = 0; i < 18; ++i) {
                 float mid = 0.5 * (low + high);
-                if (distanceSlope(a, b, center, mid) < 0.0) low = mid;
+                if (distanceSlope(a, b, center, mid, h) < 0.0) low = mid;
                 else high = mid;
             }
             nearest = 0.5 * (low + high);
         }
 
-        float gap = distance(cartesian(coordinates(a, b, nearest)), center) - radius;
+        float gap = distance(cartesian(coordinates(a, b, nearest, h)), center) - radius;
         if (gap <= tolerance) {
             if (gap >= -tolerance) return nearest;
             // The first contact precedes the minimum when the ray penetrates.
@@ -368,7 +444,7 @@ float sphereEntry(Ray a, Ray b, vec4 sphere) {
             float high = nearest;
             for (int i = 0; i < 20; ++i) {
                 float mid = 0.5 * (low + high);
-                vec3 point = cartesian(coordinates(a, b, mid));
+                vec3 point = cartesian(coordinates(a, b, mid, h));
                 if (distance(point, center) > radius) low = mid;
                 else high = mid;
             }
@@ -383,33 +459,33 @@ float sphereEntry(Ray a, Ray b, vec4 sphere) {
 // A cubic lies in the convex hull of its four Bezier control points.
 // Bound changes in r, theta and phi from the first point. Multiplying
 // angular changes by r bounds the chord length on the starting sphere.
-float travelBound(Ray a, Ray b) {
-    vec4 first = cam.h * a.dq / 3.0;
+float travelBound(Ray a, Ray b, float h) {
+    vec4 first = h * a.dq / 3.0;
     vec4 last = b.q - a.q;
-    vec4 second = last - cam.h * b.dq / 3.0;
+    vec4 second = last - h * b.dq / 3.0;
     vec4 change = max(abs(first), max(abs(second), abs(last)));
     return change.y + a.q.y * (change.z + change.w) + 2e-6 * a.q.y;
 }
 
 // Compare all eligible events on this step before choosing a stop.
 // Equal fractions retain the earlier test (radial boundary, disk, object).
-Event firstEvent(Ray a, Ray b, inout int sphereTests) {
+Event firstEvent(Ray a, Ray b, float h, inout int sphereTests) {
     Event hit = Event(2.0, RUNNING, -1);
     if (a.q.y > cam.captureRadius && b.q.y <= cam.captureRadius && b.dq.y < 0.0) {
-        hit = Event(crossing(a, b, 1, cam.captureRadius), CAPTURE, -1);
+        hit = Event(crossing(a, b, 1, cam.captureRadius, h), CAPTURE, -1);
     }
     if (a.q.y < cam.escapeRadius && b.q.y >= cam.escapeRadius && b.dq.y > 0.0) {
-        hit = Event(crossing(a, b, 1, cam.escapeRadius), ESCAPE, -1);
+        hit = Event(crossing(a, b, 1, cam.escapeRadius, h), ESCAPE, -1);
     }
-    checkDisk(a, b, hit);
+    checkDisk(a, b, h, hit);
 
     vec3 start = cartesian(a.q);
-    float bound = travelBound(a, b);
+    float bound = travelBound(a, b, h);
     for (int i = 0; i < counts.x; ++i) {
         ++sphereTests;
         vec4 sphere = objPosRadius[i];
         if (distance(start, sphere.xyz) > sphere.w + bound) continue;
-        float s = sphereEntry(a, b, sphere);
+        float s = sphereEntry(a, b, sphere, h);
         if (s < hit.fraction) hit = Event(s, OBJECT, i);
     }
     return hit;
@@ -476,80 +552,178 @@ layout(std430, binding = 4) writeonly buffer History {
     TraceRecord records[];
 };
 
+// Each directed trial has an independent record, even if the proposed
+// state is rejected. Row zero echoes the actual flag bits for host checks.
+layout(std430, binding = 6) writeonly buffer Trials {
+    vec4 trials[]; // error (-1 if unavailable), accepted, RHS, trial reason
+};
+
 #ifdef FRAME_WORKLOAD
 uniform bool recordWorkload;
-// One writer per real pixel. Host reduction uses 64-bit totals. The marker
-// distinguishes a ray that stopped at initialization from an unwritten slot.
+// One writer per real pixel. A zero stop code marks an unwritten slot.
 struct RayWork {
     ivec4 work;
-    ivec4 result; // written, sphere count, error, exhausted budget
+    ivec4 result; // stop, sphere count, error, exhausted budget
 };
 layout(std430, binding = 5) writeonly buffer Workload {
     RayWork pixels[];
 };
 #endif
 
+#ifdef FRAME_IMAGE
+// The color texture and these integer labels refer to the same invocation.
+layout(std430, binding = 7) writeonly buffer ImageEvidence {
+    ivec4 evidence[]; // first event, object ID, accepted steps, RHS
+};
+#endif
+
 void recordState(int index, Ray ray, vec4 color, float lambda, float hitLambda,
-                 ivec4 work, int stop, Event hit, int stage) {
+                 ivec4 work, int stop, Event hit, int stage, float h, vec4 trial) {
     if (cam.traceMode == 0) return;
+    if (index >= records.length() || index >= trials.length()) return;
     records[index] = TraceRecord(ray.q, ray.dq, color,
-        vec4(lambda, hitLambda, cam.h, cam.endLambda), work,
+        vec4(lambda, hitLambda, h, cam.endLambda), work,
         ivec4(stop, hit.reason, hit.objectIndex, stage));
+    trials[index] = trial;
 }
 
-bool boundary(int reason) {
-    return reason == CAPTURE || reason == ESCAPE;
+bool earlyStop(Event hit) {
+    return cam.earlyTerminationEnabled != 0 && (hit.reason == DISK || hit.reason == OBJECT);
 }
 
-// A (000) keeps the first contact while marching to a safety boundary,
-// the requested trace endpoint, or the step budget. Never restart at a root.
+// The fixed path keeps B2's unwrapped azimuth guard. Adaptive trials must
+// also resolve angular motion within a step: small endpoint displacements
+// alone can hide a rapid change in direction. Shrink before event tests.
+bool angularStepValid(Ray start, Ray nextState, float h) {
+    vec2 delta = abs(nextState.q.zw - start.q.zw);
+    if (delta.y >= PI) return false;
+    if (cam.adaptiveEnabled == 0) return true;
+    vec2 angularTravel = h * max(abs(start.dq.zw), abs(nextState.dq.zw));
+    return all(lessThanEqual(max(delta, angularTravel), vec2(0.5)));
+}
+
+// The embedded difference has leading order h^5. A rejected trial with no
+// usable estimate (including a geometric failure) always shrinks. Do not
+// grow immediately after recovering from a rejection at the same lambda.
+float proposeStep(float h, float errorNorm, int reason, bool retried) {
+    float factor = cam.controller.y;
+    if (reason == RUNNING || reason == ERROR_TOO_LARGE) {
+        factor = cam.controller.z;
+        if (errorNorm > 0.0) {
+            factor = clamp(cam.controller.x * pow(errorNorm, -0.2),
+                           cam.controller.y, cam.controller.z);
+        }
+        if (retried) factor = min(factor, 1.0);
+    }
+    return clamp(h * factor, cam.tolerances.z, cam.tolerances.w);
+}
+
+// Render rays have no forced checkpoints. Directed adaptive rays clip
+// the last step to each exact lambda instead of interpolating the state.
+// A positive remainder below hMin is allowed only if the trial succeeds.
+float nextCheckpoint(float lambda) {
+    float spacing = cam.controller.w;
+    if (spacing == 0.0) return cam.endLambda;
+    float next = (floor(lambda / spacing) + 1.0) * spacing;
+    return min(next, cam.endLambda);
+}
+
+// A rejected trial is never used for interpolation, shading or an event.
+// The accepted endpoint is distinct from the first event inside its segment.
 vec4 march(vec3 origin, vec3 dir) {
     Ray ray;
     vec3 worldOrigin = origin;
     if (cam.traceMode == 0) cameraChart(origin, dir);
     int stop = initRay(origin, dir, ray);
+    if (!validSettings()) stop = INVALID_PARAMETERS;
     ivec4 work = ivec4(0);
     Event hit = Event(0.0, RUNNING, -1);
     if (stop == RUNNING) hit = initialEvent(ray, worldOrigin, work.w);
     float hitLambda = hit.reason == RUNNING ? -1.0 : 0.0;
     vec4 color = hit.reason == RUNNING ? vec4(0.0) : shade(hit, ray.q);
-    if (boundary(hit.reason)) stop = hit.reason;
-    recordState(0, ray, color, 0.0, hitLambda, work, stop, hit, 0);
+    if (hit.reason == CAPTURE || hit.reason == ESCAPE || earlyStop(hit)) stop = hit.reason;
+    int flags = 100 * cam.adaptiveEnabled + 10 * cam.earlyTerminationEnabled + cam.lodEnabled;
+    recordState(0, ray, color, 0.0, hitLambda, work, stop, hit, 0, cam.h,
+                vec4(-1.0, 0.0, 0.0, flags));
+
+    bool adaptive = cam.adaptiveEnabled != 0;
+    bool retried = false;
     float lambda = 0.0;
-    for (int step = 1; stop == RUNNING && step <= cam.maxSteps; ++step) {
+    float proposal = cam.h;
+    for (int attempt = 1; stop == RUNNING && attempt <= cam.maxAttempts; ++attempt) {
+        float h = proposal;
+        if (adaptive && cam.traceMode != 0) h = min(h, nextCheckpoint(lambda) - lambda);
+        float endpoint = lambda + h;
         Ray nextState;
-        int calls, stage;
-        stop = dp5Step(ray, cam.h, nextState, calls, stage);
-        work.z += calls;
-        if (stop == RUNNING && abs(nextState.q.w - ray.q.w) >= PI) stop = ANGULAR_STEP;
-        if (stop != RUNNING) {
-            recordState(step, ray, color, lambda, hitLambda, work, stop, hit, stage);
-            break;
+        int calls = 0;
+        int stage = 0;
+        int reason = RUNNING;
+        float errorNorm = -1.0;
+        if (endpoint <= lambda || isnan(endpoint) || isinf(endpoint)) {
+            reason = NO_PROGRESS;
+        } else {
+            reason = dp5Step(ray, h, nextState, calls, stage, errorNorm);
+            work.z += calls;
+            if (reason == RUNNING && !angularStepValid(ray, nextState, h)) reason = ANGULAR_STEP;
+            if (reason == RUNNING && adaptive && errorNorm > 1.0) {
+                reason = ERROR_TOO_LARGE;
+                stage = 0;
+            }
         }
-        Event candidate = firstEvent(ray, nextState, work.w);
+        if (adaptive) proposal = proposeStep(h, errorNorm, reason, retried);
+        if (reason != RUNNING) {
+            // A failing k1 cannot be repaired by changing h. At hMin never
+            // force acceptance; retain the underlying cause in the trial.
+            if (adaptive) ++work.y;
+            if (!adaptive || stage == 1 || reason == NO_PROGRESS) stop = reason;
+            else if (h <= cam.tolerances.z || proposal >= h) stop = STEP_UNDERFLOW;
+            else if (attempt == cam.maxAttempts) stop = ATTEMPT_BUDGET;
+            recordState(attempt, ray, color, lambda, hitLambda, work, stop, hit, stage, h,
+                        vec4(errorNorm, 0.0, calls, reason));
+            retried = true;
+            continue;
+        }
+
+        retried = false;
+        Event candidate = firstEvent(ray, nextState, h, work.w);
         if (hit.reason == RUNNING && candidate.reason != RUNNING) {
             hit = candidate;
-            hitLambda = lambda + hit.fraction * cam.h;
-            color = shade(hit, coordinates(ray, nextState, hit.fraction));
+            hitLambda = lambda + hit.fraction * h;
+            color = shade(hit, coordinates(ray, nextState, hit.fraction, h));
         }
-        // Check safety independently: a sphere may precede a boundary
-        // on the very same segment. Do not overwrite the first event.
+        // A sphere can precede a boundary on the same segment. Preserve
+        // the first contact in either mode, even when the stop differs.
         ray = nextState;
-        lambda += cam.h;
+        lambda = endpoint;
         ++work.x;
-        if (ray.q.y <= cam.captureRadius && ray.dq.y < 0.0) stop = CAPTURE;
+        if (earlyStop(hit)) stop = hit.reason;
+        else if (ray.q.y <= cam.captureRadius && ray.dq.y < 0.0) stop = CAPTURE;
         else if (ray.q.y >= cam.escapeRadius && ray.dq.y > 0.0) stop = ESCAPE;
         else if (cam.traceMode != 0 && lambda == cam.endLambda) stop = END;
-        else if (step == cam.maxSteps) stop = BUDGET;
-        recordState(step, ray, color, lambda, hitLambda, work, stop, hit, 0);
+        else if (work.x == cam.maxSteps) stop = BUDGET;
+        else if (attempt == cam.maxAttempts) stop = ATTEMPT_BUDGET;
+        recordState(attempt, ray, color, lambda, hitLambda, work, stop, hit, 0, h,
+                    vec4(errorNorm, 1.0, calls, RUNNING));
     }
 #ifdef FRAME_WORKLOAD
-    // work.z already includes RHS calls from the final, possibly partial step.
+    // work.z includes every partial or discarded trial, not just successes.
     if (recordWorkload) {
         ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
         int index = pixel.y * imageSize(outImage).x + pixel.x;
-        bool error = stop >= BAD_DIRECTION && stop <= ANGULAR_STEP;
-        pixels[index] = RayWork(work, ivec4(1, counts.x, int(error), int(stop == BUDGET)));
+        bool budget = stop == BUDGET || stop == ATTEMPT_BUDGET;
+        bool error = stop > ESCAPE && !budget && stop != END;
+        if (index < pixels.length()) {
+            pixels[index] = RayWork(work, ivec4(stop, counts.x, int(error), int(budget)));
+        }
+    }
+#endif
+#ifdef FRAME_IMAGE
+    if (cam.traceMode == 0) {
+        ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+        int index = pixel.y * imageSize(outImage).x + pixel.x;
+        if (index < evidence.length()) {
+            evidence[index] = ivec4(hit.reason, hit.objectIndex, work.x, work.z);
+        }
     }
 #endif
     if (hit.reason != RUNNING || stop == END) return color;
@@ -559,10 +733,9 @@ vec4 march(vec3 origin, vec3 dir) {
 void main() {
     ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
     ivec2 size = imageSize(outImage);
+    // Partial workgroups must not touch any SSBO slot or texture pixel.
     if (any(greaterThanEqual(pixel, size))) return;
     if (cam.traceMode != 0 && any(notEqual(pixel, ivec2(0)))) return;
-    // Only A is implemented. Never label an unsupported combination as B2.
-    if (cam.adaptiveEnabled != 0 || cam.earlyTerminationEnabled != 0 || cam.lodEnabled != 0) return;
     vec3 dir = cam.traceMode != 0 ? traceDirection : pixelDirection(pixel, size);
     vec4 color = march(cam.camPos.xyz, dir);
     if (cam.traceMode == 0) imageStore(outImage, pixel, color);

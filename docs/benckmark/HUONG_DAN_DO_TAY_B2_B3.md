@@ -1,8 +1,14 @@
-# Đo tay toàn khung hình B2/A trên Windows x64 và giao thức cho B3
+# Đo tay toàn khung hình trên Windows x64: snapshot B2 và bản phát triển A–F
 
 **CHƯA ĐO – chờ người dùng thực hiện trên Windows**
 
 **Mỗi lần đo do bạn điều khiển.** Bạn tạo phiên, mở đúng EXE, nhấn F8, thao tác trên cửa sổ, nhấn F9 rồi tự chạy lệnh phân tích. Chương trình ghi thời gian từng khung giữa các thao tác đó. Không cần bấm đồng hồ bằng tay. Không có lệnh chạy cả loạt hay tự chọn dữ liệu.
+
+**Chọn đúng đường thu trước khi bắt đầu:**
+
+- [A–F trên cùng bản phát triển](#af-manual): `BlackHole3D.exe`, `manual-frame-v3`. Dùng đường này cho **cả A lẫn F** và [so sánh theo khối](#af-batch).
+- [Snapshot B2/A](#build): `BlackHole3D_fixed_step_dp5.exe`, `manual-frame-v2`. Các mục 1–10 dưới đây mô tả quy trình đối chứng riêng; không dùng lượt này làm A của ma trận phát triển.
+- [Kiểm tra số học và ảnh](../../src/blackhole-evaluation/README.md): phiên riêng, không phải lượt F8/F9 và không cung cấp số đo tốc độ.
 
 [Build và test](#build) · [Driver](#driver) · [Trace số học](#trace) · [Profile/static](#profile) · [Kiểm query](#queries) · [Phân tích](#analysis) · [Batch](#batch) · [Sự cố](#troubleshoot)
 
@@ -143,11 +149,15 @@ if ($LASTEXITCODE) { throw 'Compile fake GL' }
 if ($LASTEXITCODE) { throw 'Fake GL' }
 & $py benchmarks/b1/tests/test_gpu_reader.py "$tmp/queries.csv"
 if ($LASTEXITCODE) { throw 'Doc query gia lap' }
+cl /nologo /EHsc /std:c++20 /utf-8 /UNDEBUG benchmarks/b1/tests/af_workload.cpp "/Fo$tmp/af.obj" "/Fe$tmp/af.exe"
+if ($LASTEXITCODE) { throw 'Compile fake SSBO' }
+& "$tmp/af.exe"
+if ($LASTEXITCODE) { throw 'Kiem tra SSBO A-F' }
 git diff --check
 if ($LASTEXITCODE) { throw 'Diff' }
 ```
 
-Đạt khi không có lỗi hoặc assert; test tích hợp GL bị bỏ qua có chủ ý. Nếu thiếu `cl`, mở lại Developer PowerShell x64 và khởi tạo lại biến ở §2.1. Hai EXE test chạy không cần renderer, chỉ ghi dữ liệu tạm. Không dùng CSV giả lập làm phiên đo.
+Đạt khi không có lỗi hoặc assert; test tích hợp GL bị bỏ qua có chủ ý. Nếu thiếu `cl`, mở lại Developer PowerShell x64 và khởi tạo lại biến ở §2.1. Ba EXE test chạy không cần renderer, chỉ ghi dữ liệu tạm. Test `af_workload` kiểm SSBO khi giảm lưới rồi phục hồi, tia chưa ghi, vùng đệm và số RHS của bước bị từ chối. Không dùng CSV giả lập làm phiên đo.
 
 <a id="driver"></a>
 
@@ -453,7 +463,7 @@ if (Test-Path "$ev/results/$batchId/groups.csv") { Import-Csv "$ev/results/$batc
 
 `summary.csv` giữ từng lượt thủ công. `batch.csv` liệt kê từng chỉ số và liên kết báo cáo con. `groups.csv` chỉ xuất khi có timing đủ điều kiện. Đọc trung vị và min–max của từng chỉ số giữa các lượt trong nhóm có cùng máy, GPU, driver, target, bản dựng, phạm vi, biến thể, cấu hình và cảnh. Nhóm dưới 5 lượt hiện **CHƯA ĐỦ LƯỢT**, chưa kết luận. Không gộp khung để tính lại P99. Một lần thu chỉ chọn một ID phân tích. ID phiên hoặc lần thu trùng sẽ làm batch bị từ chối.
 
-**Chuẩn bị cho B3.** Hiện chỉ chấp nhận B2, cấu hình A, ba cờ adaptive, early termination và LOD đều tắt. DP5 bước cố định chưa dùng `atol`, `rtol`, `h_min`, `h_max` nên các cột này trống. Giữ h = 1/32, tối đa 8.192 bước, biên bắt 1,0625 và thoát 40 theo rₛ. Khi B3 được triển khai, thu lại A và B bằng tay trên cùng build **phát triển** có cả hai cấu hình, ghi đúng target, SHA, build và cấu hình mỗi lượt. Không thế lượt A đó bằng số đo B2 đã chốt. Ghép A/B bằng tay theo cặp chỉ định, có thể đảo thứ tự bằng tay. Chỉ so tốc độ trên cảnh tĩnh cùng đầu vào và gắn kết quả kiểm định độ chính xác solver riêng khi đã có bằng chứng. Chỉ mô tả hành vi tương tác khi hai đường chuột khác nhau.
+**Ranh giới B2.** Giao thức v2 chỉ chấp nhận snapshot B2, cấu hình A, ba cờ đều tắt. Các cột `atol`, `rtol`, `h_min`, `h_max` trống. Để so sánh A–F, [thu lại bằng bản phát triển](#af-manual), không sửa metadata hay ghép các lượt v2 vào nhóm v3.
 
 <a id="troubleshoot"></a>
 
@@ -477,3 +487,292 @@ Khi cần CPU/GPU utilization, RAM, VRAM, dùng lượt riêng với công cụ 
 | Chỉ có trace ba tia, ảnh chụp hay báo cáo test | Ghi **CHƯA ĐO** cho hiệu năng toàn khung. |
 
 **Hồ sơ cũ.** Tại [21fb040](https://github.com/quocthaile/black_hole/tree/21fb040a204ef1fa14001efab0985b4d469171ee), B2 dùng `BlackHole3D.exe` và timestamp bọc cả hàm. Muốn phân tích lại, dùng **checkout riêng đúng SHA của phiên**, công cụ tương ứng và cây bằng chứng nguyên vẹn ở đúng vị trí, kể cả `.frame-locks` cho đo tay; chọn ID phân tích mới. Không sửa raw, gán `gl_command_v1` cho phiên cũ hoặc trộn vào batch mới. Cùng ranh giới timestamp cũng chưa đủ để so tốc độ giữa replay B0/B1 và đo tay B2: phải xét UBO, focus, VSync, cảnh, mô hình vật lý và loại công việc.
+
+<a id="af-manual"></a>
+
+## 11. Đo A–F bằng một bản phát triển
+
+**Hiệu năng A–F: CHƯA ĐO.** Mỗi lần thu chỉ có một cấu hình, một cảnh, một chế độ và một ID. Không dùng sáu EXE, không thay shader giữa các lượt. Chạy từng khối trong **Developer PowerShell x64** tại gốc worktree B3. Các ví dụ A và F dùng cùng cảnh `path` để kiểm cả hai lần chuyển động và phục hồi. Hai lượt này chưa đủ để kết luận speedup.
+
+### 11.1. Chọn bản dựng và kiểm tra driver
+
+Dùng CMake Tools với configure preset `msvc-vs2026`, build preset `MSVC-Release`, target `BlackHole3D`, thư mục `build/msvc-vs2026`. Nếu đã dựng ở nơi khác thì chỉ thay `$afBuild` bằng thư mục build tương ứng. Python 3.12 đã kích hoạt và có các gói trong [requirements.txt](../../src/blackhole-evaluation/requirements.txt); nếu chưa có, xem cách tạo môi trường ở §2.1. Có thể dùng `$py` đã chọn ở đó thay dòng `Get-Command`.
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$env:PYTHONUTF8 = '1'
+$py = (Get-Command python -CommandType Application | Select-Object -First 1).Source
+$run = 'benchmarks/b1/run.py'
+$ev = 'src/blackhole-evaluation'
+$afBuild = 'build/msvc-vs2026'
+$afBin = (Resolve-Path "$afBuild/bin/Release/BlackHole3D").Path
+$afDriverArgs = @()
+& $py --version
+if ($LASTEXITCODE) { throw 'Kiem tra Python 3.12' }
+& $py $run frame-prepare --help
+if ($LASTEXITCODE) { throw 'Kiem tra frame-prepare' }
+& $py $run frame-analyze --help
+if ($LASTEXITCODE) { throw 'Kiem tra frame-analyze' }
+& "$afBin/BlackHole3D.exe" --help
+if ($LASTEXITCODE) { throw 'Kiem tra EXE phat trien' }
+git rev-parse HEAD
+if ($LASTEXITCODE) { throw 'Git HEAD' }
+git status --short
+if ($LASTEXITCODE) { throw 'Git status' }
+Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion,PNPDeviceID,CurrentRefreshRate
+powercfg /getactivescheme
+if ($LASTEXITCODE) { throw 'Kiem tra goi nguon' }
+```
+
+**Nếu không có bằng chứng driver**, giữ `$afDriverArgs = @()`: được thu chẩn đoán, **không xếp hạng**. Muốn đo timing chính, kiểm theo [§3](#driver) nhưng chọn đúng hồ sơ **BlackHole3D.exe** trong `$afBin`. Hồ sơ của snapshot không thay thế được. Chỉ dùng khối sau **khi đã kiểm chứng thực tế** cấu hình chung và ứng dụng đều để ứng dụng điều khiển VSync, giới hạn FPS của driver đã tắt. Lưu ảnh/bản xuất thật (PNG, JPG, PDF hoặc ZIP) trong `build/`, không đưa bằng chứng cá nhân vào Git.
+
+```powershell
+$afProof = Read-Host 'Ten tep bang chung driver cua BlackHole3D.exe trong build'
+if ([IO.Path]::GetFileName($afProof) -ne $afProof -or !(Test-Path -LiteralPath "build/$afProof" -PathType Leaf)) {
+    throw 'Kiem tra tep bang chung'
+}
+$afVrr = Read-Host 'VRR thuc te (on, off, unsupported)'
+if ($afVrr -cnotin 'on','off','unsupported') { throw 'Chua xac minh VRR' }
+$afDriver = 'build/driver-af-' + [guid]::NewGuid().ToString('N') + '.json'
+@{
+    global = 'application'
+    applications = @{ 'BlackHole3D.exe' = 'application' }
+    fps_limit = $false
+    vrr = $afVrr
+    evidence = $afProof
+} | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $afDriver -Encoding utf8
+$afDriverArgs = @('--driver', $afDriver)
+```
+
+So thông tin máy, GPU hoạt động, driver, `ac` (nguồn điện), `power_plan`, màn hình và tần số quét trước mỗi lượt. Không rút/cắm nguồn hoặc đổi chế độ năng lượng giữa lượt. Nếu thay EXE, đường dẫn, shader hay driver, kiểm tra lại bằng chứng và chuẩn bị plan mới. Xác minh cuối cùng cần `swap_first=0` và `swap_last=0` cùng yêu cầu swap 0 không lỗi; chỉ JSON không đủ.
+
+### 11.2. Một lượt A = 000
+
+**Chuẩn bị** tại gốc repo. `frame-prepare` chỉ tạo kế hoạch và ticket, không mở ứng dụng.
+
+```powershell
+$idA = 'af-a-' + [guid]::NewGuid().ToString('N')
+$sessionA = "benchmarks/results/$idA"
+& $py $run frame-prepare --variant development --config A --mode timing --scene path --build $afBuild --session $sessionA @afDriverArgs
+if ($LASTEXITCODE) { throw "Kiem tra plan A: $sessionA" }
+$planA = Get-Content -LiteralPath "$sessionA/plan.json" -Raw -Encoding utf8 | ConvertFrom-Json
+$planA | Format-List schema,variant,target,build_id,checkout_sha,dirty_paths,camera_path,runtime
+$planA.settings
+$planA.machine
+if ($planA.schema -cne 'manual-frame-v3' -or $planA.target -cne 'BlackHole3D' -or
+    $planA.settings.configuration -cne 'A' -or $planA.settings.flags -cne '000' -or
+    $planA.camera_path -cne 'path-v1' -or $planA.runtime -ne $afBin) { throw 'Sai plan A' }
+```
+
+**Mở EXE**. Không truyền thêm `--config`, cờ hoặc tolerance cho `--manual-frame`; ứng dụng đọc cấu hình từ ticket gắn với plan đã xác minh. Đường dẫn phiên phải tuyệt đối, thư mục làm việc phải chứa EXE và shader tương ứng.
+
+```powershell
+$absoluteA = (Resolve-Path $sessionA).Path
+Push-Location $afBin
+try {
+    & .\BlackHole3D.exe --manual-frame $absoluteA
+    $exitA = $LASTEXITCODE
+} finally { Pop-Location }
+if ($exitA) { throw "Phien A khong hoan tat: $sessionA/raw/frame" }
+```
+
+1. Đọc tiêu đề `BlackHole3D | A 000 | timing | path`. Khi thấy **READY**, giữ focus và nhấn thả **F8** một lần.
+2. Không kéo chuột trong cảnh `path`. Ứng dụng tự đổi góc theo chỉ số khung. Chờ qua **WARMUP** (0–59) và **RECORDING** (60–359); không Alt+Tab, resize, bật Gravity hoặc chạy profiler.
+3. Khi thấy **READY TO SAVE**, nhấn thả **F9** một lần và chờ EXE đóng. Đóng sớm, mất focus, thiếu F9 hoặc bấm F9 sớm khiến lượt không hợp lệ; giữ hồ sơ dở để chẩn đoán, bắt đầu lại bằng ID mới.
+
+**Phân tích ngoại tuyến** chính lượt đó, sau khi EXE đóng.
+
+```powershell
+$analysisA = 'analysis-' + [guid]::NewGuid().ToString('N')
+& $py $run frame-analyze --session $sessionA --analysis-id $analysisA
+$codeA = $LASTEXITCODE
+$reportA = "$ev/results/$idA/$analysisA/frame"
+if ($codeA -notin 0,1) { throw "Xem $sessionA/derived/$analysisA va $reportA" }
+Import-Csv "$reportA/summary.csv" | Format-List session_id,analysis_id,configuration,flags,solver,eligible,reason,frame_ms,fps,p99_ms
+Invoke-Item "$reportA/dashboard.html"
+```
+
+### 11.3. Một lượt F = 111
+
+Giữ nguyên máy, build, driver, nguồn điện, `timing` và `path` như A. Dùng biến từ §11.1. Nếu đo F độc lập, không cần chạy A trước. Mở đúng EXE sau khi đã đối chiếu plan F.
+
+```powershell
+$idF = 'af-f-' + [guid]::NewGuid().ToString('N')
+$sessionF = "benchmarks/results/$idF"
+& $py $run frame-prepare --variant development --config F --mode timing --scene path --build $afBuild --session $sessionF @afDriverArgs
+if ($LASTEXITCODE) { throw "Kiem tra plan F: $sessionF" }
+$planF = Get-Content -LiteralPath "$sessionF/plan.json" -Raw -Encoding utf8 | ConvertFrom-Json
+$planF | Format-List schema,variant,target,build_id,checkout_sha,dirty_paths,camera_path,runtime
+$planF.settings
+$planF.machine
+if ($planF.schema -cne 'manual-frame-v3' -or $planF.target -cne 'BlackHole3D' -or
+    $planF.settings.configuration -cne 'F' -or $planF.settings.flags -cne '111' -or
+    $planF.camera_path -cne 'path-v1' -or $planF.runtime -ne $afBin) { throw 'Sai plan F' }
+```
+
+Tại **READY**, kiểm tiêu đề `F 111`, nhấn **F8**, để ứng dụng tự chạy đường camera như với A. Nhấn **F9** chỉ khi **READY TO SAVE**.
+
+```powershell
+$absoluteF = (Resolve-Path $sessionF).Path
+Push-Location $afBin
+try {
+    & .\BlackHole3D.exe --manual-frame $absoluteF
+    $exitF = $LASTEXITCODE
+} finally { Pop-Location }
+if ($exitF) { throw "Phien F khong hoan tat: $sessionF/raw/frame" }
+```
+
+Chấm lượt F, đọc báo cáo và xem các khung sát ranh giới LOD.
+
+```powershell
+$analysisF = 'analysis-' + [guid]::NewGuid().ToString('N')
+& $py $run frame-analyze --session $sessionF --analysis-id $analysisF
+$codeF = $LASTEXITCODE
+$reportF = "$ev/results/$idF/$analysisF/frame"
+if ($codeF -notin 0,1) { throw "Xem $sessionF/derived/$analysisF va $reportF" }
+Import-Csv "$reportF/summary.csv" | Format-List session_id,analysis_id,configuration,flags,solver,eligible,reason,frame_ms,fps,p99_ms
+Import-Csv "$reportF/frames.csv" | Where-Object { [int]$_.frame -in 89,90,149,150,209,210,269,270 } |
+    Format-Table frame,azimuth,moving,lod_level,compute_width,compute_height,groups_x,groups_y
+Invoke-Item "$reportF/dashboard.html"
+```
+
+### 11.4. Các lượt B–E, profile, workload và đường camera
+
+[Ba cờ](../../src/blackhole-evaluation/configs/af.json) theo thứ tự thích nghi, dừng sớm, LOD. Dùng một nhãn cho **mỗi** lần gọi `frame-prepare` và ID mới, không sửa plan đã tạo. Ngoài A và F:
+
+| Tham số | Flags | Solver | Dừng sớm | LOD |
+|---|---|---|---|---|
+| `--config B` | `100` | B3 DP5(4) | Tắt | Tắt |
+| `--config C` | `010` | B2 DP5 | Bật | Tắt |
+| `--config D` | `110` | B3 DP5(4) | Bật | Tắt |
+| `--config E` | `011` | B2 DP5 | Bật | Bật |
+
+Ví dụ chuẩn bị **một lượt** E workload. Đổi ba biến đầu cho lần khác; không lặp tự động. Chạy từng khối riêng như A và F.
+
+```powershell
+$config = 'E'
+$mode = 'workload'
+$scene = 'path'
+$id = 'af-' + $config + '-' + [guid]::NewGuid().ToString('N')
+$session = "benchmarks/results/$id"
+& $py $run frame-prepare --variant development --config $config --mode $mode --scene $scene --build $afBuild --session $session @afDriverArgs
+if ($LASTEXITCODE) { throw "Kiem tra $session" }
+$plan = Get-Content "$session/plan.json" -Raw -Encoding utf8 | ConvertFrom-Json
+$plan.settings
+if ($plan.target -cne 'BlackHole3D' -or $plan.settings.configuration -cne $config -or
+    $plan.mode -cne $mode -or $plan.scene -cne $scene) { throw 'Sai plan' }
+```
+
+```powershell
+$fullSession = (Resolve-Path $session).Path
+Push-Location $afBin
+try {
+    & .\BlackHole3D.exe --manual-frame $fullSession
+    $exitCode = $LASTEXITCODE
+} finally { Pop-Location }
+if ($exitCode) { throw "Kiem tra $session/raw/frame" }
+```
+
+Sau F8/F9, chạy [§8](#analysis) với chính `$id` và `$session` vừa chọn. Adapter tự chọn `--variant development` sau khi xác minh; không dùng lệnh B2 trực tiếp. Các tên tệp và nguyên tắc giữ ticket, raw, chữ ký ở §8 áp dụng nguyên vẹn cho v3.
+
+- **`static`**: không tác động camera, cả sáu cấu hình luôn dùng 200 × 150. **`path`**: hai khoảng chuyển động 90–149, 210–269; mỗi bước đổi góc ±1/128 rad. E/F tính 100 × 75 = 7.500 tia, 7 × 5 nhóm trong hai khoảng này, phục hồi ngay ở khung 150 và 270. A–D vẫn tính 200 × 150 = 30.000 tia, 13 × 10 nhóm. Cửa sổ và framebuffer 800 × 600 không đổi. Cả hai cảnh so sánh theo đúng đường camera đã ghi.
+- **`camera`**: kéo trái theo chiều ngang khi RECORDING, không dùng để xếp hạng. Giữ chuột đứng yên không làm giảm lưới; nếu không có một khung đổi góc nào trong lượt kéo tay, lượt bị đánh dấu `NO_CAMERA_MOTION`.
+- **`timing`**: chỉ xếp hạng khi `eligible=True`. Một mẫu bao từ ngay trước xóa khung đến sau swap và poll. Không có dump, đọc SSBO từng tia hoặc query GPU. Lấy FPS từ tổng thời gian và P99 theo hạng 297/300, không gộp khung của nhiều lượt. `POWER_UNVERIFIED`, `MANUAL_CAMERA_PATH`, `VSYNC_UNVERIFIED` hoặc `CLOCK_RESOLUTION` chỉ dùng chẩn đoán.
+- **`profile`**: đọc ba cặp timestamp theo [§7.1](#queries); để chạy khối kiểm ở đó, đặt `$target = 'BlackHole3D'`, `$raw = "$session/raw/frame"`. Xem số mẫu hợp lệ và lý do từng ô thiếu. Không thay ô thiếu bằng 0, không cộng CPU với GPU, không suy FPS.
+- **`workload`**: đọc `P, M, accepted, rejected, rhs, sphere_tests, errors, budget` và `stop_*` mỗi khung. P phải bằng số tia GPU đã ghi = rộng × cao, M = 2. A/C/E có 6 RHS/bước nhận, không từ chối; B/D/F có 7 RHS/bước nhận và chi phí riêng cho bước loại. Bước lỗi dở dang chỉ tính số lần đã gọi. Các chỉ số toàn lượt là **Σaccepted / ΣP** và **Σrhs / ΣP** trên 300 khung chính, không lấy trung bình các tỷ số khung. `distribution.csv` ghi riêng histogram bước nhận và RHS theo tia, mỗi histogram có tổng số tia bằng ΣP. Đây là lượt có đọc lại SSBO; không so thời gian với timing.
+
+**Sự cố:** nếu sai nhãn, `FRAME_STAGE`, `AF_STAGE`, `AF_STALE_EXE` hoặc lỗi UBO, kiểm lại toàn bộ bản dựng và thư mục runtime. UBO của bản phát triển lần lượt là 144, 16, 528 byte. Kiểm `af_configuration`, `flags`, `shader_camera`, `shader_controller` trong `startup.txt`. `FRAME_PATH`, `FRAME_WINDOW` hoặc `FRAME_RAYS`: đối chiếu từng khung và lưới; không sửa CSV. Thiếu chữ ký, sai hash, ticket đã tiêu thụ: giữ hồ sơ lỗi và dùng ID mới. Exit code 0 của phân tích chỉ xác nhận phạm vi báo cáo; xem `eligible` và lý do. Tổng hợp theo [khối A–F](#af-batch).
+
+### 11.5. Đo tài nguyên bằng lượt riêng
+
+1. Chạy riêng từng cấu hình cần khảo sát; ghi ID phiên nếu có, PID, tên GPU, driver, nguồn điện, cảnh và lúc bắt đầu/kết thúc. Dùng Performance Monitor (hoặc công cụ tương đương) ghi log theo thời gian, ví dụ mỗi giây. Khởi động ghi trước khi chuyển focus sang ứng dụng; không Alt+Tab giữa lượt. Nếu công cụ lấy quá ít mẫu trong 300 khung, ghi rõ hạn chế, không nội suy.
+2. Với Windows, ghép PID bằng `Process → ID Process`; lấy `% Processor Time`, `Working Set - Private` và `Private Bytes` riêng. Nếu bộ đếm CPU có thể vượt 100%, ghi rõ chuẩn hóa theo số CPU logic hay giữ đơn vị của công cụ. Không đồng nhất dung lượng cam kết với RAM cư trú.
+3. Chọn `GPU Engine → Utilization Percentage` đúng PID, adapter và engine (3D/compute); không cộng mù các phần trăm. Xem `GPU Process Memory → Dedicated Usage` và `Shared Usage` riêng, đặc biệt trên iGPU. Dung lượng chia sẻ không phải VRAM chuyên dụng và có thể đã nằm trong RAM. Nếu không có bộ đếm phù hợp, ghi **CHƯA ĐO** cùng lý do.
+4. Đối chiếu UTC với `events.csv`, lưu tệp giám sát tách khỏi raw đã ký, ghi rõ kỳ lấy mẫu và đơn vị. Không dùng lượt gắn profiler làm timing chính; tắt công cụ trước khi đo thời gian.
+
+**Ước tính theoretical, không phải RAM/VRAM đo được:** hai texture RGBA8 cấp trước chiếm (30.000 + 7.500) × 4 = 150.000 byte. Workload cấp SSBO tối đa 30.000 × 32 = 960.000 byte, kiểm ảnh cấp tối đa 30.000 × 16 = 480.000 byte trong lượt khác. LOD giảm số phần tử sử dụng chứ không thu hồi các vùng đã cấp. Trace có 96 + 16 byte mỗi dòng, kể cả dòng gốc; không nhân chi phí trace với P của toàn ảnh. Các con số chưa gồm căn chỉnh driver, framebuffer, lưới, bộ đệm CPU hay chi phí trình điều khiển. Số tia, bước thử, RHS và số vật thể ảnh hưởng đến công việc khác nhau; không suy speedup từ P. Khi quét riêng P hoặc M để khảo sát khả năng mở rộng, lưu thành thí nghiệm khác, không nhập vào các khối A–F.
+
+<a id="af-batch"></a>
+
+## 12. Chọn và ghép các khối A–F
+
+**Kế hoạch, chưa phải số đo.** Với từng cảnh `static` và `path`, đề xuất ít nhất năm khối
+timing cùng máy, nguồn, driver, build và camera. Mỗi khối gồm sáu lượt riêng theo thứ tự
+**ABCDEF → BCDEFA → CDEFAB → DEFABC → EFABCD**. Có thể bắt đầu ở vị trí khác rồi xoay
+trái một ký tự mỗi khối. Không chỉnh thời gian, lược lượt chậm hoặc tự ghép cặp bù. Mỗi
+lượt phải có F8/F9 thật. Nếu thu hỏng, ghi lý do vào nhật ký và dùng ID mới; không sửa raw.
+Có thể đưa lượt hoàn chỉnh nhưng `eligible=false` vào danh sách: báo cáo giữ lý do loại.
+Không đưa snapshot, profile, workload hay kéo chuột vào khối timing.
+
+Sau §11, từ **gốc repo**, khởi tạo một lần:
+
+```powershell
+$ev = 'src/blackhole-evaluation'
+$members = @()
+$blocks = @()
+```
+
+Chạy khối sau **mỗi lần chọn một khối đã thu**. Đây là chọn tệp ngoại tuyến, không khởi
+động EXE. Nhập sáu cặp ID theo thời gian F8 thật, không phải thời gian phân tích.
+
+```powershell
+$chosenBlock = @()
+$chosenEntries = @()
+foreach ($slot in 1..6) {
+    $sid = Read-Host "Session ID $slot"
+    $aid = Read-Host "Analysis ID $slot"
+    $path = "$ev/results/$sid/$aid/frame/batch_entry.json"
+    $entry = Get-Content -LiteralPath $path -Raw -Encoding utf8 -ErrorAction Stop | ConvertFrom-Json
+    if ($entry.session_id -cne $sid -or $entry.analysis_id -cne $aid -or
+        $entry.command -cne 'frame' -or $entry.variant -cne 'development' -or
+        $sid -in $members.session_id -or $sid -in $chosenBlock) { throw 'Sai ho so hoac trung phien' }
+    $chosenBlock += $sid
+    $chosenEntries += $entry
+}
+$blocks += ,$chosenBlock
+$members += $chosenEntries
+```
+
+Có thể bổ sung từng phiên chẩn đoán cùng build để truy sai số trong bảng con (không thêm
+vào `$blocks`). Nếu chỉ tổng hợp chẩn đoán, để `$blocks` rỗng.
+
+```powershell
+$sid = Read-Host 'Session ID'
+$aid = Read-Host 'Analysis ID'
+$kind = Read-Host 'af (trace/anh) hoac frame (profile/workload)'
+if ($kind -notin 'af','frame') { throw 'Sai loai' }
+$entry = Get-Content -LiteralPath "$ev/results/$sid/$aid/$kind/batch_entry.json" -Raw -Encoding utf8 -ErrorAction Stop | ConvertFrom-Json
+if ($entry.variant -cne 'development' -or $entry.command -cne $kind -or
+    $entry.session_id -cne $sid -or $entry.analysis_id -cne $aid -or $sid -in $members.session_id) { throw 'Sai ho so' }
+$members += $entry
+```
+
+Kiểm lựa chọn rồi chạy một lần. Không chọn tự động dữ liệu mới nhất.
+
+```powershell
+$members | Format-Table session_id,analysis_id,variant,command
+if (-not $members.Count) { throw 'Chua chon phien' }
+$batchId = 'af-' + [guid]::NewGuid().ToString('N')
+$batchPath = "$ev/inputs/$batchId.json"
+if (Test-Path -LiteralPath $batchPath) { throw 'Can ID moi' }
+@{batch_id=$batchId; sessions=$members; blocks=$blocks} | ConvertTo-Json -Depth 8 |
+    Set-Content -LiteralPath $batchPath -Encoding utf8
+& $py "$ev/blackhole_evaluation.py" batch --batch "inputs/$batchId.json" --out "results/$batchId"
+$code = $LASTEXITCODE
+if ($code -notin 0,1) { throw 'Sai ho so: xem dashboard, index va thu tu F8/F9' }
+$out = "$ev/results/$batchId"
+Invoke-Item "$out/dashboard.html"
+Import-Csv "$out/batch.csv" | Select-Object -First 10 | Format-Table
+if (Test-Path "$out/speedups.csv") {
+    Import-Csv "$out/speedups.csv" | Format-Table scene,pair,pairs,excluded,median,minimum,maximum,status
+    Import-Csv "$out/pairs.csv" | Where-Object reason | Format-Table block,pair,control,candidate,reason
+}
+```
+
+Đọc `summary.csv` cho từng lượt, `groups.csv` cho từng cấu hình, `pairs.csv` cho ID hai bên,
+`speedups.csv` cho trung vị và min–max từng cặp. Thiếu năm cặp thì **CHƯA ĐỦ CẶP**, không
+phải lỗi số học. Xem `batch.csv` và dashboard con để kiểm tra sai số, ảnh và số mẫu.
+A/B, C/D, E/F đo Adaptive; A/C, B/D đo dừng sớm; C/E, D/F đo LOD **khi đã bật dừng sớm**;
+A/F đo tổng hợp. Tỷ số là `frame_ms` bên trái chia bên phải, không chia hai trung vị.
+`AF_BLOCK_ORDER`, `AF_BLOCK_ROTATION`, `AF_BLOCK_UTC`: kiểm thứ tự đã chọn và giờ F8/F9;
+`CONDITIONS_MISMATCH`: cặp không cùng điều kiện. Không sửa dấu thời gian để hợp thức hóa.
