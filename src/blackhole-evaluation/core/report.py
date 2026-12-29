@@ -126,7 +126,8 @@ def frame_sections(data, section):
     rows = [dict(dict.fromkeys(("frame_ms", "fps", "p99_ms")), **r) for r in runs]
     for row in rows:
         row["group"] = row["conditions"][:12]
-    body = table(rows, dict(session_id="Phiên", scene="Cảnh", mode="Chế độ", group="Điều kiện",
+    body = table(rows, dict(session_id="Phiên", target="Target", scene="Cảnh", mode="Chế độ",
+                            gpu_scope="Phạm vi GPU", group="Điều kiện",
                             samples="Khung", changed_frames="Đổi góc", frame_ms="frame_ms (ms)",
                             fps="fps (khung/s)", p99_ms="p99_ms (ms)", status="Trạng thái", reason="Lý do"))
     body += ('<p>Thời gian vòng render gồm swap và poll. FPS tính từ tổng thời gian 300 khung chính.'
@@ -137,13 +138,17 @@ def frame_sections(data, section):
         body += '<p>'+escape(f'{run["machine"]} · {run["gpu"]} · {run["variant"]}/{run["configuration"]}'
                              f' · {run["solver"]} · h = {run["h"]} · VRR {run["vrr"] or "chưa rõ"}')+'</p>'
         body += '<p>Nguồn <code>'+escape(run["raw_manifest"])+'</code></p>'
+        body += '<p>Build <code>'+escape(run["build_id"])+'</code></p>'
         body += ('<p><a href="frames.csv">360 khung</a> · <a href="metrics.csv">Chỉ số</a>'
                  ' · <a href="batch_entry.json">Mục chọn cho batch</a></p>')
         body += table(data["frame_metrics"], dict(metric="Chỉ số", value="Giá trị", unit="Đơn vị",
                                                    samples="Số mẫu", reason="Ghi chú"))
         if run["mode"] == "profile":
-            body += ('<p>CPU gửi lệnh và GPU thực thi có thể chồng lấn. Đọc từng cột riêng.'
-                     ' Timestamp thiếu được bỏ trống và loại khỏi số mẫu của công đoạn đó.</p>')
+            body += ('<p>CPU đo cả hàm, có thể gồm chi phí phát query. GPU chỉ đặt mốc sát'
+                     ' glDrawElements, glDispatchCompute và glDrawArrays; khoảng đo vẫn chịu ảnh hưởng'
+                     ' của phụ thuộc và lịch thực thi. Không cộng CPU với GPU hoặc thay cho timing.</p>'
+                     '<p>Timestamp thiếu hoặc không hợp lệ được bỏ trống, không tính vào số mẫu'
+                     ' của công đoạn đó. Không so tốc độ với lượt replay B0/B1.</p>')
         if run["mode"] == "workload":
             body += ('<p>P là số tia thực, M là số cầu. sphere_tests đếm ứng viên được xét.'
                      ' RHS gồm cả bước lỗi dở dang. budget đếm tia hết ngân sách.</p>')
@@ -151,7 +156,7 @@ def frame_sections(data, section):
     section("Đo tay toàn khung · B2/A", body)
     if "frame_groups" in data:
         groups = [dict(g, group=g["conditions"][:12]) for g in data["frame_groups"]]
-        body = table(groups, dict(group="Điều kiện", scene="Cảnh", runs="Lượt", metric="Chỉ số",
+        body = table(groups, dict(group="Điều kiện", target="Target", scene="Cảnh", runs="Lượt", metric="Chỉ số",
                                   unit="Đơn vị", median="Trung vị", minimum="Min", maximum="Max",
                                   status="Trạng thái"))
         if groups:
@@ -180,7 +185,8 @@ def html(data):
     if "frame_runs" in data:
         frame_sections(data, section)
     if "batch" in data:
-        body = table(data["batch"], dict(session_id="Phiên", case="Nhóm", samples="Số mẫu",
+        body = table(data["batch"], dict(session_id="Phiên", target="Target", gpu_scope="Phạm vi GPU",
+                     case="Nhóm", samples="Số mẫu",
                      metric="Chỉ số", value="Giá trị", status="Phép kiểm", reason="Ghi chú"))
         if any(row["command"] != "frame" for row in data["batch"]):
             body += ('<p>XYZ theo rₛ shader. Kết quả vật lý xét đồng thời các tiêu chí trong báo cáo con.'
@@ -192,7 +198,8 @@ def html(data):
     if "b2" in data:
         result = data["b2"]
         raw = m["experiment"]["raw"]
-        body = "<p>"+escape(raw["gl_renderer"]+" · "+m["session_id"]+" / "+m["analysis_id"])+"</p>"
+        body = "<p>"+escape(raw["target"]+" · "+raw["gl_renderer"]+" · "+m["session_id"]+" / "+m["analysis_id"])+"</p>"
+        body += "<p>Build CMake <code>"+escape(raw["frame_id"])+"</code></p>"
         body += table(result["groups"], dict(case="Tia", h="h", checkpoints="Mốc", max_xyz="ΔXYZ (rₛ)",
                       max_angle="Δ góc (rad)", max_exact="Giải tích", max_N="max |N|", max_dE="max |ΔE|",
                       max_dLz="max |ΔLz|", max_dL="max |ΔL|", accepted="Nhận", rejected="Loại",

@@ -1,6 +1,8 @@
 """Isolated reader tests. No renderer, raw session or published experiment."""
 import argparse
+from contextlib import redirect_stderr
 from copy import deepcopy
+from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -9,6 +11,7 @@ from unittest.mock import patch
 import blackhole_evaluation as cli
 from core import frame, provenance
 from core.files import ROOT, digest, read_csv, read_json, write_csv, write_json
+from core.targets import B2_TARGET, FRAME_SCHEMA, GPU_SCOPE
 
 FIELDS = dict(azimuth="0", elevation="1.57", radius="10", changed_frames="0", gl_renderer="unit test",
               swap_requested="0", swap_error="0", swap_first="0", swap_last="0", glfw_error="0")
@@ -16,7 +19,7 @@ META = dict(session_id="isolated", capture_id="unit", variant="B2", mode="timing
             settings=dict(configuration="A", solver="DP5", h=1/32, maxSteps=8192, atol=None, rtol=None,
                           h_min=None, h_max=None, adaptiveEnabled=False,
                           earlyTerminationEnabled=False, lodEnabled=False),
-            capture_mode="manual", source="renderer", schema="manual-frame-v1",
+            capture_mode="manual", source="renderer", schema=FRAME_SCHEMA, target=B2_TARGET, gpu_scope="none",
             driver_override={"vrr": "off"}, machine={"machine_id": "unit"}, build_id="unit",
             checkout_sha="unit", runtime_hash={}, shader_sha256="unit", utc="1970-01-01T00:00:00+00:00")
 
@@ -36,10 +39,38 @@ def actions():
 
 class ManualReader(unittest.TestCase):
     def test_no_fixture_replay_trace_or_relabel(self):
+        frame.check_source(META)
+        frame.check_source(dict(META, mode="profile", gpu_scope=GPU_SCOPE))
         for change in (dict(variant="B3"), dict(capture_mode="replay"), dict(source="fixture"),
+                       dict(schema="manual-frame-v1"), dict(target="BlackHole3D"),
+                       dict(mode="profile"), dict(gpu_scope=GPU_SCOPE),
                        dict(source="gpu"), dict(mode="trace"), dict(settings={"configuration": "B"})):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 frame.check_source(dict(META, **change))
+
+    def test_cli_declines_unimplemented_b3(self):
+        for command in ("frame", "b2", "compare"):
+            args = ["blackhole_evaluation.py", command, "--variant", "B3"]
+            args += ["--csv", "x", "--test-only"] if command == "compare" else ["--experiment", "x"]
+            with patch("sys.argv", args), redirect_stderr(StringIO()), self.assertRaises(SystemExit) as error:
+                cli.parse_args()
+            self.assertEqual(error.exception.code, 2)
+
+    def test_startup_uses_archived_fixed_host_target_and_scope(self):
+        meta = dict(META, mode="profile", gpu_scope=GPU_SCOPE,
+                    build_files={"source/src/fixed_step_dp5/black_hole.cpp": {"sha256": "fixed"},
+                                 "source/src/black_hole.cpp": {"sha256": "development"}})
+        fields = dict(capture_id="unit", mode="profile", scene="static", build_id="unit",
+                      target=B2_TARGET, gpu_scope=GPU_SCOPE, host_sha256="fixed",
+                      image=f"{FRAME_SCHEMA}/{B2_TARGET}/Release/unit")
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            for key, replacement in (("target", "BlackHole3D"), ("gpu_scope", "whole_function"),
+                                     ("image", "manual-frame-v1/Release/unit"), ("host_sha256", "development")):
+                changed = dict(fields, **{key: replacement})
+                (folder/"startup.txt").write_text("".join(f"{k}={v}\n" for k, v in changed.items()))
+                with self.assertRaisesRegex(ValueError, "FRAME_STARTUP "+key):
+                    frame.startup(folder, meta)
 
     def test_edges_and_order(self):
         events = actions()
@@ -95,8 +126,10 @@ class ManualReader(unittest.TestCase):
                    for i in range(360) for stage in ("grid", "compute", "quad")]
         queries[-1].update(available="1", elapsed_ns="123", start_ns="10", read_frame="360", reason="")
         frame.attach_gpu(rows, queries)
-        run, metrics = frame.summarize(rows, dict(META, mode="profile"), FIELDS, 1, 0)
+        run, metrics = frame.summarize(rows, dict(META, mode="profile", gpu_scope=GPU_SCOPE), FIELDS, 1, 0)
         self.assertNotIn("fps", run)
+        self.assertEqual(run["gpu_quad_ns_samples"], 1)
+        self.assertEqual(run["gpu_compute_ns_reason"], "GPU_PENDING")
         gpu = {m["metric"]: m for m in metrics}
         self.assertIsNone(gpu["gpu_compute_ns"]["value"])
         self.assertEqual(gpu["gpu_compute_ns"]["reason"], "GPU_PENDING")
@@ -115,6 +148,10 @@ class ManualReader(unittest.TestCase):
         self.assertEqual((first["runs"], first["median"], first["maximum"]), (5, 3, 999))
         with self.assertRaisesRegex(ValueError, "DUPLICATE_CAPTURE"):
             frame.groups([base, dict(base, analysis_id="another")])
+        for change in (dict(schema="manual-frame-v1"), dict(target="BlackHole3D"),
+                       dict(gpu_scope=GPU_SCOPE), dict(variant="B3")):
+            with self.assertRaises(ValueError):
+                frame.groups([base, dict(base, capture_id="other", **change)])
 
     def test_batch_rechecks_index_and_rejects_duplicate_session(self):
         adapter = provenance.frame_adapter()
@@ -155,11 +192,51 @@ class ManualReader(unittest.TestCase):
             out = folder/"report"
             self.assertEqual(cli.run_report(args, out)[0], 0)
             self.assertEqual(read_csv(out/"summary.csv")[0]["samples"], "300")
+            for filename in ("frames.csv", "summary.csv", "metrics.csv"):
+                row = read_csv(out/filename)[0]
+                self.assertEqual((row["target"], row["gpu_scope"]), (B2_TARGET, "none"))
+            self.assertIn(B2_TARGET, (out/"dashboard.html").read_text(encoding="utf-8"))
             self.assertEqual(set(read_json(out/"batch_entry.json")), {"command", "variant", "session_id",
                               "analysis_id", "checkout_sha", "index_sha256"})
             write_csv(folder/"frames.csv", samples()[:-1])
             self.assertEqual(cli.run_report(args, folder/"bad")[0], 2)
             self.assertFalse((folder/"bad/batch_entry.json").exists())
+
+    def test_profile_report_counts_only_scored_available_intervals(self):
+        """Use the real query reader and exporter, without creating any raw evidence."""
+        meta = dict(META, mode="profile", gpu_scope=GPU_SCOPE)
+        fields = dict(FIELDS, gpu_scope=GPU_SCOPE, counter_bits="64")
+        rows = samples()
+        for row in rows:
+            del row["frame_ns"]
+            row.update(dict.fromkeys(frame.CPU, 20), rebuilt=0)
+        pairs = [dict(frame=i, stage=stage, start_ns=100, stop_ns=102, elapsed_ns=2,
+                      available=1, read_frame=min(i+8, 360), reason="")
+                 for i in range(360) for stage in ("grid", "compute", "quad")]
+        for i in (0, 60):
+            pairs[3*i].update(start_ns="", stop_ns="", elapsed_ns="", available=0,
+                              read_frame="", reason="GPU_PENDING")
+        with TemporaryDirectory() as tmp, patch.object(provenance, "manual_frame", return_value=meta), \
+                patch.object(frame, "startup", return_value=fields):
+            folder = Path(tmp)
+            write_csv(folder/"frames.csv", rows)
+            write_csv(folder/"events.csv", actions())
+            write_csv(folder/"queries.csv", pairs)
+            write_csv(folder/"clock.csv", [dict(before=1, after=1)]*10000)
+            manifest = dict(command="frame", variant="B2", session_id="isolated", analysis_id="unit",
+                            checkout_sha="unit", index_sha256="unit", experiment={"raw_manifest": "test-only"},
+                            scope="test", protocol="test", python="", platform="")
+            data = dict(manifest=manifest, issues=[], status="test")
+            output = folder/"report"
+            output.mkdir()
+            frame.evaluate(folder/"experiment.json", None, data, output, None)
+            self.assertIn(GPU_SCOPE, cli.report.html(data))
+            stats = read_csv(output/"summary.csv")[0]
+            self.assertEqual(stats["gpu_grid_ns_samples"], "299")
+            self.assertEqual(stats["gpu_grid_ns_reason"], "GPU_PENDING")
+            self.assertNotIn("fps", stats)
+            self.assertEqual(read_csv(output/"frames.csv")[60]["gpu_grid_ns"], "")
+            self.assertTrue(all(m["gpu_scope"] == GPU_SCOPE for m in read_csv(output/"metrics.csv")))
 
     def test_batch_report_separates_five_timings_and_workload(self):
         """Exercise common CSV/HTML output without creating any renderer evidence."""

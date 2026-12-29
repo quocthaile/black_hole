@@ -93,7 +93,9 @@ public:
             check(bool(std::getline(ticket, line)) && !line.empty(), "Incomplete frame ticket");
             return line;
         };
-        check(field() == "manual-frame-v1" && field() == plan.id, "Session mismatch");
+        // Same field order as frame_capture.ticket(). Reject a mismatched
+        // target or scope before consuming the key or creating any raw files.
+        check(field() == "manual-frame-v2" && field() == plan.id, "Session mismatch");
         plan.hash = field();
         check(plan.hash == hexHash(readFile(session / "plan.json")), "PLAN_HASH");
         plan.capture = field();
@@ -102,17 +104,20 @@ public:
         check(std::regex_match(plan.capture, std::regex("[0-9a-f]{32}")) &&
               (plan.mode == "timing" || plan.mode == "profile" || plan.mode == "workload") &&
               (plan.scene == "static" || plan.scene == "camera"), "Frame configuration");
+        check(field() == BLACK_HOLE_VARIANT && field() == BLACK_HOLE_TARGET, "Wrong target: " BLACK_HOLE_TARGET);
+        check(field() == (plan.mode == "profile" ? b1bench::gpuScope : "none"), "GPU scope mismatch");
         check(field() == BLACK_HOLE_FRAME_ID && std::string(BLACK_HOLE_CONFIG) == "Release" &&
-              sizeof(void*) == 8, "Rebuild BlackHole3D x64 Release");
+              sizeof(void*) == 8, "Rebuild " BLACK_HOLE_TARGET " x64 Release");
         char computer[MAX_COMPUTERNAME_LENGTH + 1]{};
         DWORD length = sizeof(computer);
         check(GetComputerNameA(computer, &length) && _stricmp(computer, field().c_str()) == 0, "Machine changed");
         auto bin = fs::u8path(field());
-        check(fs::equivalent(bin, fs::current_path()) &&
-              fs::equivalent(bin / "BlackHole3D.exe", modulePath(nullptr)) &&
+        constexpr auto executable = BLACK_HOLE_TARGET ".exe";
+        check(bin.filename() == BLACK_HOLE_TARGET && fs::equivalent(bin, fs::current_path()) &&
+              fs::equivalent(bin / executable, modulePath(nullptr)) &&
               fs::equivalent(bin / "glew32.dll", modulePath(L"glew32.dll")) &&
               fs::equivalent(bin / "glfw3.dll", modulePath(L"glfw3.dll")), "Wrong runtime directory or DLL");
-        for (auto name : {"BlackHole3D.exe", "glew32.dll", "glfw3.dll",
+        for (auto name : {executable, "glew32.dll", "glfw3.dll",
                           "geodesic.comp", "grid.vert", "grid.frag"})
             check(field() == hexHash(readFile(bin / name)), std::string("Runtime changed: ") + name);
         auto blob = readFile(session / "ready.key");
@@ -139,7 +144,10 @@ public:
         auto raw = plan.session / "raw/frame";
         check(fs::create_directory(raw / "loaded"), "Existing loaded directory");
         std::ostringstream manifest;
-        manifest << R"({"schema":"manual-frame-v1","source":"renderer","capture_mode":"manual",)"
+        manifest << R"({"schema":"manual-frame-v2","source":"renderer","capture_mode":"manual",)"
+                 << R"("variant":")" << BLACK_HOLE_VARIANT << R"(","target":")" << BLACK_HOLE_TARGET
+                 << R"(","build_id":")" << BLACK_HOLE_FRAME_ID
+                 << R"(","gpu_scope":")" << (plan.mode == "profile" ? b1bench::gpuScope : "none") << "\","
                  << R"("session_id":")" << plan.id << R"(","capture_id":")" << plan.capture
                  << R"(","mode":")" << plan.mode << R"(","scene":")" << plan.scene
                  << R"(","status":")" << (state.confirmed && state.failure.empty() ? "OK" : "INCOMPLETE")

@@ -2,7 +2,7 @@
 
 ### Build Process
 
-The configure preset creates the Visual Studio build tree and runs dependency discovery. In vcpkg manifest mode, configuration also resolves and installs the declared packages. Choose a build configuration and build any of the three executable targets independently. Each target stages three GLSL source files beside its executable. OpenGL compiles them at runtime.
+The configure preset creates the Visual Studio build tree and runs dependency discovery. In vcpkg manifest mode, configuration also resolves and installs the declared packages. Choose a build configuration and build any of the four simulation targets independently. Each target stages three GLSL source files beside its executable. OpenGL compiles them at runtime.
 
 ```mermaid
 flowchart TD
@@ -26,6 +26,9 @@ flowchart TD
     N -->|"Development"| O["BlackHole3D"]
     N -->|"B0"| P["BlackHole3D_baseline"]
     N -->|"B1"| Q["BlackHole3D_cpu_hotpath"]
+    N -->|"B2"| B2["BlackHole3D_fixed_step_dp5"]
+    B2 --> B2S["Stage shaders from src/fixed_step_dp5/"]
+    B2S --> V
     O --> R["Stage shaders from shaders/"]
     P --> S["Stage shaders from src/baseline/"]
     Q --> T["Stage shaders from src/cpu_hotpath/"]
@@ -69,6 +72,7 @@ flowchart TD
 
     subgraph Runtime_assets
         S["Development shaders in shaders/"]
+        DP["B2 shaders in src/fixed_step_dp5/"]
         Y["B1 shaders in src/cpu_hotpath/"]
         T["B0: src/baseline/geodesic.comp, grid.vert, grid.frag"]
         U["CMake shader staging rules"]
@@ -76,6 +80,7 @@ flowchart TD
     end
 
     subgraph Application_targets
+        B2["BlackHole3D_fixed_step_dp5"]
         W["BlackHole3D"]
         X["BlackHole3D_baseline"]
         Z["BlackHole3D_cpu_hotpath"]
@@ -105,6 +110,10 @@ flowchart TD
     R --> W
     R --> X
     R --> Z
+    R --> B2
+    DP --> U
+    U --> B2
+    B2 --> V
     B --> U
     S --> U
     T --> U
@@ -117,9 +126,10 @@ flowchart TD
     Z --> V
 ```
 
-See the [target and shader paths](../README.md#executables-and-runtime-assets).
-The development target still uses the B1 Euler shader. The proposed B1 solver
-is described in [B1 design notes](../design/B1_design.md).
+See the [four targets and shader paths](../../README.md#versions).
+The [frozen B2 solver](../design/B2_design.md) and development target currently
+use fixed-step DP5. The default Visual Studio startup target is still BlackHole3D.
+Select BlackHole3D_fixed_step_dp5 explicitly for B2; do not substitute the development executable.
 
 ### Build Configuration Summary
 

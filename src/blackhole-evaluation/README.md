@@ -17,9 +17,9 @@ Xem [kiến trúc, công thức](THIET_KE.md), [schema, đơn vị, ví dụ](DU
 | `benchmark` | Một cảnh, hồ sơ B0/B1 cùng cấu hình | So lưới, ma trận, ảnh; kiểm ghép cặp; chỉ tổng hợp FPS, frame time, P99 và speedup khi phạm vi hợp lệ | Đã kiểm validation và tái đọc phiên cũ; [timing](core/timing.py), [test adapter](../../benchmarks/b1/tests/test_protocol.py). Không công bố timing mới |
 | `euler --variant B0` | Phiên riêng của `B0_euler` | Sai lệch tích phân theo RHS lịch sử và sai lệch toàn mô hình theo R0 | [Collector](../../benchmarks/b1/euler/capture.hpp), [phân tích](core/euler.py), [test](tests/test_euler.py) |
 | `batch --batch` | Danh sách phiên chỉ định, ID phân tích, SHA checkout và hash index | Kiểm lại raw và tổng hợp từng phép đo một lần | [Kiểm nguồn](core/provenance.py) |
-| `b2 --variant B2` | `BlackHole3D` cấu hình A, trace theo bước ở h và h/2 | Sai số tại 83 mốc, giao đầu trên năm ca riêng và điều kiện khóa h | [Collector](../../benchmarks/b1/b2_capture.py), [bộ đọc](core/b2.py), [kiểm thử](tests/test_b2.py) |
-| `frame --variant B2` | Phiên đo tay F8/F9 trên `BlackHole3D` Release | Timing toàn khung, profile CPU/GPU hoặc workload theo lượt riêng | [Hướng dẫn đo tay và batch](../../docs/benckmark/HUONG_DAN_DO_TAY_B2_B3.md) · [bộ đọc](core/frame.py) |
-| `compare --test-only` | CSV B2 hoặc B3, 8 biến tại 83 mốc λ | Thử bộ đọc XYZ, góc, trạng thái và bất biến | [Fixture](tests/test_evaluation.py). Chưa tích hợp B3 |
+| `b2 --variant B2` | `BlackHole3D_fixed_step_dp5` cấu hình A, trace theo bước ở h và h/2 | Sai số tại 83 mốc, giao đầu trên năm ca riêng và điều kiện khóa h | [Collector](../../benchmarks/b1/b2_capture.py), [bộ đọc](core/b2.py), [kiểm thử](tests/test_b2.py) |
+| `frame --variant B2` | Phiên đo tay F8/F9 trên `BlackHole3D_fixed_step_dp5` Release | Timing toàn khung, profile CPU/GPU hoặc workload theo lượt riêng | [Hướng dẫn đo tay và batch](../../docs/benckmark/HUONG_DAN_DO_TAY_B2_B3.md) · [bộ đọc](core/frame.py) |
+| `compare --test-only` | CSV thử B2, 8 biến tại 83 mốc λ | Thử bộ đọc XYZ, góc, trạng thái và bất biến | [Fixture](tests/test_evaluation.py). Chưa tích hợp B3 |
 
 ## Cài đặt và chạy độc lập
 
@@ -125,13 +125,17 @@ Xem [quy ước Euler](DU_LIEU.md#euler). `euler-analyze` gọi CLI `euler --var
 
 ## B2 · Corrected Fixed-step DP5 trên Windows
 
-Từ gốc checkout có B2, dùng MSVC x64, OpenGL 4.3 và môi trường Python ở trên. Target `BlackHole3D` mặc định chạy cấu hình A. `--adaptiveEnabled 0 --earlyTerminationEnabled 0 --lodEnabled 0` chọn tường minh cùng cấu hình. EXE từ chối giá trị bật vì các cấu hình B–F chưa triển khai. Lệnh thu độc lập với `prepare` và tùy chọn build B1.
+**Chốt nguồn không phải nghiệm thu số đo.** [Bốn tệp B2](../fixed_step_dp5/) tách khỏi `BlackHole3D` phát triển. Không hoán đổi EXE, shader, dự án hoặc hồ sơ driver giữa hai target. [Manifest nguồn](../../benchmarks/b1/b2_snapshot.json) kiểm tên tệp và SHA-256 sau chuẩn hóa CRLF → LF, không phải `b2_lock.json` do kiểm định h sinh ra.
+
+Từ gốc checkout có B2, dùng MSVC x64, OpenGL 4.3 và môi trường Python ở trên. Target `BlackHole3D_fixed_step_dp5` mặc định chạy cấu hình A. `--adaptiveEnabled 0 --earlyTerminationEnabled 0 --lodEnabled 0` chọn tường minh cùng cấu hình. EXE từ chối giá trị bật vì các cấu hình B–F chưa triển khai. Lệnh thu độc lập với `prepare` và tùy chọn build B1.
 
 ```powershell
+python benchmarks/b1/check_b2.py --check
+if ($LASTEXITCODE) { throw 'Snapshot B2' }
 $build = 'build/b2-release'
 cmake --preset msvc-vs2026 -B $build
 if ($LASTEXITCODE) { throw 'Configure' }
-cmake --build $build --config Release --target BlackHole3D
+cmake --build $build --config Release --target BlackHole3D_fixed_step_dp5
 if ($LASTEXITCODE) { throw 'Build' }
 python benchmarks/b1/generate.py --check
 if ($LASTEXITCODE) { throw 'Snapshot B0/B1' }
@@ -150,7 +154,21 @@ if (Test-Path -LiteralPath "$report/b2_lock.json") { Get-Content -LiteralPath "$
 
 Mở `$report/dashboard.html`. [Data Protocol B2](DU_LIEU.md#b2) mô tả quy tắc chọn h và giới hạn kết luận. Để chấm lại bản sao đã xác minh, dùng `python src/blackhole-evaluation/blackhole_evaluation.py b2 --variant B2 --experiment "inputs/$b2Id/$b2Analysis/b2/experiment.json"`. Để tạo bản sao mới từ raw, chạy lại `b2-analyze` với ID phân tích mới.
 
-Có thể kiểm tra một khung hình bằng `.\BlackHole3D.exe --snapshot frame.ppm` trong thư mục EXE. Để chạy cả kiểm thử GPU từ gốc repo, đặt `$env:B2_GL_TESTS='1'`, `$env:B2_TEST_BUILD='build/b2-release'` rồi chạy bộ kiểm thử bên dưới. Các ca kiểm thử dùng thư mục tạm riêng.
+Có thể kiểm tra một khung hình bằng `.\BlackHole3D_fixed_step_dp5.exe --snapshot frame.ppm` trong thư mục EXE. Để chạy cả kiểm thử GPU từ gốc repo, đặt `$env:B2_GL_TESTS='1'`, `$env:B2_TEST_BUILD='build/b2-release'` rồi chạy bộ kiểm thử công cụ mà không đặt lại biến này về 0. Các ca kiểm thử dùng thư mục tạm riêng.
+
+<a id="frame"></a>
+
+## Toàn khung B2/A · CHƯA ĐO – chờ người dùng thực hiện trên Windows
+
+Làm theo [hướng dẫn PowerShell từ build đến xác minh query](../../docs/benckmark/HUONG_DAN_DO_TAY_B2_B3.md).
+`run.py b2` ở trên **tự chạy trace**, không thu khung. Ngược lại, `run.py frame-prepare`
+chỉ chuẩn bị một phiên. Tự mở EXE B2 trong thư mục của nó, nhấn F8 và F9 đúng trạng thái
+rồi mới gọi `frame-analyze` với ID mới. Đầu vào và báo cáo nằm trong
+`inputs/<session>/<analysis>/frame/` và `results/<session>/<analysis>/frame/`.
+
+- Chạy `profile/static` trước: kiểm `target`, `gpu_scope=gl_command_v1`, 1.080 dòng query và số mẫu hợp lệ từng stage. CPU bọc toàn hàm, GPU chỉ bọc lệnh GL. [Quy tắc đọc](DU_LIEU.md#frame).
+- Chỉ `timing` có `eligible=True` đi vào thống kê tốc độ. `profile` và `workload` là lượt riêng, chỉ chẩn đoán. Mã 0 không thay thế việc đọc `status` và `reason`.
+- Dùng [hướng dẫn chọn từng batch_entry.json](../../docs/benckmark/HUONG_DAN_DO_TAY_B2_B3.md#batch) để tổng hợp. Không gộp với replay B0/B1 hay hồ sơ cũ. Đọc lại dữ liệu cũ bằng đúng checkout lúc thu, không gán phạm vi hoặc target mới.
 
 <a id="batch"></a>
 
@@ -202,7 +220,7 @@ if ($LASTEXITCODE) { throw 'Xem dashboard của cảnh static' }
 ```
 
 Khi đã có checkpoint ngoài theo [hợp đồng B2/B3](DU_LIEU.md#2-dữ-liệu-b2b3), dùng
-`compare --test-only --variant B2 --csv inputs/b2/checkpoints.csv` hoặc thay cả variant và nguồn bằng B3.
+`compare --test-only --variant B2 --csv inputs/b2/checkpoints.csv`. B3 chưa được nhận.
 [Template](examples/checkpoints.template.csv) chỉ là định dạng. Không có dữ liệu thực thì ghi NOT RUN.
 
 ## Đọc kết quả và truy vết
@@ -215,8 +233,13 @@ Khi đã có checkpoint ngoài theo [hợp đồng B2/B3](DU_LIEU.md#2-dữ-li�
 ## Kiểm thử phần mềm và tương thích
 
 ```powershell
-python -m unittest discover -s src/blackhole-evaluation -v
-if ($LASTEXITCODE) { throw 'Test công cụ' }
+$env:B1_GL_TESTS = '0'
+$env:B2_GL_TESTS = '0'
+Push-Location 'src/blackhole-evaluation'
+try {
+    python -m unittest discover -s tests -v
+    if ($LASTEXITCODE) { throw 'Test công cụ' }
+} finally { Pop-Location }
 python -m unittest discover -s benchmarks/b1/tests -v
 if ($LASTEXITCODE) { throw 'Test giao thức' }
 ```

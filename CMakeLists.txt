@@ -5,7 +5,7 @@ project(BlackHoleSim LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-# Load the graphics libraries shared by all three targets.
+# Shared by all simulation targets and the optional B0/B1 probes.
 find_package(OpenGL REQUIRED)
 find_package(GLEW CONFIG REQUIRED)
 find_package(glfw3 CONFIG REQUIRED)
@@ -51,38 +51,48 @@ add_black_hole_shaders(BlackHole3D_baseline src/baseline)
 add_black_hole_executable(BlackHole3D_cpu_hotpath src/cpu_hotpath/black_hole.cpp)
 add_black_hole_shaders(BlackHole3D_cpu_hotpath src/cpu_hotpath)
 
-# Active development: keep the original target name for tools and presets.
-add_black_hole_executable(BlackHole3D src/black_hole.cpp)
-add_black_hole_shaders(BlackHole3D shaders)
-# Bind trace captures to the host source even in a locally modified checkout.
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS src/black_hole.cpp)
-file(SHA256 "${CMAKE_CURRENT_SOURCE_DIR}/src/black_hole.cpp" BLACK_HOLE_HOST_SHA256)
-target_compile_definitions(BlackHole3D PRIVATE
-    BLACK_HOLE_HOST_SHA256="${BLACK_HOLE_HOST_SHA256}" BLACK_HOLE_CONFIG="$<CONFIG>")
+# The snapshot and development host share instrumentation, not source files.
+function(add_dp5_target target host shader_dir)
+    add_black_hole_executable(${target} ${host})
+    add_black_hole_shaders(${target} ${shader_dir})
+    target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/b1")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${host}")
+    file(SHA256 "${CMAKE_CURRENT_SOURCE_DIR}/${host}" host_hash)
+    target_compile_definitions(${target} PRIVATE BLACK_HOLE_TARGET="${target}"
+        BLACK_HOLE_HOST_SHA256="${host_hash}" BLACK_HOLE_CONFIG="$<CONFIG>")
+    if(NOT (MSVC AND WIN32))
+        return()
+    endif()
 
-# The manual collector lives on the development target. A changed header,
-# protocol or shader must invalidate even an incremental Release build.
-if(MSVC AND WIN32)
+    # Mirror b2_build.py: target, then one sorted path:digest per line.
+    # Even byte-identical hosts must not accept each other's session tickets.
     file(GLOB frame_headers CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}"
         "benchmarks/b1/frame/*.hpp")
-    set(frame_inputs ${frame_headers} src/black_hole.cpp CMakeLists.txt
+    set(frame_inputs ${frame_headers} ${host} CMakeLists.txt
         benchmarks/b1/startup.hpp benchmarks/b1/preflight.hpp benchmarks/b1/gpu.hpp
         benchmarks/b1/protocol.json src/blackhole-evaluation/configs/protocol.json
-        src/blackhole-evaluation/configs/b2.json shaders/geodesic.comp shaders/grid.vert shaders/grid.frag)
+        src/blackhole-evaluation/configs/b2.json
+        ${shader_dir}/geodesic.comp ${shader_dir}/grid.vert ${shader_dir}/grid.frag)
     list(SORT frame_inputs)
-    set(frame_hashes "")
+    set(frame_hashes "${target}\n")
     foreach(source IN LISTS frame_inputs)
         set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${source}")
         file(SHA256 "${CMAKE_CURRENT_SOURCE_DIR}/${source}" hash)
-        string(APPEND frame_hashes "${hash}")
+        string(APPEND frame_hashes "${source}:${hash}\n")
     endforeach()
     string(SHA256 frame_id "${frame_hashes}")
     file(READ "benchmarks/b1/protocol.json" protocol)
     string(JSON calibration GET "${protocol}" calibration_samples)
-    target_compile_definitions(BlackHole3D PRIVATE BLACK_HOLE_FRAME_ID="${frame_id}"
+    target_compile_definitions(${target} PRIVATE BLACK_HOLE_FRAME_ID="${frame_id}"
         BLACK_HOLE_REPO="${CMAKE_CURRENT_SOURCE_DIR}" B1_CALIBRATION=${calibration} NOMINMAX)
-    target_link_libraries(BlackHole3D PRIVATE bcrypt)
-endif()
+    target_link_libraries(${target} PRIVATE bcrypt)
+endfunction()
+
+add_dp5_target(BlackHole3D_fixed_step_dp5 src/fixed_step_dp5/black_hole.cpp src/fixed_step_dp5)
+target_compile_definitions(BlackHole3D_fixed_step_dp5 PRIVATE BLACK_HOLE_VARIANT="B2")
+# Keep this as the startup target. Future B3 work belongs here, not in B2.
+add_dp5_target(BlackHole3D src/black_hole.cpp shaders)
+target_compile_definitions(BlackHole3D PRIVATE BLACK_HOLE_VARIANT="development")
 
 option(BLACK_HOLE_B1_BENCHMARK "Build instrumented copies of the frozen snapshots" OFF)
 if(BLACK_HOLE_B1_BENCHMARK)

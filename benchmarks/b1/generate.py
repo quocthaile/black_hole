@@ -159,15 +159,17 @@ def transform(source, variant):
             return code
         change(scope, rf"glBufferData\(GL_{target}_BUFFER,[^;]+;", upload)
 
-    for scope, cmd, stage in [(draw, "glDrawElements", 0),
-                              ("    void dispatchCompute(", "glDispatchCompute", 1),
-                              ("    void drawFullScreenQuad(", "glDrawArrays", 2)]:
+    # The same stage hooks as B2: no setup or memory barrier inside an interval.
+    for scope, cmd, stage in [(draw, "glDrawElements", "grid"),
+                              ("    void dispatchCompute(", "glDispatchCompute", "compute"),
+                              ("    void drawFullScreenQuad(", "glDrawArrays", "quad")]:
         def query(call):
             check = ""
-            if stage == 1:
+            if stage == "compute":
                 check = guard("VALIDATION", "b1bench::dispatch(cw, ch, groupsX, groupsY);")
-            return (check + guard("PROFILE", f"b1bench::stamp({stage}, 0);") + call
-                    + guard("PROFILE", f"b1bench::stamp({stage}, 1);"))
+            args = f"b1bench::current, b1bench::GpuStage::{stage}"
+            return (check + guard("PROFILE", f"b1bench::gpuBegin({args});") + call
+                    + guard("PROFILE", f"b1bench::gpuEnd({args});"))
         change(scope, cmd + r"\([^;]+;", query)
 
     main = "int main()"

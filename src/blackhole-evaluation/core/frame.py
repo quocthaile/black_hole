@@ -7,6 +7,7 @@ import math
 from . import b2, provenance, timing
 from .files import PROTOCOL, number, read_csv, read_json, require, write_csv, write_json
 from .initial_protocol import seal
+from .targets import B2_SOURCE, B2_TARGET, FRAME_SCHEMA, GPU_SCOPE, GPU_STAGES
 
 PROTOCOL_DATA = read_json(PROTOCOL, strict=True)
 WARMUP = PROTOCOL_DATA["warmup"]
@@ -15,18 +16,21 @@ MIN_RUNS = 5
 COMMON = ("frame warmup width height fb_width fb_height compute_width compute_height "
           "azimuth elevation radius horizontal_moves gravity event_flags").split()
 CPU = "objects_ns grid_ns matrix_ns draw_grid_ns dispatch_cpu_ns quad_cpu_ns swap_ns poll_ns".split()
-GPU = ["gpu_grid_ns", "gpu_compute_ns", "gpu_quad_ns"]
+GPU = [f"gpu_{stage}_ns" for stage in GPU_STAGES]
 WORK = "P M accepted rejected rhs sphere_tests errors budget".split()
 COLUMNS = {"timing": ["frame_ns"], "profile": [*CPU, "rebuilt"], "workload": WORK}
 METRICS = {"frame_ms": "ms/khung", "fps": "khung/s", "p99_ms": "ms"}
 
 
 def check_source(meta):
+    require(meta["schema"] == FRAME_SCHEMA, "FRAME_SCHEMA: phân tích hồ sơ cũ ở checkout đã thu")
+    require(meta["target"] == B2_TARGET, "FRAME_TARGET")
     require(meta["variant"] == "B2" and meta["settings"]["configuration"] == "A"
             and all(meta["settings"][k] is False for k in b2.FLAGS), "FRAME_VARIANT")
     require(meta["source"] == "renderer" and meta["capture_mode"] == "manual"
-            and meta["schema"] == "manual-frame-v1" and meta["scene"] in ("static", "camera")
+            and meta["scene"] in ("static", "camera")
             and meta["mode"] in COLUMNS, "FRAME_SOURCE")
+    require(meta["gpu_scope"] == (GPU_SCOPE if meta["mode"] == "profile" else "none"), "FRAME_GPU_SCOPE")
 
 
 def check_events(rows, prepared):
@@ -39,20 +43,18 @@ def check_events(rows, prepared):
 
 def startup(folder, meta):
     """Validate actual launch parameters against the archived host and shader contract."""
-    fields = {}
-    for line in (folder/"startup.txt").read_text(encoding="utf-8").splitlines():
-        key, value = line.split("=", 1)
-        require(key not in fields, "FRAME_DUPLICATE "+key)
-        fields[key] = value
-    expected = {k: meta[k] for k in ("capture_id", "mode", "scene", "build_id")}
-    expected.update(image=f'{meta["schema"]}/Release/{meta["build_id"]}',
-                    host_sha256=meta["build_files"]["source/src/black_hole.cpp"]["sha256"],
+    fields = provenance.frame_adapter().evidence.startup_fields(folder)
+    expected = {k: meta[k] for k in ("capture_id", "mode", "scene", "build_id", "target", "gpu_scope")}
+    host = f"source/{B2_SOURCE.as_posix()}/black_hole.cpp"
+    expected.update(image=f'{meta["schema"]}/{meta["target"]}/Release/{meta["build_id"]}',
+                    host_sha256=meta["build_files"][host]["sha256"],
                     configuration="Release", window="800,600", framebuffer="800,600", viewport="0,0,800,600",
                     compute="200,150", local_size="16,16,1", steady="1", double_buffer="1",
                     ubo1="112,112", ubo2="16,16", ubo3="528,528", objects="3", fov_deg="60",
                     gravity="0", event_flags="0", gl_error="0", glfw_error="0", shader_spheres="2")
     for key, value in expected.items():
-        require(fields[key] == value, f"FRAME_STARTUP {key}={fields[key]}")
+        require(fields.get(key) == value, f"FRAME_STARTUP {key}={fields.get(key)}")
+    require(("counter_bits" in fields) == (meta["mode"] == "profile"), "FRAME_QUERY_MODE")
     for key in (*b2.FLAGS, "h", "captureRadius", "escapeRadius", "maxSteps", "maxObjects"):
         require(number(fields[key]) == b2.SPEC[key], "FRAME_SETTING "+key)
     controls = [b2.SPEC[k] for k in ("h", "maxSteps", "captureRadius", "escapeRadius")]
@@ -119,14 +121,12 @@ def validate(rows, mode, scene, fields):
 
 
 def attach_gpu(rows, queries):
-    """Map delayed reads back to the issuing frame. Preserve absent values and reasons."""
+    """The shared reader already validated each pair; map by issue, not read frame."""
     for query in queries:
         i = int(query["frame"])
         key = "gpu_"+query["stage"]+"_ns"
         value = None
         if query["available"] == "1":
-            require(i < int(query["read_frame"]) <= FRAMES and not query["reason"]
-                    and int(query["start_ns"]) >= 0, "FRAME_GPU_DELAY")
             value = int(query["elapsed_ns"])
         rows[i][key] = value
         rows[i][key+"_reason"] = query["reason"]
@@ -142,11 +142,13 @@ def summarize(rows, meta, fields, floor, changed):
     reasons = [] if verified else ["VSYNC_UNVERIFIED"]
     if not driver:
         reasons.append("Thiếu bằng chứng driver")
-    conditions = seal([meta["build_id"], meta["runtime_hash"], meta["checkout_sha"], meta["machine"],
+    conditions = seal([meta["schema"], meta["target"], meta["gpu_scope"], meta["build_id"],
+                       meta["runtime_hash"], meta["checkout_sha"], meta["machine"],
                        meta["variant"], meta["settings"], meta["shader_sha256"], meta["scene"], mode,
                        driver and driver["vrr"], {k: v for k, v in fields.items()
                        if k not in ("capture_id", "changed_frames", "counter_bits")}])
     run = dict(session_id=meta["session_id"], capture_id=meta["capture_id"], variant=meta["variant"],
+               schema=meta["schema"], target=meta["target"], gpu_scope=meta["gpu_scope"],
                mode=mode, scene=meta["scene"], samples=len(scored), changed_frames=changed,
                conditions=conditions, machine=meta["machine"]["machine_id"], gpu=fields["gl_renderer"],
                build_id=meta["build_id"], vrr=driver["vrr"] if driver else None, vsync_verified=verified,
@@ -175,6 +177,11 @@ def summarize(rows, meta, fields, floor, changed):
             if key.endswith("_per_ray"):
                 unit = "bước/tia" if key == "steps_per_ray" else "RHS/tia"
             metrics.append(dict(metric=key, value=value, unit=unit, samples=len(values), reason=note))
+            if key in GPU:
+                run[key+"_samples"] = len(values)
+                run[key+"_reason"] = note
+    for metric in metrics:
+        metric.update(target=run["target"], build_id=run["build_id"], gpu_scope=run["gpu_scope"])
     run.update({m["metric"]: m["value"] for m in metrics})
     run["units"] = ", ".join(m["metric"]+" ("+m["unit"]+")" for m in metrics)
     run.update(eligible=mode == "timing" and not reasons, reason=" · ".join(reasons),
@@ -194,7 +201,7 @@ def evaluate(config, track, data, out, batch):
     evidence = provenance.frame_adapter().evidence
     calibration = evidence.calibration(folder)
     if meta["mode"] == "profile":
-        attach_gpu(rows, evidence.query_intervals(folder))
+        attach_gpu(rows, evidence.query_intervals(folder, fields))
     run, metrics = summarize(rows, meta, fields, calibration["floor_ns"], changed)
     run.update(analysis_id=manifest["analysis_id"], raw_manifest=manifest["experiment"]["raw_manifest"],
                report="dashboard.html")
@@ -204,7 +211,8 @@ def evaluate(config, track, data, out, batch):
         data["issues"].append(run["reason"])
     # A detailed row remains interpretable when exported separately from the manifest.
     for row in rows:
-        row.update(variant=meta["variant"])
+        row.update(variant=meta["variant"], target=meta["target"], build_id=meta["build_id"],
+                   gpu_scope=meta["gpu_scope"])
         for key in ("configuration", "solver", *b2.FLAGS, "h", "atol", "rtol", "h_min", "h_max", "maxSteps"):
             row[key] = meta["settings"][key]
     write_csv(out/"frames.csv", rows)
@@ -223,6 +231,9 @@ def groups(runs):
     for run in runs:
         require(run["capture_id"] not in seen, "DUPLICATE_CAPTURE")
         seen.add(run["capture_id"])
+        require(run["schema"] == FRAME_SCHEMA and run["variant"] == "B2"
+                and run["target"] == B2_TARGET and run["mode"] in COLUMNS, "FRAME_GROUP_SOURCE")
+        require(run["gpu_scope"] == (GPU_SCOPE if run["mode"] == "profile" else "none"), "FRAME_GPU_SCOPE")
         if run["mode"] == "timing" and run["eligible"]:
             by_condition[run["conditions"]].append(run)
     result = []
@@ -231,6 +242,8 @@ def groups(runs):
         for metric, unit in METRICS.items():
             values = [r[metric] for r in group]
             result.append(dict(conditions=key, scene=group[0]["scene"], variant=group[0]["variant"],
+                               target=group[0]["target"], build_id=group[0]["build_id"],
+                               gpu_scope=group[0]["gpu_scope"],
                                metric=metric, unit=unit, runs=len(values),
                                status="ĐỦ LƯỢT" if ready else "CHƯA ĐỦ LƯỢT",
                                median=median(values) if ready else None,

@@ -183,8 +183,8 @@ If `builtin-baseline` is removed, selection may depend on the configured registr
 | `builtin-baseline` | Dependency version management |
 | B0 | Historical simulation implementation |
 | B1 | CPU Hot Path Optimization snapshot |
-| B2 | Corrected Fixed-step DP5 in `BlackHole3D` |
-| B3 | Planned Adaptive Geodesic Marching |
+| B2 | Corrected Fixed-step DP5 snapshot in `BlackHole3D_fixed_step_dp5` |
+| B3 | Planned Adaptive Geodesic Marching in the development target `BlackHole3D` |
 
 These concepts are independent. Updating simulation source code does not automatically require updating `builtin-baseline`.
 

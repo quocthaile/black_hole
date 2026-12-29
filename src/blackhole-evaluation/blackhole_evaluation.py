@@ -30,7 +30,7 @@ def parse_args():
     parser.add_argument("--experiment", help="benchmark, initial, euler, b2, frame • đường dẫn tới experiment.json")
     parser.add_argument("--batch", help="Danh sách phiên và SHA-256 của index.json trong inputs/")
     parser.add_argument("--test-only", action="store_true", help="Chỉ thử bộ đọc, loại khỏi đợt đo")
-    parser.add_argument("--variant", choices=("B0", "B2", "B3"), help="initial/euler B0, b2/frame B2, compare B2 hoặc B3")
+    parser.add_argument("--variant", choices=("B0", "B2"), help="initial/euler B0, b2/frame/compare B2")
     parser.add_argument("--csv", help="compare • tệp mốc chung")
     parser.add_argument("--out", help="Thư mục mới trong results/, ví dụ results/lan-01")
     a = parser.parse_args()
@@ -50,8 +50,8 @@ def parse_args():
         if a.variant != variant or a.csv:
             parser.error(f"{a.command} cần --variant {variant} và không dùng --csv")
     elif a.command == "compare":
-        if a.variant not in ("B2", "B3") or not a.csv or not a.test_only:
-            parser.error("CSV rời chỉ dùng cho compare --test-only --variant B2 hoặc B3 --csv <tệp>")
+        if a.variant != "B2" or not a.csv or not a.test_only:
+            parser.error("CSV rời chỉ dùng cho compare --test-only --variant B2 --csv <tệp>")
     elif a.variant or a.csv:
         parser.error("Chỉ initial, euler, b2, frame và compare dùng --variant. Chỉ compare dùng --csv")
     return a
@@ -190,6 +190,7 @@ def evaluate_batch(args, batch, out, data):
             raw = source.get("raw", {})
             info = dict(batch_id=batch["batch_id"], **entry, scene=scene,
                         raw=source.get("raw_manifest", source.get("raw_session")),
+                        target=raw.get("target", raw.get("run_id")), gpu_scope=raw.get("gpu_scope"),
                         capture_id=raw.get("capture_id", source.get("validation_id")),
                         config_sha256=raw.get("build_id", source.get("config_sha256")),
                         report=(target/"dashboard.html").relative_to(out).as_posix(), reason="")

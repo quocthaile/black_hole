@@ -23,7 +23,8 @@
 #define M_PI 3.14159265358979323846
 #endif
 using Clock = std::chrono::high_resolution_clock;
-#include "../benchmarks/b1/startup.hpp"
+#include "startup.hpp"
+#include "gpu.hpp"
 #ifndef B1_CALIBRATION
 #define B1_CALIBRATION 10000
 #endif
@@ -468,7 +469,7 @@ struct Engine
         glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
         glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
         glfwWindowHint(GLFW_VISIBLE, hidden ? GLFW_FALSE : GLFW_TRUE);
-        window = glfwCreateWindow(WIDTH, HEIGHT, "Black Hole", nullptr, nullptr);
+        window = glfwCreateWindow(WIDTH, HEIGHT, BLACK_HOLE_TARGET, nullptr, nullptr);
         if (!window)
         {
             std::cerr << "Failed to create GLFW window\n";
@@ -636,7 +637,7 @@ struct Engine
     }
 
     // Update the camera matrix every frame and draw all grid lines in one call.
-    void drawGrid(const glm::mat4 &viewProj)
+    void drawGrid(const glm::mat4 &viewProj, const b1bench::Sample *gpu)
     {
         glUseProgram(gridShaderProgram);
         glUniformMatrix4fv(gridViewProjLocation, 1, GL_FALSE, glm::value_ptr(viewProj));
@@ -646,13 +647,15 @@ struct Engine
         glEnable(GL_BLEND);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
+        b1bench::gpuBegin(gpu, b1bench::GpuStage::grid);
         glDrawElements(GL_LINES, gridIndexCount, GL_UNSIGNED_INT, 0);
+        b1bench::gpuEnd(gpu, b1bench::GpuStage::grid);
 
         glBindVertexArray(0);
         glEnable(GL_DEPTH_TEST);
     }
     // Sample the compute output texture and blend it over the previously drawn grid.
-    void drawFullScreenQuad()
+    void drawFullScreenQuad(const b1bench::Sample *gpu)
     {
         glUseProgram(shaderProgram); // fragment + vertex shader
         glBindVertexArray(quadVAO);
@@ -661,8 +664,10 @@ struct Engine
         glBindTexture(GL_TEXTURE_2D, texture);
         glUniform1i(glGetUniformLocation(shaderProgram, "screenTexture"), 0);
 
-        glDisable(GL_DEPTH_TEST);              // draw as background
-        glDrawArrays(GL_TRIANGLES, 0, 6); // 2 triangles
+        glDisable(GL_DEPTH_TEST); // draw as background
+        b1bench::gpuBegin(gpu, b1bench::GpuStage::quad);
+        glDrawArrays(GL_TRIANGLES, 0, 6);
+        b1bench::gpuEnd(gpu, b1bench::GpuStage::quad);
         glEnable(GL_DEPTH_TEST);
     }
     // Build the embedded GLSL 330 screen pass and return its program handle.
@@ -830,7 +835,8 @@ struct Engine
     }
     // The fixed image is allocated once by QuadVAO. Trace uses one invocation
     // of the linked render program and a separate readback barrier.
-    void dispatchCompute(const Camera &cam, const gpu_geodesic::TraceCase *test = nullptr)
+    void dispatchCompute(const Camera &cam, const gpu_geodesic::TraceCase *test,
+                         const b1bench::Sample *gpu)
     {
         glUseProgram(computeProgram);
         uploadCameraUBO(cam, test);
@@ -847,7 +853,10 @@ struct Engine
 
         GLuint groupsX = (COMPUTE_WIDTH + groupSize[0] - 1) / groupSize[0];
         GLuint groupsY = (COMPUTE_HEIGHT + groupSize[1] - 1) / groupSize[1];
+        // Measure only the full image command, not UBO uploads, trace or the barrier.
+        b1bench::gpuBegin(gpu, b1bench::GpuStage::compute);
         glDispatchCompute(groupsX, groupsY, 1);
+        b1bench::gpuEnd(gpu, b1bench::GpuStage::compute);
         // The quad samples the image with texture() after imageStore.
         glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT | GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
     }
@@ -930,6 +939,10 @@ struct Engine
         shader << computeSource << std::flush;
         std::ofstream info(folder / "startup.txt");
         info << "capture_id=" << captureId << "\nconfiguration=" << BLACK_HOLE_CONFIG
+             << "\ntarget=" << BLACK_HOLE_TARGET
+#ifdef BLACK_HOLE_FRAME_ID
+             << "\nbuild_id=" << BLACK_HOLE_FRAME_ID
+#endif
              << "\nhost_sha256=" << BLACK_HOLE_HOST_SHA256
              << "\ngl_renderer=" << glGetString(GL_RENDERER)
              << "\ngl_version=" << glGetString(GL_VERSION)
@@ -958,7 +971,7 @@ struct Engine
             glBufferData(GL_SHADER_STORAGE_BUFFER, (test.settings.maxSteps + 1) * sizeof(TraceRecord),
                          nullptr, GL_STREAM_READ);
             if (glGetError() != GL_NO_ERROR) throw std::runtime_error("Cannot allocate trace buffer");
-            dispatchCompute(camera, &test);
+            dispatchCompute(camera, &test, nullptr);
             writeTrace(output, test, history);
             ++cases;
         }
@@ -1024,7 +1037,7 @@ struct Engine
         glfwPollEvents();
     };
 };
-#include "../benchmarks/b1/frame/capture.hpp"
+#include "frame/capture.hpp"
 
 // Route GLFW events to the shared Camera through the window user pointer.
 void setupCameraCallbacks(GLFWwindow *window)
@@ -1067,9 +1080,9 @@ void setupCameraCallbacks(GLFWwindow *window)
 
 int main(int argc, char **argv) try
 {
-    constexpr auto usage = "Usage: BlackHole3D [--trace directory capture_id | --snapshot frame.ppm | "
+    constexpr auto usage = "Usage: " BLACK_HOLE_TARGET " [--trace directory capture_id | --snapshot frame.ppm | "
                            "--manual-frame absolute_session_path]\n"
-                           "Manual B2/A Release: F8 start, F9 save after READY TO SAVE, Esc abort.\n";
+                           "Manual Release (matching target only): F8 start, F9 save after READY TO SAVE, Esc abort.\n";
     if (argc == 2 && std::string(argv[1]) == "--help")
     {
         std::cout << usage;
@@ -1083,7 +1096,7 @@ int main(int argc, char **argv) try
         capture.open(argv[2]);
     }
     gpu_geodesic::Settings controls;
-    // Reserve the three independent switches on the development executable.
+    // Reserve the three independent switches without changing the fixed-step model.
     // Until B3 is implemented, reject unsupported modes before creating a context.
     while (argc > 2)
     {
@@ -1131,6 +1144,8 @@ int main(int argc, char **argv) try
         }
         auto *sample = capture.enabled ? capture.begin(engine) : nullptr;
         auto *profile = sample && capture.plan.mode == "profile" ? &sample->cpu : nullptr;
+        // READY renders normally but is not a sample. Never reuse the previous frame's ID.
+        const auto *gpu = profile ? &profile->gpu : nullptr;
         const bool timing = sample && capture.plan.mode == "timing";
         b1bench::Timer::time_point frameStart;
         if (timing) frameStart = b1bench::Timer::now();
@@ -1200,22 +1215,23 @@ int main(int argc, char **argv) try
         if (profile)
         {
             profile->matrix = profile->end();
-            profile->gpuBegin(0);
+            // CPU time includes the whole helper, including query submission.
+            profile->begin();
         }
-        engine.drawGrid(viewProj);
-        if (profile) profile->gpuEnd(0, profile->drawGrid);
+        engine.drawGrid(viewProj, gpu);
+        if (profile) profile->drawGrid = profile->end();
 
         // ---------- RUN RAYTRACER ------------- //
         glViewport(0, 0, engine.WIDTH, engine.HEIGHT);
-        if (profile) profile->gpuBegin(1);
-        engine.dispatchCompute(camera);
+        if (profile) profile->begin();
+        engine.dispatchCompute(camera, nullptr, gpu);
         if (profile)
         {
-            profile->gpuEnd(1, profile->dispatch);
-            profile->gpuBegin(2);
+            profile->dispatch = profile->end();
+            profile->begin();
         }
-        engine.drawFullScreenQuad();
-        if (profile) profile->gpuEnd(2, profile->quad);
+        engine.drawFullScreenQuad(gpu);
+        if (profile) profile->quad = profile->end();
 
         if (snapshot)
         {

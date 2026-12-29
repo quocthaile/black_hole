@@ -7,6 +7,11 @@ file(GLOB b1_inputs CONFIGURE_DEPENDS "${b1_dir}/*.hpp" "${b1_dir}/generate.py"
 add_custom_target(b1_verify
     COMMAND Python3::Interpreter "${b1_dir}/generate.py" --check VERBATIM)
 
+# Opt in explicitly. Build only, in a fresh temporary tree, never run a renderer.
+add_custom_target(b2_build_check
+    COMMAND Python3::Interpreter "${b1_dir}/tests/check_build.py" "${CMAKE_COMMAND}"
+    USES_TERMINAL VERBATIM)
+
 function(add_b1_variant variant snapshot)
     set(output "${CMAKE_BINARY_DIR}/generated/b1/${variant}")
     set(products "${output}/measured.cpp" "${output}/changes.diff" "${output}/source.json")

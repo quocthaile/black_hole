@@ -105,7 +105,8 @@ class Sources(unittest.TestCase):
     def test_no_control_can_enter_main(self):
         rows, m = fixture(5)
         for field, value in (("role", "profile"), ("role", "negative"), ("trace", 1),
-                             ("mode", "validation"), ("target", "B1_negative_x")):
+                             ("mode", "validation"), ("target", "B1_negative_x"),
+                             ("gpu_queries", "on"), ("gpu_scope", evidence.GPU_SCOPE)):
             changed = copy.deepcopy(m)
             changed["runs"][0][field] = value
             with self.assertRaises(ValueError):
@@ -132,6 +133,22 @@ class Sources(unittest.TestCase):
             self.assertEqual(sum(j["role"] == role for j in jobs), n)
         pair = [j for j in jobs if j["pair_id"] == "static-2"]
         self.assertEqual([j["variant"] for j in evidence.replacement(pair)], ["B1", "B0"])
+        for job in jobs:
+            expected = "gl_command_v1" if job["mode"] == "profile" else None
+            self.assertEqual(job.get("gpu_scope"), expected)
+
+    def test_replay_branch_is_not_relaxed_on_b2(self):
+        with patch.object(evidence, "git", return_value=b"research/blackhole-b2-dp5\n"), \
+                self.assertRaisesRegex(ValueError, "Unexpected branch"):
+            evidence.fingerprint(None, [])
+        with TemporaryDirectory() as tmp, patch.object(evidence, "check_identity"):
+            session = Path(tmp)
+            plan = dict(session_id=session.name, schema_version="b1-v1", schedule=[],
+                        branch="research/blackhole-b2-dp5")
+            write_json(session/"plan.json", plan)
+            write_json(session/"index.json", dict(plan_sha256=digest(session/"plan.json")))
+            with self.assertRaisesRegex(ValueError, "PLAN_MISMATCH"):
+                evidence.load_plan(session)
 
     def test_primary_and_frame_only_stay_separate(self):
         _, index = replay_index("mass10")
@@ -323,7 +340,9 @@ class Timing(unittest.TestCase):
         job = evidence.job("static", "B1", "profile", gpu="on")
         with TemporaryDirectory() as tmp:
             path = Path(tmp)
-            rows = [dict(frame=i, stage=stage, elapsed_ns="", available=0, reason="GPU_PENDING")
+            (path/"startup.txt").write_text("target=B1_profile\ngpu=on\ngpu_scope=gl_command_v1\ncounter_bits=64\n")
+            rows = [dict(frame=i, stage=stage, start_ns="", stop_ns="", elapsed_ns="",
+                         available=0, read_frame="", reason="GPU_PENDING")
                     for i in range(360) for stage in ("grid", "compute", "quad")]
             write_csv(path/"queries.csv", rows)
             gpu = evidence.gpu_rows(path, job, replay_index("static")[1])

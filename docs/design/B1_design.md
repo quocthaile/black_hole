@@ -15,7 +15,7 @@ Target phát triển `BlackHole3D` không phải mốc đối chứng. Ở [d196
 
 B1 gọi [`rk4Step()`][euler] với một lần `geodesicRHS()` mỗi bước, tức Forward Euler. [`initGrid()`, `gridChanged()` và `generateGrid()`][grid] giữ lại dữ liệu grid giữa các frame. [Bản DP5 cũ][oldgrid] tạo lại cả vertex lẫn index trong `generateGrid()` mỗi frame. Vì vậy, giữ vòng lặp và phần grid của B1 khi chuyển phần tính tia. Chép đè toàn bộ `src/black_hole.cpp` từ bản thử nghiệm sẽ làm mất tối ưu này.
 
-Bộ M0 trong [bản lưu trước khi dọn][m0] đo `MsBetweenPresents` bằng PresentMon. `verify_baseline.py` kiểm tra cả 7 tệp B0 và 3 shader development, nên việc sửa shader để làm B2 cũng làm thay đổi kết quả kiểm tra. Dùng [lệnh Git kiểm tra riêng B0 và B1](../../README.md#checking-b0-and-b1) sau khi gỡ M0.
+Bộ M0 trong [bản lưu trước khi dọn][m0] đo `MsBetweenPresents` bằng PresentMon. `verify_baseline.py` kiểm tra cả 7 tệp B0 và 3 shader development, nên việc sửa shader để làm B2 cũng làm thay đổi kết quả kiểm tra. Dùng [lệnh kiểm tra các snapshot](../../README.md#checking-b0-and-b1) sau khi gỡ M0.
 
 ## 2. Từ pixel đến trạng thái ban đầu
 
@@ -155,9 +155,9 @@ Nghiệm chuẩn lấy $\mathbf v_0=\mathbf n_{\rm radial}+(\mathbf n-\mathbf n_
 
 ## 6. Thứ tự tích hợp đề xuất trong bản thiết kế
 
-**Cập nhật B2.** [Giao thức hiện hành](../../src/blackhole-evaluation/DU_LIEU.md#b2) và [lệnh chạy](../../src/blackhole-evaluation/README.md#b2) áp dụng cho `BlackHole3D` trên nhánh B2. Các tham số, layout và cú pháp trace của nguyên mẫu trong các mục trên chỉ áp dụng cho `d0861d4`.
+**Cập nhật B2.** [Giao thức hiện hành](../../src/blackhole-evaluation/DU_LIEU.md#b2) và [lệnh chạy](../../src/blackhole-evaluation/README.md#b2) áp dụng cho `BlackHole3D_fixed_step_dp5` trên nhánh B2. Các tham số, layout và cú pháp trace của nguyên mẫu trong các mục trên chỉ áp dụng cho `d0861d4`.
 
-1. Giữ `src/baseline/` và `src/cpu_hotpath/` làm hai mốc. Dùng `BlackHole3D` cho B2 trong tương lai. Giữ cơ chế cache grid, `gridViewProjLocation` và vòng lặp CPU hiện tại.
+1. Giữ `src/baseline/` và `src/cpu_hotpath/` làm hai mốc. B2 hiện ở `src/fixed_step_dp5/`; `BlackHole3D` dành cho phát triển B3. Giữ cơ chế cache grid, `gridViewProjLocation` và vòng lặp CPU hiện tại.
 2. Đồng bộ đơn vị, `CameraBlock`, `DiskBlock`, `ObjectsBlock` và shader. Xem riêng thay đổi kiểu tham số khối lượng `float` sang `double` trong `BlackHole`, giới hạn zoom và việc giữ tâm cố định khi bật `Gravity`. Ghi riêng các thay đổi có thể ảnh hưởng phép so sánh.
 3. Chuyển `initRay()`, `geodesicRHS()` và `dp5Step()`. Kiểm tra `tangent5`, `radial`, `circle`, rồi `inclined`. Sau đó kiểm tra event, điều kiện dừng và lỗi stage bằng trace.
 4. Chạy lại kiểm định, ghi commit, tham số, driver, sai số và số RHS. Giữ render thường tách khỏi trace. Chỉ đánh giá B3 sau khi xác định miền hoạt động và sai số của B2.

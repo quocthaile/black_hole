@@ -13,8 +13,15 @@ import subprocess
 from common import (B1, HERE, PROTOCOL, P, ROOT, SCENES, SOURCES, STAGES, SUITES,
                     digest, git, hash_bytes, identity, inventory, lf, read_csv, read_json,
                     require, timing, write_csv, write_json)
+from core.targets import GPU_SCOPE, GPU_STAGES
 import generate
 import replay
+
+
+# The same command-level query file is emitted by replay and manual profiles.
+QUERY_COLUMNS = "frame stage start_ns stop_ns elapsed_ns available read_frame reason".split()
+QUERY_DELAY = 8
+REPLAY_BRANCH = "research/bottleneck-corrected"
 
 
 def check_identity(meta):
@@ -85,7 +92,8 @@ def target_files(build, target):
     # failed incremental build. Both literals are emitted into the startup log.
     generated = read_json(build/"generated/b1"/variant/"source.json")
     image = exe.read_bytes()
-    require(generated["build_id"].encode() in image and target.encode() in image,
+    require(generated["build_id"].encode() in image and target.encode() in image
+            and (not target.endswith("_profile") or GPU_SCOPE.encode() in image),
             f"Rebuild stale or mislabeled binary {target}")
     shaders = generate.shaders(SOURCES[variant])
     staged = {}
@@ -106,11 +114,14 @@ def target_files(build, target):
 def collector():
     files = [HERE/name for name in ("run.py", "common.py", "generate.py", "replay.py",
                                     "evidence.py", "validation.py", "protocol.json", "targets.cmake")]
-    files.extend([*HERE.glob("*.hpp"), ROOT/"CMakeLists.txt", PROTOCOL])
+    files.extend([*HERE.glob("*.hpp"), ROOT/"CMakeLists.txt", PROTOCOL,
+                  ROOT/"src/blackhole-evaluation/core/targets.py"])
     return {p.relative_to(ROOT).as_posix(): digest(p) for p in files}
 
 
 def fingerprint(build, targets):
+    branch = git("branch", "--show-current").decode().strip()
+    require(branch == REPLAY_BRANCH, f"Unexpected branch {branch}")
     hashes = generate.verify()
     sources = {}
     for variant in SOURCES:
@@ -126,8 +137,6 @@ def fingerprint(build, targets):
         require(flag in cache, f"Missing {flag}")
     binaries = {target: target_files(build, target) for target in targets}
     require(len({identity(t["dll_sha256"]) for t in binaries.values()}) == 1, "DLL mismatch")
-    branch = git("branch", "--show-current").decode().strip()
-    require(branch == "research/bottleneck-corrected", f"Unexpected branch {branch}")
     return dict(repository="quocthaile/black_hole", branch=branch, snapshot_sha=B1["snapshot_sha"],
                 checkout_sha=git("rev-parse", "HEAD").decode().strip(), sources=sources,
                 collector_sha256=identity(collector()), protocol_sha256=identity([B1, P]),
@@ -148,11 +157,14 @@ def job(scene, variant, role, pair="", order=0, number=0, instrument="primary", 
         suffix = "frame_only"
     target = variant+"_"+suffix
     rid = f"{pair}-{order}-{target}" if pair else f"{scene}-{target}-{gpu}"
-    return dict(run_id=rid, scene=scene, suite=scene if scene in SUITES else None,
+    item = dict(run_id=rid, scene=scene, suite=scene if scene in SUITES else None,
                 pair_id=pair, order=order, round=number, direction="AB" if number % 2 else "BA",
                 variant=variant, target=target, snapshot_target=timing.TARGETS[variant],
                 role=role, mode=mode, instrumentation=instrument, trace=int(mode != "timing"),
                 negative_control=role == "negative", gpu_queries=gpu)
+    if mode == "profile":
+        item["gpu_scope"] = GPU_SCOPE
+    return item
 
 
 def schedule(profile):
@@ -182,14 +194,15 @@ def replacement(pair):
 def validate_driver(settings, targets):
     require(settings["global"] == "application" and settings["fps_limit"] is False
             and settings["vrr"] in ("on", "off", "unsupported"), "Driver settings")
+    require(isinstance(settings.get("applications"), dict), "Driver applications")
     for target in targets:
-        require(settings["applications"][target+".exe"] == "application", "Driver override "+target)
+        require(settings["applications"].get(target+".exe") == "application", "Driver override "+target)
 
 
 def driver_evidence(file, targets, dest):
     if not file:
         return None
-    settings = read_json(file)
+    settings = read_json(file, strict=True)
     validate_driver(settings, targets)
     proof = file.parent / settings["evidence"]
     require(proof.stat().st_size > 0 and proof.suffix.lower() in (".png", ".jpg", ".pdf", ".zip"),
@@ -245,8 +258,11 @@ def load_plan(session, live=False):
     index = read_json(session/"index.json", strict=True)
     require(index["plan_sha256"] == digest(session/"plan.json"), "PLAN_HASH")
     check_identity(plan)
+    for item in plan["schedule"]:
+        if item["mode"] == "profile":
+            require(item.get("gpu_scope") == GPU_SCOPE, "GPU_SCOPE: analyze legacy data at its original checkout")
     require(plan["session_id"] == session.name and plan["schema_version"] == "b1-v1"
-            and plan["branch"] == "research/bottleneck-corrected" and plan["preset"] == "MSVC-Release"
+            and plan["branch"] == REPLAY_BRANCH and plan["preset"] == "MSVC-Release"
             and plan["archived_runtime"] is True and set(plan["sources"]) == set(SOURCES)
             and set(plan["binaries"]) == {j["target"] for j in plan["schedule"]}
             and plan["protocol_sha256"] == identity([B1, P])
@@ -275,8 +291,10 @@ def load_plan(session, live=False):
     if plan.get("archived_runtime"):
         for target, binary in plan["binaries"].items():
             runtime = archive/"runtime"/target
+            image = (runtime/(target+".exe")).read_bytes()
             require(binary["target"] == target and digest(archive/(target+".vcxproj")) == binary["project_sha256"]
-                    and plan["sources"][target[:2]]["build_id"].encode() in (runtime/(target+".exe")).read_bytes(),
+                    and plan["sources"][target[:2]]["build_id"].encode() in image and target.encode() in image
+                    and (not target.endswith("_profile") or GPU_SCOPE.encode() in image),
                     "TARGET_ID")
             require(binary["shader_staged_sha256"] == {name: digest(SOURCES[target[:2]]/name)
                                                        for name in STAGES[2:]}, "STAGED_SHADER")
@@ -300,12 +318,17 @@ def directory(session, item):
     return session/root/item["run_id"]
 
 
-def startup(folder, item, plan):
+def startup_fields(folder):
     fields = {}
-    for line in (folder/"startup.txt").read_text().splitlines():
+    for line in (folder/"startup.txt").read_text(encoding="utf-8").splitlines():
         key, value = line.split("=", 1)
         require(key not in fields, "Duplicate startup field "+key)
         fields[key] = value
+    return fields
+
+
+def startup(folder, item, plan):
+    fields = startup_fields(folder)
     variant = item["variant"]
     expected = dict(target=item["target"], scene=item["scene"], run_id=item["run_id"],
                     build_id=plan["sources"][variant]["build_id"], window="800,600",
@@ -314,7 +337,9 @@ def startup(folder, item, plan):
     if item["mode"] == "validation":
         expected.update(compute="200,150", groups="13,10,1")
     if item["mode"] == "profile":
-        expected.update(gpu=item["gpu_queries"])
+        expected.update(gpu=item["gpu_queries"], gpu_scope=item["gpu_scope"])
+    else:
+        require("gpu_scope" not in fields and not (folder/"queries.csv").exists(), "UNEXPECTED_GPU_PROFILE")
     for stage in STAGES:
         expected["compile."+stage] = "1"
     for program in ("prog", "program", "shaderProgram"):
@@ -339,7 +364,7 @@ def startup(folder, item, plan):
 def context(fields):
     """Compare actual common GL state, excluding variant-specific startup events."""
     skip = {"build_id", "lookup_startup", "lookup_ns", "target", "run_id", "scene", "compute",
-            "groups", "gpu", "counter_bits"}
+            "groups", "gpu", "gpu_scope", "counter_bits"}
     return {k: v for k, v in fields.items() if k not in skip}
 
 
@@ -361,6 +386,8 @@ def normalized(session, item, folder):
                  trace=str(item["trace"]), state_sha256=state["state_sha256"],
                  status="OK" if r["event_flags"] == "0" else "INTERRUPTED",
                  reason="" if r["event_flags"] == "0" else "WINDOW_EVENT")
+        if item["mode"] == "profile":
+            r.update(target=item["target"], gpu_scope=item["gpu_scope"])
         if scene in SUITES:
             artifact = f"{scene}/{i}"
             r.update(suite=scene, case_id=state["case_id"], artifact_index=artifact,
@@ -445,27 +472,71 @@ def verify_manifest(session, plan, item, index):
     return manifest
 
 
-def query_intervals(folder):
-    """Validate the ordered timestamp pairs independently of scene replay."""
-    queries = read_csv(folder/"queries.csv")
-    require(len(queries) == P["frames"]*3, "GPU_COUNT")
+def query_interval(row, frame, bits):
+    """Only a pair with two results has a read frame. The tail uses frame N."""
+    require(row["available"] in ("0", "1"), "GPU_AVAILABLE")
+    if row["reason"] in ("GPU_MISSING", "GPU_PENDING", "GPU_UNSUPPORTED",
+                         "GPU_ALLOCATION_FAILED", "GPU_OFF"):
+        require(row["available"] == "0" and not any(row[k] for k in
+                ("start_ns", "stop_ns", "elapsed_ns", "read_frame")), "GPU_MISSING")
+        return
+
+    # No partial or non-decimal endpoints: the collector writes unsigned GL
+    # values directly. In particular, an absent timestamp must not parse as 0.
+    for key in ("start_ns", "stop_ns", "read_frame"):
+        require(row[key].isascii() and row[key].isdecimal(), f"GPU_VALUE {frame} {row['stage']} {key}")
+    first_read = min(frame + QUERY_DELAY, P["frames"])
+    require(first_read <= int(row["read_frame"]) <= P["frames"], "GPU_DELAY")
+    start, stop = int(row["start_ns"]), int(row["stop_ns"])
+    require(0 <= start < 2**64 and 0 <= stop < 2**64, "GPU_UINT64")
+    # Never repair wraparound by adding a guessed counter period.
+    invalid = ""
+    if max(start, stop) >= 2**bits:
+        invalid = "GPU_OVERFLOW"
+    elif start > stop:
+        invalid = "GPU_REVERSED"
+    require(row["reason"] == invalid and row["available"] == ("0" if invalid else "1"),
+            "GPU_INVALID")
+    expected = "" if invalid else str(stop - start)
+    require(row["elapsed_ns"] == expected, "GPU_ELAPSED")
+
+
+def query_intervals(folder, fields, *, requested=True):
+    """Validate raw rows in issue order, not GPU completion order."""
+    require(fields.get("gpu_scope") == GPU_SCOPE, "GPU_SCOPE")
+    bits = int(fields["counter_bits"])
+    require(0 <= bits <= 64, "GPU_COUNTER_BITS")
+    queries = read_csv(folder/"queries.csv", QUERY_COLUMNS)
+    require(list(queries[0]) == QUERY_COLUMNS, "GPU_COLUMNS")
+    require(len(queries) == P["frames"] * len(GPU_STAGES), "GPU_COUNT")
+
+    # Disabled, unsupported and allocation failure describe the entire run.
+    reasons = {row["reason"] for row in queries}
+    if not requested:
+        require(bits == 0 and reasons == {"GPU_OFF"}, "GPU_OFF")
+    elif bits == 0:
+        require(reasons == {"GPU_UNSUPPORTED"}, "GPU_UNSUPPORTED")
+    elif "GPU_ALLOCATION_FAILED" in reasons:
+        require(reasons == {"GPU_ALLOCATION_FAILED"}, "GPU_ALLOCATION_FAILED")
+    else:
+        require(not reasons.intersection({"GPU_OFF", "GPU_UNSUPPORTED"}), "GPU_STATUS")
+
     for i, row in enumerate(queries):
-        frame = i//3
-        require(row["frame"] == str(frame) and row["stage"] == ("grid", "compute", "quad")[i%3],
-                "GPU_ORDER")
-        if row["available"] == "1":
-            require(0 <= int(row["elapsed_ns"]) == int(row["stop_ns"])-int(row["start_ns"])
-                    and frame <= int(row["read_frame"]) <= P["frames"], "GPU_INVALID")
-        else:
-            require(row["available"] == "0" and row["reason"] and not row["elapsed_ns"], "GPU_MISSING")
+        frame, stage = divmod(i, len(GPU_STAGES))
+        require(row["frame"] == str(frame) and row["stage"] == GPU_STAGES[stage], "GPU_ORDER")
+        query_interval(row, frame, bits)
     return queries
 
 
 def gpu_rows(folder, item, index):
-    queries = query_intervals(folder)
+    fields = startup_fields(folder)
+    require(item["mode"] == "profile" and item["gpu_scope"] == GPU_SCOPE
+            and fields["gpu"] == item["gpu_queries"] and fields["target"] == item["target"], "GPU_PROFILE")
+    queries = query_intervals(folder, fields, requested=item["gpu_queries"] == "on")
     for row in queries:
         frame = int(row["frame"])
         row.update(run_id=item["run_id"], scene=item["scene"], mode="profile", trace="1",
+                   target=item["target"], gpu_scope=fields["gpu_scope"],
                    variant=item["variant"], record_id=str(frame), state_sha256=index[frame]["state_sha256"],
                    status="OK" if row["available"] == "1" else "MISSING")
     return queries

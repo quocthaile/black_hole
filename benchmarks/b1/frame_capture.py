@@ -3,54 +3,24 @@ import argparse
 from datetime import datetime, timezone
 from pathlib import Path
 import shutil
-import stat
 import subprocess
 import sys
 from uuid import uuid4
 
-from common import (B1, EVALUATION, HERE, ROOT, STAGES, P, digest, git, hash_bytes, identity,
+from common import (B1, EVALUATION, ROOT, STAGES, P, digest, git, hash_bytes, identity,
                     inventory, lf, read_json, require, safe_id, session_path, write_json)
-from b2_capture import EXE, SHADERS
+from b2_build import (BIN, RUNTIME, archive_build, checked_inventory, inspect_archive, inspect_build,
+                      safe_path)
+import check_b2
 from core import b2
-from core.files import PROTOCOL
+from core.targets import B2_SOURCE, B2_TARGET, FRAME_SCHEMA as SCHEMA, GPU_SCOPE
 import evidence
 import frame_seal
 import generate
 
-SCHEMA = "manual-frame-v1"
 ADAPTER = Path(__file__).resolve()
-RUNTIME = (EXE, "glew32.dll", "glfw3.dll", *SHADERS)
 MODES = ("timing", "profile", "workload")
 SCENES = ("static", "camera")
-SOURCE_FILES = ("src/black_hole.cpp", "CMakeLists.txt", "benchmarks/b1/startup.hpp",
-                "benchmarks/b1/preflight.hpp", "benchmarks/b1/gpu.hpp", "benchmarks/b1/protocol.json",
-                PROTOCOL.relative_to(ROOT).as_posix(), b2.SPEC_FILE.relative_to(ROOT).as_posix(),
-                *("shaders/"+name for name in SHADERS))
-
-
-def safe_path(path):
-    """Check before resolving. Windows junctions and existing hard links are unsafe too."""
-    path = path.absolute()
-    require(".." not in path.parts, "FRAME_PATH")
-    for part in [*reversed(path.parents), path]:
-        try:
-            attrs = part.lstat()
-        except FileNotFoundError:
-            break
-        require(not stat.S_ISLNK(attrs.st_mode)
-                and not getattr(attrs, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
-                and (stat.S_ISDIR(attrs.st_mode) or attrs.st_nlink == 1), f"FRAME_LINK {part}")
-    return path
-
-
-def checked_inventory(folder, exclude=()):
-    def check_tree(parent):
-        for file in parent.iterdir():
-            safe_path(file)
-            if file.is_dir():
-                check_tree(file)
-    check_tree(safe_path(folder))
-    return inventory(folder, exclude)
 
 
 def settings():
@@ -64,40 +34,11 @@ def settings():
                 window=[800, 600], compute=[200, 150], fov_deg=60, gravity=False)
 
 
-def sources(root):
-    headers = (root/"benchmarks/b1/frame").glob("*.hpp")
-    return sorted([*SOURCE_FILES, *(p.relative_to(root).as_posix() for p in headers)])
-
-
-def inspect_build(source, project, runtime):
-    """Reproduce CMake's ordered input hash and check the actual Release image."""
-    hashes = "".join(digest(safe_path(source/name)) for name in sources(source))
-    build_id = hash_bytes(hashes.encode("ascii"))
-    cache = safe_path(project/"CMakeCache.txt").read_text(encoding="utf-8-sig")
-    for flag in ("CMAKE_GENERATOR_PLATFORM:INTERNAL=x64", "CMAKE_GENERATOR:INTERNAL=Visual Studio 18 2026",
-                 "CMAKE_CXX_FLAGS_RELEASE:STRING=/O2", "/DNDEBUG"):
-        require(flag in cache, "FRAME_BUILD "+flag)
-    xml = safe_path(project/"BlackHole3D.vcxproj").read_text(encoding="utf-8-sig")
-    release = xml.partition("""<ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">""")[2]
-    release = release.partition("</ItemDefinitionGroup>")[0]
-    require("<Optimization>MaxSpeed</Optimization>" in release and build_id in release
-            and 'BLACK_HOLE_CONFIG="Release"' in release, "FRAME_RELEASE_PROJECT")
-    runtime_hash = {name: digest(safe_path(runtime/name)) for name in RUNTIME}
-    image = (runtime/EXE).read_bytes()
-    stamp = f"{SCHEMA}/Release/{build_id}".encode()
-    require(stamp in image and digest(source/"src/black_hole.cpp").encode() in image,
-            "FRAME_STALE_EXE rebuild BlackHole3D")
-    for name in SHADERS:
-        require(runtime_hash[name] == digest(source/"shaders"/name), "FRAME_STAGE "+name)
-    for config in (b2.SPEC_FILE, PROTOCOL, HERE/"protocol.json"):
-        require(digest(source/config.relative_to(ROOT)) == digest(config), "FRAME_CONFIG "+config.name)
-    return build_id, runtime_hash
-
-
 def ticket(plan, plan_hash):
     """Fixed order consumed by Archive::open. The pin lives outside editable raw."""
     values = [SCHEMA, plan["session_id"], plan_hash, plan["capture_id"], plan["mode"], plan["scene"],
-              plan["build_id"], plan["machine"]["machine_id"], plan["runtime"],
+              plan["variant"], plan["target"], plan["gpu_scope"], plan["build_id"],
+              plan["machine"]["machine_id"], plan["runtime"],
               *(plan["runtime_hash"][k] for k in RUNTIME), plan["key_sha256"]]
     require(all(v and "\n" not in v and "\r" not in v for v in values), "FRAME_TICKET")
     return ("\n".join(values)+"\n").encode("utf-8")
@@ -111,34 +52,25 @@ def prepare(session, build, mode, scene, driver):
     generate.verify()
     require(mode in MODES and scene in SCENES, "FRAME_OPTIONS")
     require(not safe_path(session).exists() and not pin(session).exists(), "Use a new session ID")
-    runtime = build/"bin/Release/BlackHole3D"
+    runtime = build/BIN
     build_id, runtime_hash = inspect_build(ROOT, build, runtime)
     machine = evidence.machine()
     if driver:
         driver = safe_path(driver)
-        proof = read_json(driver, strict=True)["evidence"]
+        settings_file = read_json(driver, strict=True)
+        evidence.validate_driver(settings_file, [B2_TARGET])
+        proof = settings_file["evidence"]
         require(Path(proof).name == proof and ":" not in proof, "Use driver evidence beside the JSON")
         safe_path(driver.parent/proof)
     session.mkdir(parents=True)
     archive = session/"build"
     archive.mkdir()
-    override = evidence.driver_evidence(driver, ["BlackHole3D"], archive)
-    for name in [*sources(ROOT), "CMakePresets.json", "vcpkg.json",
-                 "benchmarks/b1/frame_capture.py", "benchmarks/b1/frame_seal.py",
-                 "benchmarks/b1/run.py", "benchmarks/b1/common.py", "benchmarks/b1/evidence.py",
-                 "benchmarks/b1/generate.py", "benchmarks/b1/b2_capture.py"]:
-        dest = archive/"source"/name
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(safe_path(ROOT/name), dest)
-    for name in ("CMakeCache.txt", "BlackHole3D.vcxproj"):
-        shutil.copyfile(build/name, archive/name)
-    (archive/"runtime").mkdir()
-    for name in RUNTIME:
-        shutil.copyfile(runtime/name, archive/"runtime"/name)
-    require(inspect_build(archive/"source", archive, archive/"runtime") == (build_id, runtime_hash),
-            "FRAME_BUILD_CHANGED")
+    override = evidence.driver_evidence(driver, [B2_TARGET], archive)
+    archive_build(build, archive, (build_id, runtime_hash))
     public, private = frame_seal.create_key()
     plan = dict(schema=SCHEMA, session_id=session.name, capture_id=uuid4().hex, variant="B2",
+                target=B2_TARGET, gpu_scope=GPU_SCOPE if mode == "profile" else "none",
+                b2_origin_sha=check_b2.ORIGIN, b2_snapshot_sha256=digest(check_b2.MANIFEST),
                 capture_mode="manual", mode=mode, scene=scene, settings=settings(),
                 checkout_sha=git("rev-parse", "HEAD").decode().strip(), snapshot_sha=B1["snapshot_sha"],
                 branch=git("branch", "--show-current").decode().strip(),
@@ -165,9 +97,13 @@ def verify(session):
     safe_path(session)
     plan_path = safe_path(session/"plan.json")
     plan = read_json(plan_path, strict=True)
+    require(plan.get("schema") == SCHEMA, "FRAME_SCHEMA: use the original checkout for legacy sessions")
     plan_hash = digest(plan_path)
     require(pin(session).read_bytes() == ticket(plan, plan_hash), "FRAME_PLAN_HASH")
-    require(plan["schema"] == SCHEMA and plan["session_id"] == session.name
+    require(plan["target"] == B2_TARGET and plan["session_id"] == session.name
+            and plan["b2_origin_sha"] == check_b2.ORIGIN
+            and plan["b2_snapshot_sha256"] == digest(check_b2.MANIFEST)
+            and plan["gpu_scope"] == (GPU_SCOPE if plan["mode"] == "profile" else "none")
             and plan["variant"] == "B2" and plan["preset"] == "MSVC-Release"
             and plan["settings"] == settings() and plan["capture_mode"] == "manual"
             and plan["mode"] in MODES and plan["scene"] in SCENES, "FRAME_PLAN")
@@ -185,21 +121,21 @@ def verify(session):
     require(index == dict(plan_sha256=plan_hash, manifest_sha256=digest(path)), "FRAME_MANIFEST_HASH")
     manifest = read_json(path, strict=True)
     require(manifest["source"] == "renderer" and all(manifest[k] == plan[k] for k in
-            ("schema", "session_id", "capture_id", "capture_mode", "mode", "scene")), "FRAME_SOURCE")
+            ("schema", "session_id", "capture_id", "capture_mode", "mode", "scene",
+             "variant", "target", "build_id", "gpu_scope")), "FRAME_SOURCE")
     require(checked_inventory(raw, ["manifest.json"]) == manifest["artifacts"], "FRAME_ARTIFACT_HASH")
     require(manifest["status"] == "OK" and not manifest["reason"], "INCOMPLETE "+manifest["reason"])
     archive = session/"build"
     require(checked_inventory(archive) == plan["build_files"], "FRAME_BUILD_HASH")
     driver = plan["driver_override"]
     if driver is not None:
-        evidence.validate_driver(driver, ["BlackHole3D"])
+        evidence.validate_driver(driver, [B2_TARGET])
         proof = "driver"+Path(driver["evidence"]).suffix
         require(driver == read_json(archive/"driver.json", strict=True)
                 and plan["build_files"][proof]["bytes"] > 0, "FRAME_DRIVER_EVIDENCE")
-    source = archive/"source"
-    require(inspect_build(source, archive, archive/"runtime") == (plan["build_id"], plan["runtime_hash"]),
+    require(inspect_archive(archive, plan["runtime"]) == (plan["build_id"], plan["runtime_hash"]),
             "FRAME_BUILD_ID")
-    expected = generate.shaders(source/"src", source/"shaders")
+    expected = generate.shaders(archive/"source"/B2_SOURCE)
     if plan["mode"] == "workload":
         expected["geodesic.comp"] = lf(expected["geodesic.comp"]).replace(
             b"\n", b"\n#define FRAME_WORKLOAD\n", 1)
@@ -211,6 +147,9 @@ def verify(session):
     require(set(manifest["artifacts"]) == names and
             (raw/"opened.txt").read_text() == "INCOMPLETE until signed index\n"+plan["capture_id"]+"\n",
             "FRAME_FILES")
+    startup = evidence.startup_fields(raw)
+    for key in ("target", "build_id", "gpu_scope", "capture_id", "mode", "scene"):
+        require(startup.get(key) == plan[key], "FRAME_STARTUP "+key)
     return dict(plan, **loaded, artifacts=manifest["artifacts"], source=manifest["source"]), path
 
 
@@ -259,7 +198,7 @@ def cli(argv):
     parser.add_argument("--session", required=True, type=Path, help="benchmarks/results/<session-id>")
     if argv[0] == "frame-prepare":
         parser.add_argument("--build", required=True, type=Path)
-        parser.add_argument("--variant", required=True, choices=["B2"])
+        parser.add_argument("--variant", required=True, choices=["B2"], help=f"Requires {B2_TARGET} Release")
         parser.add_argument("--mode", required=True, choices=MODES)
         parser.add_argument("--scene", required=True, choices=SCENES)
         parser.add_argument("--driver", type=Path, help="Driver JSON and evidence. Omit for diagnostics only.")

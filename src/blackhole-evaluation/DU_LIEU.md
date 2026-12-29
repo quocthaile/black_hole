@@ -79,11 +79,10 @@ Theo `frames.template.csv`, ghi trọn từng lượt theo thời gian thực hi
 
 ## 2. Dữ liệu B2/B3
 
-Dùng `checkpoints.template.csv`. Ghi theo thứ tự radial, circle, inclined, tổng cộng 83 dòng. Quy ước vị trí theo $r_s$, $T=ct/r_s$, $E_0=1$, góc radian và trục cực $+z$. Cột `dT,dr,dtheta,dphi` là đạo hàm theo λ. Dùng lưới λ chung ghi trong `configs/rays.json`. Các mốc này biểu diễn chính xác bằng số nhị phân nên bản thử yêu cầu khớp λ tuyệt đối.
+B3 chưa triển khai. Chỉ thử bộ đọc B2 với `checkpoints.template.csv`. Ghi theo thứ tự radial, circle, inclined, tổng cộng 83 dòng. Quy ước vị trí theo $r_s$, $T=ct/r_s$, $E_0=1$, góc radian và trục cực $+z$. Cột `dT,dr,dtheta,dphi` là đạo hàm theo λ. Dùng lưới λ chung ghi trong `configs/rays.json`. Các mốc này biểu diễn chính xác bằng số nhị phân nên bản thử yêu cầu khớp λ tuyệt đối.
 
 ```powershell
 .\.venv\Scripts\python.exe blackhole_evaluation.py compare --test-only --variant B2 --csv inputs/b2/checkpoints.csv
-.\.venv\Scripts\python.exe blackhole_evaluation.py compare --test-only --variant B3 --csv inputs/b3/checkpoints.csv
 ```
 
 - `accepted,rejected,rhs` là tổng lũy kế từ 0 cho từng tia, không giảm. B2 có `rejected=0`. Đếm cả lần gọi RHS bị loại, tách riêng đánh giá chỉ phục vụ chẩn đoán. Bản thử kiểm tra tính hợp lệ cơ bản của bộ đếm. Cần trace bước để xác nhận chi phí thực.
@@ -109,7 +108,7 @@ Bản thử kiểm tra thêm tám biến tại λ = 0 của cả ba tia với gi
 
 ```mermaid
 flowchart LR
-    A["cases.txt · 2 × (3 + 5) tia"] --> B["BlackHole3D --trace"]
+    A["cases.txt · 2 × (3 + 5) tia"] --> B["BlackHole3D_fixed_step_dp5 --trace"]
     B --> C["History · SSBO"]
     C --> D["steps.csv và manifest.json"]
     D --> E["Kiểm nguồn và từng bước"]
@@ -122,9 +121,11 @@ flowchart LR
     J -->|Có| K["b2_lock.json"]
 ```
 
-**Lượt thu.** [Adapter](../../benchmarks/b1/b2_capture.py) sao lưu bản MSVC Release, DLL, nguồn C++, shader và cấu hình trong `benchmarks/results/<session>/build/`. EXE chạy từ bản sao với working directory riêng. `raw/B2/` giữ `cases.txt`, `startup.txt`, `loaded.comp`, log, `steps.csv` và `manifest.json`. Kiểm SHA-256 của C++ nhúng trong EXE, shader đã stage so với nguồn và chuỗi GLSL thực nạp sau chuẩn hóa CRLF sang LF. `index.json` khóa manifest, gồm máy, driver, checkout, trạng thái worktree, cấu hình và hash. [provenance.b2_trace](core/provenance.py) kiểm lại cả bản sao trong `inputs/<session>/<analysis>/b2/`. Các tia chỉ định đã chuẩn hóa, không dùng FOV hay camera tương tác.
+**Lượt thu.** Chỉ dùng `BlackHole3D_fixed_step_dp5`; mã và ba shader trong archive ở `build/source/src/fixed_step_dp5/`. `BlackHole3D` là bản phát triển, không thay thế khi thiếu EXE B2. [Adapter](../../benchmarks/b1/b2_capture.py) sao lưu bản MSVC Release, DLL, nguồn C++, shader và cấu hình trong `benchmarks/results/<session>/build/`. EXE chạy từ bản sao với working directory riêng. `raw/B2/` giữ `cases.txt`, `startup.txt`, `loaded.comp`, log, `steps.csv` và `manifest.json`. Kiểm SHA-256 của C++ nhúng trong EXE, shader đã stage so với nguồn và chuỗi GLSL thực nạp sau chuẩn hóa CRLF sang LF. `index.json` khóa manifest, gồm máy, driver, checkout, trạng thái worktree, cấu hình và hash. [provenance.b2_trace](core/provenance.py) kiểm lại cả bản sao trong `inputs/<session>/<analysis>/b2/`. Các tia chỉ định đã chuẩn hóa, không dùng FOV hay camera tương tác.
 
-**Dòng dữ liệu.** Mỗi dòng `cases.txt` chứa tên ca, h, λ cuối, gốc xyz, hướng xyz, hai bán kính đĩa, M và M bộ (x,y,z,radius). Hai số 0 tắt đĩa. [Engine::trace](../black_hole.cpp#L906) dispatch một work group mỗi ca. Một invocation ghi bước 0 và từng bước tiếp theo. [read_steps](core/b2.py#L39) kiểm thứ tự ca, λ, tính hữu hạn, trạng thái, bộ đếm và giao đầu.
+**Định danh.** `b2_origin_sha` là mốc trước khi tách, `b2_snapshot_sha256` kiểm manifest bốn tệp, `checkout_sha` là HEAD thực. Trong manifest trace, `frame_id` khớp `build_id` của startup C++ và được [tính lại từ các đầu vào CMake](../../benchmarks/b1/b2_build.py); trường `build_id` của **manifest trace** khóa cả danh mục tệp lưu trữ. Với đo tay, `build_id` của plan và manifest chính là ID nhúng trong EXE. Không so hai loại hash khác nhau để kết luận hai lần thu dùng cùng bản dựng.
+
+**Dòng dữ liệu.** Mỗi dòng `cases.txt` chứa tên ca, h, λ cuối, gốc xyz, hướng xyz, hai bán kính đĩa, M và M bộ (x,y,z,radius). Hai số 0 tắt đĩa. [Engine::trace](../fixed_step_dp5/black_hole.cpp#L932) dispatch một work group mỗi ca. Một invocation ghi bước 0 và từng bước tiếp theo. [read_steps](core/b2.py#L39) kiểm thứ tự ca, λ, tính hữu hạn, trạng thái, bộ đếm và giao đầu.
 
 | Cột `steps.csv` | Nghĩa |
 |---|---|
@@ -136,7 +137,7 @@ flowchart LR
 
 **Chọn h.** Hai bước $1/32$ và $1/64$ biểu diễn chính xác trong FP32 và chia hết khoảng cách mốc của cả ba tia. [evaluate](core/b2.py#L143) lấy trực tiếp các bước tương ứng, xuất `checkpoints_h.csv` và `checkpoints_half.csv`, mỗi tệp 83 dòng. `checkpoints.csv` luôn thuộc R0. `errors.csv` ghi 166 dòng gồm sai số từng biến, `solvers.csv` ghi sáu nhóm, `convergence.csv` đối chiếu sai số và RHS. Chỉ khóa $h=1/32$ khi **cả hai mức** đạt mọi phép kiểm. Mức này dùng nửa số bước trên ba đoạn cùng độ dài. `b2_lock.json` gắn lựa chọn với capture, build và index. Hai mức FP32 không đủ để kết luận bậc hội tụ thực nghiệm bằng 5. Thay đổi h hoặc cấu hình cần một phiên mới.
 
-**Giao đầu.** [initialEvent](../../shaders/geodesic.comp#L420) kiểm biên hướng vào/ra và chứa trong cầu ngay tại gốc. [firstEvent](../../shaders/geodesic.comp#L396) chọn λ nhỏ nhất trên đoạn đã nhận. Khi bằng nhau, ưu tiên biên bán kính, đĩa rồi thứ tự cầu. Đĩa mỏng chỉ tính giao trên $(0,1]$ theo phần bước, bỏ điểm xuất phát và tia đồng phẳng. Nội suy Hermite bậc ba dùng tọa độ và tiếp tuyến hai đầu bước. `march` giữ giao đầu khi tiếp tục tích phân. Biên an toàn là $r\le1.0625$ hướng vào hoặc $r\ge40$ hướng ra, khác chân trời $r=1$. Renderer có trần 8.192 bước. Lượt chỉ định còn giới hạn theo λ đích.
+**Giao đầu.** [initialEvent](../fixed_step_dp5/geodesic.comp#L420) kiểm biên hướng vào/ra và chứa trong cầu ngay tại gốc. [firstEvent](../fixed_step_dp5/geodesic.comp#L396) chọn λ nhỏ nhất trên đoạn đã nhận. Khi bằng nhau, ưu tiên biên bán kính, đĩa rồi thứ tự cầu. Đĩa mỏng chỉ tính giao trên $(0,1]$ theo phần bước, bỏ điểm xuất phát và tia đồng phẳng. Nội suy Hermite bậc ba dùng tọa độ và tiếp tuyến hai đầu bước. `march` giữ giao đầu khi tiếp tục tích phân. Biên an toàn là $r\le1.0625$ hướng vào hoặc $r\ge40$ hướng ra, khác chân trời $r=1$. Renderer có trần 8.192 bước. Lượt chỉ định còn giới hạn theo λ đích.
 
 | Ca | [Đáp án độc lập](core/b2.py#L99) |
 |---|---|
@@ -239,3 +240,31 @@ Không nhập hai ID phân tích của cùng phiên, cùng `capture_id`, cùng i
 - **KHÔNG HỢP LỆ** khi thiếu bằng chứng bắt buộc, sai nguồn, sai cấu hình hoặc tham chiếu không qua kiểm tra. Không xuất bảng tổng hợp đợt.
 - **KHÔNG ĐẠT** khi dữ liệu hợp lệ vượt ngưỡng. Giữ số đo và số mẫu.
 - **ĐẠT** chỉ áp dụng cho phạm vi phép kiểm. Dấu gạch ngang trên sai lệch tích phân cho biết chưa có ngưỡng riêng.
+
+
+<a id="frame"></a>
+
+## 6. manual-frame-v2 · B2/A, một chế độ mỗi phiên
+
+[Hướng dẫn Windows](../../docs/benckmark/HUONG_DAN_DO_TAY_B2_B3.md) · [adapter](../../benchmarks/b1/frame_capture.py) · [kiểm chữ ký](../../benchmarks/b1/frame_seal.py) · [bộ đọc](core/frame.py).
+
+| Đường dẫn trong `benchmarks/results/<session>/` | Điều kiện cần xác minh |
+|---|---|
+| `plan.json`, `build/` | `variant=B2`, `target=BlackHole3D_fixed_step_dp5`, máy, driver, SHA, `runtime`, `runtime_hash`, cấu hình A, ID lần thu, build và hash các tệp. Kiểm dự án `BlackHole3D_fixed_step_dp5.vcxproj`, host `source/src/fixed_step_dp5/black_hole.cpp`, ba shader cùng thư mục và EXE Release x64. |
+| `ready.key`, `../.frame-locks/<session>` | Khóa riêng chỉ dùng một lần; giữ nguyên ticket trong thư mục khóa ngay cả khi thu xong. Không tạo lại, sao chép hay đưa khóa vào Git. |
+| `raw/frame/manifest.json`, `index.json`, `index.sig` | Bằng chứng `source=renderer`, `capture_mode=manual`. Chữ ký của chỉ mục gắn SHA-256 plan với SHA-256 manifest. Đối chiếu danh mục tệp, hash và trạng thái OK trước khi đọc số. |
+| `raw/frame/startup.txt`, `loaded/`, `opened.txt` | Kiểm `image=manual-frame-v2/<target>/Release/<build_id>`, target, scope, hash host, GL, UBO, cờ solver và shader thật nạp. Workload thêm `FRAME_WORKLOAD` vào compute; hai shader quad lấy từ host. Dấu mở không thay thế chỉ mục đã ký. |
+| `raw/frame/events.csv`, `clock.csv` | Sự kiện theo UTC mili giây: READY, F8, READY_TO_SAVE, F9, END. Hiệu chuẩn trước và sau để xác định sàn đồng hồ CPU; không trừ sàn khỏi mẫu. |
+| `raw/frame/frames.csv` | Đúng thứ tự 0–359, warmup 0–59; không thiếu, không trùng. Kiểm kích thước, Gravity, camera và sự kiện cửa sổ. Chỉ chấm 60–359. |
+| `raw/frame/queries.csv` | Chỉ profile. Ba dòng theo thứ tự grid, compute, quad cho mỗi khung phát, kể cả khi thiếu kết quả. |
+
+**Hợp đồng GPU chung với profile B0/B1.** `gpu_scope=gl_command_v1` trong bằng chứng khởi động, metadata và báo cáo; manual ngoài profile dùng `none`. Kiểm theo [bộ đọc](../../benchmarks/b1/evidence.py), không đoán từ tên thư mục. Header:
+`frame,stage,start_ns,stop_ns,elapsed_ns,available,read_frame,reason`.
+
+- Khóa là `(frame, stage)` lúc phát, không phải thời điểm GPU hoàn thành. Với kết quả đã đọc: `read_frame` từ `frame + 8` đến 359, hoặc 360 cho đuôi. Cả hai đầu phải sẵn sàng trước khi lấy kết quả 64-bit.
+- `available=1`: `reason` rỗng, `elapsed_ns = stop_ns − start_ns`, hai đầu không đảo, không vượt dung lượng bộ đếm. `available=0`: để trống elapsed, không thay bằng 0. Nếu đảo (`GPU_REVERSED`) hoặc tràn (`GPU_OVERFLOW`), giữ hai đầu và khung đọc để đối chiếu.
+- Nếu không đọc được, để trống cả hai đầu và khung đọc, nêu lý do: `GPU_PENDING`, `GPU_MISSING`, `GPU_UNSUPPORTED`, `GPU_ALLOCATION_FAILED` hoặc `GPU_OFF` khi tắt truy vấn trong replay. Không cộng CPU với GPU. Báo số mẫu thực từng stage, tối đa 300 trong 1.080 dòng của lượt đủ khung.
+
+**Dẫn xuất.** Dưới thư mục công cụ, `inputs/<session>/<analysis>/frame/` giữ bản sao đã kiểm và `experiment.json`. Trong `results/<session>/<analysis>/frame/`, đọc dashboard, `summary.csv` (target, phạm vi, trạng thái, lý do, `eligible`), `metrics.csv` (đơn vị và số mẫu), `frames.csv` (kể cả warmup). Timing dùng `frame_ns`, profile dùng các khoảng CPU/GPU và `rebuilt`, workload lưu `P,M,accepted,rejected,rhs,sphere_tests,errors,budget` và tính số bước, RHS mỗi tia. Chọn thủ công từng `batch_entry.json`; không tính hai lần một phiên chỉ vì thay ID phân tích.
+
+**Tương thích.** Tại [21fb040](https://github.com/quocthaile/black_hole/tree/21fb040a204ef1fa14001efab0985b4d469171ee), `manual-frame-v1` dùng `BlackHole3D.exe` và timestamp ngoài hàm. Đọc lại hồ sơ cũ bằng đúng checkout và công cụ khi thu, với raw, khóa và chỉ mục gốc; dùng ID phân tích mới. Không sửa nguồn gốc, tự gán scope mới hoặc trộn khác phạm vi. Các phiên replay B0/B1 có profile thiếu scope cũng cần công cụ gốc trên nhánh tương ứng.

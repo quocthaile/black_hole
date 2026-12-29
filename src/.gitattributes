@@ -1,0 +1,2 @@
+# The original development host is stored as CRLF, including in the Git blob.
+/black_hole.cpp whitespace=cr-at-eol,blank-at-eol,blank-at-eof,space-before-tab

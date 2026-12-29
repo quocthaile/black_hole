@@ -10,11 +10,35 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import frame_capture as adapter
+import check_b2
 import frame_seal
 from common import digest, read_json, write_json
 
 
 class ArchiveTests(unittest.TestCase):
+    def test_ticket_matches_archive_open(self):
+        # Distinct values catch swaps that an inventory with equal hashes would hide.
+        runtime = {name: "sha:"+name for name in adapter.RUNTIME}
+        plan = dict(session_id="session", capture_id="capture", mode="profile", scene="static", variant="B2",
+                    target=adapter.B2_TARGET, gpu_scope=adapter.GPU_SCOPE, build_id="build",
+                    machine={"machine_id": "machine"}, runtime="bin", runtime_hash=runtime, key_sha256="key")
+        fields = adapter.ticket(plan, "plan").decode().splitlines()
+        self.assertEqual(fields, [
+            "manual-frame-v2", "session", "plan", "capture", "profile", "static",
+            "B2", "BlackHole3D_fixed_step_dp5", "gl_command_v1", "build", "machine", "bin",
+            "sha:BlackHole3D_fixed_step_dp5.exe", "sha:glew32.dll", "sha:glfw3.dll",
+            "sha:geodesic.comp", "sha:grid.vert", "sha:grid.frag", "key",
+        ])
+
+    def test_development_driver_is_not_b2_evidence(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            driver = root/"driver.json"
+            write_json(driver, {"global": "application", "fps_limit": False, "vrr": "off",
+                                "applications": {"BlackHole3D.exe": "application"}, "evidence": "proof.png"})
+            with self.assertRaisesRegex(ValueError, "Driver override"):
+                adapter.evidence.driver_evidence(driver, [adapter.B2_TARGET], root)
+
     def test_no_unsafe_paths(self):
         with TemporaryDirectory() as tmp:
             folder = Path(tmp)
@@ -31,6 +55,8 @@ class ArchiveTests(unittest.TestCase):
             session = Path(tmp)/"test"
             session.mkdir()
             plan = dict(schema=adapter.SCHEMA, mode="timing", scene="static", variant="B2",
+                        target=adapter.B2_TARGET, gpu_scope="none", b2_origin_sha=check_b2.ORIGIN,
+                        b2_snapshot_sha256=digest(check_b2.MANIFEST),
                         session_id="test", capture_id="unused", build_id="unit", preset="MSVC-Release",
                         machine={"machine_id": "unit"}, runtime="unused", capture_mode="manual",
                         runtime_hash=dict.fromkeys(adapter.RUNTIME, "unused"), key_sha256="unused",
@@ -45,6 +71,14 @@ class ArchiveTests(unittest.TestCase):
             write_json(path, dict(plan, scene="camera"))
             with self.assertRaisesRegex(ValueError, "FRAME_PLAN_HASH"):
                 adapter.verify(session)
+            # Even a consistent pin must not allow a legacy scope or the development EXE.
+            for change in (dict(schema="manual-frame-v1"), dict(target="BlackHole3D"),
+                           dict(variant="B3"), dict(mode="profile", gpu_scope="whole_function")):
+                changed = dict(plan, **change)
+                write_json(path, changed)
+                lock.write_bytes(adapter.ticket(changed, digest(path)))
+                with self.subTest(change=change), self.assertRaisesRegex(ValueError, "FRAME_SCHEMA|FRAME_PLAN"):
+                    adapter.verify(session)
 
     @unittest.skipUnless(os.name == "nt", "Windows CNG")
     def test_signature_rejects_rehashed_index(self):

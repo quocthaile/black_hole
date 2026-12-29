@@ -5,6 +5,7 @@ import sys
 
 from .files import ROOT, digest, read_csv, read_json, require
 from .initial_protocol import seal
+from .targets import B2_TARGET
 
 REPO = ROOT.parents[1]
 COLLECTOR = REPO/"benchmarks/b1"
@@ -67,6 +68,8 @@ def select(path):
             meta = read_json(path, strict=True)
             require(meta["variant"] == entry["variant"] and meta["source"] == "gpu", "BATCH_SOURCE")
             captures = [("capture", meta["capture_id"]), (kind, meta["utc"], seal(meta["artifacts"]))]
+        if entry["variant"] == "B2":
+            require(meta.get("target") == B2_TARGET, "BATCH_TARGET")
         require(meta["session_id"] == entry["session_id"] and meta["checkout_sha"] == entry["checkout_sha"],
                 "BATCH_IDENTITY")
         keys = {("session", session.name.casefold()), ("index", entry["index_sha256"]), *captures}
@@ -78,7 +81,7 @@ def select(path):
 def check_selection(batch, kind, session, analysis, meta, manifest):
     index = digest(session/"index.json")
     if batch:
-        require(any(s["command"] == kind and s["session_id"] == session.name
+        require(any(s["command"] == kind and s["variant"] == VARIANTS[kind] and s["session_id"] == session.name
                     and s["analysis_id"] == analysis and s["checkout_sha"] == meta["checkout_sha"]
                     and s["index_sha256"] == index for s in batch["sessions"]), "OUTSIDE_BATCH")
         manifest["batch_id"] = batch["batch_id"]
@@ -120,7 +123,8 @@ def manual_frame(config, track, manifest, batch):
         track(config.parent/name)
     check_selection(batch, "frame", session, analysis, meta, manifest)
     manifest.update(experiment=exp, source=meta["source"], capture_mode=meta["capture_mode"],
-                    capture_id=meta["capture_id"], variant=meta["variant"], protocol=meta["schema"])
+                    capture_id=meta["capture_id"], variant=meta["variant"], protocol=meta["schema"],
+                    target=meta["target"], build_id=meta["build_id"], gpu_scope=meta["gpu_scope"])
     return meta
 
 
@@ -174,7 +178,8 @@ def b2_trace(config, rays, track, manifest, batch):
     traces = b2.read_steps(steps, rays)
     check_selection(batch, "b2", session, analysis, meta, manifest)
     manifest.update(experiment=exp, variant="B2", source="gpu", capture_id=meta["capture_id"],
-                    run_id=meta["run_id"], schema=meta["schema"])
+                    run_id=meta["run_id"], schema=meta["schema"], target=meta["target"],
+                    build_id=meta["build_id"], frame_id=meta["frame_id"])
     return traces
 
 

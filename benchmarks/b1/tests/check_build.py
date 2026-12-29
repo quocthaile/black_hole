@@ -1,0 +1,85 @@
+"""Opt-in MSVC build regression (CMake target b2_build_check). No renderer is launched."""
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import b2_build as b2
+import check_b2
+from common import ROOT, digest, require
+
+
+def copy_sources(root):
+    # No Git metadata, sessions, keys, binaries, or build products in the source copy.
+    files = [*b2.sources(ROOT), "CMakePresets.json", "vcpkg.json", "src/black_hole.cpp",
+             *("shaders/"+name for name in b2.SHADERS)]
+    for variant in ("baseline", "cpu_hotpath"):
+        files.extend("src/"+variant+"/"+name for name in ("black_hole.cpp", *b2.SHADERS))
+    for name in files:
+        (root/name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT/name, root/name)
+
+
+def check_build(cmake, source):
+    build = source/"out"
+    copy_sources(source)
+
+    def run(*args):
+        subprocess.run([cmake, *args], cwd=source, check=True)
+
+    run("--preset", "msvc-vs2026", "-B", build, "-DBLACK_HOLE_B1_BENCHMARK=OFF")
+    require(not (build/"B0_profile.vcxproj").exists(), "OFF included B0_profile")
+    run("--build", build, "--config", "Release")
+    runtime = build/b2.BIN
+    dev = build/"bin/Release/BlackHole3D"
+    initial = b2.inspect_build(source, build, runtime)
+    for target in ("BlackHole3D_baseline", "BlackHole3D_cpu_hotpath", "BlackHole3D"):
+        folder = build/"bin/Release"/target
+        for file in (target+".exe", *b2.RUNTIME[1:]):
+            require((folder/file).is_file(), f"Missing {target}/{file}")
+
+    # Change only the development shader. Both the staged bytes and the
+    # development image identity should change; B2 must remain untouched.
+    dev_image = digest(dev/"BlackHole3D.exe")
+    shader = source/"shaders/geodesic.comp"
+    with shader.open("ab") as output:
+        output.write(b"\n// development shader only\n")
+    run("--build", build, "--config", "Release", "--target", "BlackHole3D", b2.B2_TARGET)
+    require(digest(dev/shader.name) == digest(shader) and digest(dev/"BlackHole3D.exe") != dev_image,
+            "Development target did not refresh")
+    check_b2.verify(source)
+    require(b2.inspect_build(source, build, runtime) == initial, "B2 changed with development shader")
+
+    # Feed real files to the same validator used by b2 and frame-prepare.
+    # Restore the temporary output after each negative case.
+    for original, wrong, reason in (
+        (runtime/b2.EXE, dev/"BlackHole3D.exe", "FRAME_STALE_EXE"),
+        (build/b2.PROJECT, build/"BlackHole3D.vcxproj", "FRAME_PROJECT_TARGET"),
+        (runtime/shader.name, dev/shader.name, "FRAME_STAGE"),
+    ):
+        saved = original.read_bytes()
+        try:
+            shutil.copyfile(wrong, original)
+            b2.inspect_build(source, build, runtime)
+        except ValueError as error:
+            require(reason in str(error), str(error))
+        else:
+            raise AssertionError(f"Accepted {wrong}")
+        finally:
+            original.write_bytes(saved)
+    try:
+        b2.inspect_build(source, build, dev)
+    except ValueError as error:
+        require("FRAME_RUNTIME" in str(error), str(error))
+    else:
+        raise AssertionError("Accepted development runtime")
+    print("B2 build check OK: clean OFF, incremental isolation, wrong artifacts rejected")
+
+
+if __name__ == "__main__":
+    # Keep the temporary copy in the build tree. MSBuild warns that %TEMP%
+    # is not reliable for incremental builds (MSB8029).
+    with TemporaryDirectory(prefix="b2-", dir=Path.cwd()) as tmp:
+        check_build(sys.argv[1], Path(tmp).resolve())

@@ -1,7 +1,6 @@
 #pragma once
-// Engine, Camera and scene objects are defined by the development host.
+// Engine, Camera, GPU hooks and scene objects are defined by the host.
 #include "../preflight.hpp"
-#include "../gpu.hpp"
 #include "archive.hpp"
 #include "workload.hpp"
 
@@ -15,17 +14,13 @@ inline long long utcMs() {
 }
 
 struct Profile {
+    b1bench::Sample gpu;
     Timer::time_point start;
     Tick objects, grid, matrix, drawGrid, dispatch, quad, swap, poll;
     bool rebuilt;
 
     void begin() { start = Timer::now(); }
     Tick end() const { return b1bench::elapsed(start); }
-    void gpuBegin(unsigned stage) { b1bench::stamp(stage, 0); begin(); }
-    void gpuEnd(unsigned stage, Tick& cpu) {
-        cpu = end();
-        b1bench::stamp(stage, 1);
-    }
 };
 
 struct Frame {
@@ -73,7 +68,6 @@ class Capture {
     Archive archive;
     Workload workload;
     std::vector<Frame> frames;
-    b1bench::Sample queryFrame;
     std::string lastTitle;
     long long opened = 0, f8 = 0, f9 = 0, completed = 0;
     int firstInterval = -1, lastInterval = -1;
@@ -101,7 +95,7 @@ class Capture {
     void showTitle(GLFWwindow* window) {
         if (lastTitle == state.title()) return;
         lastTitle = state.title();
-        std::string title = "BlackHole3D B2/A 000 | " + plan.mode + " | " + plan.scene + " | " + lastTitle;
+        std::string title = BLACK_HOLE_TARGET " | A 000 | " + plan.mode + " | " + plan.scene + " | " + lastTitle;
         glfwSetWindowTitle(window, title.c_str());
     }
 
@@ -141,6 +135,8 @@ public:
         check(w == e.COMPUTE_WIDTH && h == e.COMPUTE_HEIGHT, "Compute texture");
         info << std::setprecision(17) << "capture_id=" << plan.capture << "\nscene=" << plan.scene
              << "\nmode=" << plan.mode << "\nconfiguration=" << BLACK_HOLE_CONFIG
+             << "\ntarget=" << BLACK_HOLE_TARGET
+             << "\ngpu_scope=" << (plan.mode == "profile" ? gpuScope : "none")
              << "\nhost_sha256=" << BLACK_HOLE_HOST_SHA256 << "\nsteady=" << Timer::is_steady
              << "\ncompute=" << w << ',' << h << "\nfov_deg=" << fieldOfView
              << "\nmaxObjects=" << gpu_geodesic::maxObjects << "\nmaxSteps=" << s.maxSteps
@@ -154,7 +150,7 @@ public:
         // Keep configuration and source ID in one literal so prepare can
         // distinguish a misplaced Debug/RelWithDebInfo EXE before launch.
         info << "build_id=" << BLACK_HOLE_FRAME_ID << "\nmsvc=" << _MSC_FULL_VER
-             << "\nimage=manual-frame-v1/" BLACK_HOLE_CONFIG "/" BLACK_HOLE_FRAME_ID "\n";
+             << "\nimage=manual-frame-v2/" BLACK_HOLE_TARGET "/" BLACK_HOLE_CONFIG "/" BLACK_HOLE_FRAME_ID "\n";
 #endif
         for (size_t i = 0; i < objects.size(); ++i) {
             const auto& obj = objects[i];
@@ -225,10 +221,7 @@ public:
         frame.gravity = Gravity;
         frame.horizontalMoves = horizontalMoves;
         if (countsWork()) workload.clear();
-        if (plan.mode == "profile") {
-            queryFrame.id = state.count;
-            b1bench::current = &queryFrame;
-        }
+        if (plan.mode == "profile") frame.cpu.gpu.id = state.count;
         return &frame;
     }
 
@@ -238,7 +231,7 @@ public:
             const int i = state.count;
             if (!i && getInterval) firstInterval = getInterval();
             if (countsWork()) frame->work = workload.read();
-            if (plan.mode == "profile" && i >= 8) collect(i - 8, i);
+            if (plan.mode == "profile") collectDelayed(i);
             frame->events = events;
             state.completeFrame();
             if (state.count == total) {

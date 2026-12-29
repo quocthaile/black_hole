@@ -13,6 +13,7 @@ from common import (B1, HERE, P, ROOT, EVALUATION, SCENES, SOURCES, digest, iden
                     inventory, read_csv, read_json, require, safe_id, session_path,
                     timing, write_csv, write_json)
 from core.files import local
+from core.targets import GPU_STAGES
 import evidence
 from run import checked_gate
 from validation import write_template
@@ -169,12 +170,13 @@ def profile_rows(session, plan, gate, index, item):
     queries = evidence.gpu_rows(folder, item, states)
     require(queries == read_csv(folder/"gpu.csv"), "GPU_RAW_MISMATCH")
     result = dict(scene=item["scene"], run_id=item["run_id"], variant=item["variant"],
-                  gpu_queries=item["gpu_queries"])
+                  target=item["target"], build_id=plan["sources"][item["variant"]]["build_id"],
+                  gpu_queries=item["gpu_queries"], gpu_scope=item["gpu_scope"])
     for field in rows[0]:
-        if field.endswith("_ns"):
+        if field.endswith("_ns") and field != "frame_ns":
             values = [int(r[field]) for r in rows[P["warmup"]:] if r[field]]
             result[field] = sum(values)/len(values) if values else None
-    for stage in ("grid", "compute", "quad"):
+    for stage in GPU_STAGES:
         samples = [q for q in queries if q["stage"] == stage and int(q["frame"]) >= P["warmup"]]
         values = [int(q["elapsed_ns"]) for q in samples if q["available"] == "1"]
         result[stage+"_samples"] = len(values)
@@ -194,7 +196,7 @@ def interrupted_profile(session, plan, index, item):
     samples = read_csv(folder/"samples.csv")
     first = next(row for row in samples if row["event_flags"] != "0")
     counts = {}
-    for stage in ("grid", "compute", "quad"):
+    for stage in GPU_STAGES:
         counts[stage] = sum(q["available"] == "1" for q in queries
                             if q["stage"] == stage and int(q["frame"]) >= P["warmup"])
     return dict(frame=int(first["frame"]), event_flags=int(first["event_flags"]),

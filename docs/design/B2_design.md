@@ -1,12 +1,16 @@
 # B2 · Corrected Fixed-step DP5 — Thiết kế và kết quả kiểm định
 
-**Kết quả chính.** Phiên GPU `b2-a-d0bbeef` đạt các tiêu chí của cấu hình A (`000`) ở cả hai mức bước. Mỗi mức có đủ **83 mốc λ trên ba tia** và **5/5 ca sự kiện** đúng loại và ID. Bộ đánh giá ghi **$h=1/32$** vào `b2_lock.json`. Ở mức này, sai số vị trí lớn nhất là $9.105\times10^{-6}\,r_s$ trên tia `inclined` tại $\lambda=8$, dưới ngưỡng $5\times10^{-4}\,r_s$.
+**Mốc hiện hành:** dùng riêng `BlackHole3D_fixed_step_dp5` để kiểm định lại và đo tay. Hiệu năng toàn khung: **CHƯA ĐO – chờ người dùng thực hiện trên Windows**.
+
+**Kết quả số học lịch sử, không phải nghiệm thu EXE mới.** Phiên GPU `b2-a-d0bbeef` đạt các tiêu chí của cấu hình A (`000`) ở cả hai mức bước. Mỗi mức có đủ **83 mốc λ trên ba tia** và **5/5 ca sự kiện** đúng loại và ID. Bộ đánh giá ghi **$h=1/32$** vào `b2_lock.json`. Ở mức này, sai số vị trí lớn nhất là $9.105\times10^{-6}\,r_s$ trên tia `inclined` tại $\lambda=8$, dưới ngưỡng $5\times10^{-4}\,r_s$.
 
 [Thiết kế](#design) · [Giao thức](#protocol) · [Kết quả quỹ đạo](#trajectory) · [Kết quả sự kiện](#events) · [Truy vết và tái lập](#reproduce)
 
 <a id="design"></a>
 
 ## 1. Phạm vi và thay đổi từ B1
+
+Sau [21fb040](https://github.com/quocthaile/black_hole/tree/21fb040a204ef1fa14001efab0985b4d469171ee), [host B2](../../src/fixed_step_dp5/black_hole.cpp) và ba shader ngoài cùng thư mục được chốt thành snapshot riêng. Hai shader quad vẫn nhúng trong C++. [Manifest nguồn](../../benchmarks/b1/b2_snapshot.json) khóa bốn tệp bằng SHA-256 sau chuẩn hóa CRLF → LF, khác `b2_lock.json` xác nhận h trên một bộ ca. Thay đổi của host khi chốt chỉ phục vụ tách target, include, nhận diện bản dựng và đo đạc; không thay phương trình, camera, ánh xạ pixel, màu, giao đầu hay chính sách dừng. `BlackHole3D` và `shaders/` dành cho phát triển; không ghi nhận là B3.
 
 Tại [commit `d0bbeef`][revision], `BlackHole3D` chạy B2. Hai target `BlackHole3D_baseline` và `BlackHole3D_cpu_hotpath` vẫn là các snapshot B0 và B1. B2 giữ [cache lưới và `gridViewProjLocation`][grid] của B1. Các thay đổi chính nằm ở điều kiện đầu, phương trình geodesic, tích phân và cách xác định giao đầu.
 
@@ -105,6 +109,14 @@ flowchart TD
 [`checkLayout()` và `createBlock()`][layout] đối chiếu kiểu dữ liệu, offset, stride, binding và kích thước UBO sau khi link. Trước khi quad lấy mẫu texture, C++ gọi `glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT | GL_SHADER_IMAGE_ACCESS_BARRIER_BIT)`. Trước `glGetBufferSubData`, [`writeTrace()`][readback] dùng `GL_BUFFER_UPDATE_BARRIER_BIT`. Xem [OpenGL 4.3 Core, §7.3.1, §7.6.2.2, §7.8 và §7.12.2][gl].
 
 **Chi phí theo thiết kế.** Với $P$ tia, tối đa $S_{\max}$ bước và $M$ cầu, phần tích phân có chi phí $O(P S_{\max})$ và phần xét cầu có cận trên $O(P(S_{\max}+1)M)$ kể cả gốc. Mỗi lần trace cần tối đa $96(S_{\max}+1)$ byte trong SSBO. Trần [`stepLimit = 8192` và `maxObjects = 16`][layout] là lựa chọn của chương trình. Renderer không lưu toàn bộ lịch sử cho từng pixel.
+
+### Ranh giới đo toàn khung
+
+[Quy trình F8/F9](../benckmark/HUONG_DAN_DO_TAY_B2_B3.md) dùng phiên độc lập với trace. A = 000: h = 1/32, 8.192 bước, biên bắt 1,0625 và thoát 40 theo rₛ; cửa sổ và framebuffer 800 × 600, compute 200 × 150, FOV 60°, Gravity tắt. Chỉ dùng 1/64 cho kiểm chứng số học.
+
+- Timing dùng đồng hồ CPU, gồm swap, từ trước clear đến sau poll. Workload riêng đếm tia và công việc qua GLSL/SSBO.
+- Profile dùng [ba cặp query](../../benchmarks/b1/gpu.hpp) `gl_command_v1`, cùng ranh giới như mã sinh B0/B1. Sau setup, đặt mốc sát `glDrawElements`, `glDispatchCompute` toàn ảnh trước barrier, `glDrawArrays` trong ba hàm tương ứng. CPU đo cả hàm nên có thể gồm thao tác phát query. Không suy tốc độ từ các khoảng này hoặc cộng chúng với thời gian CPU.
+- Bản phát triển kế thừa cách đo. Để cô lập điều khiển bước sau này, thu lại A và B trên cùng build phát triển có hỗ trợ hai cấu hình. Không tái dùng lượt A cũ; ghi target, build và cờ của từng lượt. DP5(4) thích nghi, dừng sớm và LOD vẫn chưa triển khai.
 
 <a id="protocol"></a>
 
@@ -236,13 +248,13 @@ Các thư mục dữ liệu được [`.gitignore`][ignore] loại khỏi Git. K
 
 ### 7.2. Chạy lại
 
-Khi còn đủ archive và hồ sơ của phiên trên, dùng môi trường Python theo [`requirements.txt`][deps] và chạy từ thư mục gốc. Lệnh này tạo báo cáo mới từ raw đã lưu.
+Chỉ trong checkout riêng tại [SHA gốc của phiên][revision], với đủ archive và hồ sơ nguyên vẹn, dùng môi trường Python theo [`requirements.txt`][deps] và chạy từ thư mục gốc. Lệnh này tạo báo cáo mới từ raw đã lưu.
 
 ```powershell
 python src/blackhole-evaluation/blackhole_evaluation.py b2 --variant B2 --experiment "inputs/b2-a-d0bbeef/verified/b2/experiment.json"
 ```
 
-Để thu phiên GPU độc lập, dùng checkout chứa [mã B2 đã đo][revision], Visual Studio 2026 x64, CMake 4.2+, `VCPKG_ROOT` và driver hỗ trợ OpenGL 4.3. Mỗi lần thu cần một ID mới.
+Để thu phiên GPU **mới**, dùng checkout đã tách target B2 (không dùng checkout lịch sử ở trên), Visual Studio 2026 x64, CMake 4.2+, `VCPKG_ROOT` và driver hỗ trợ OpenGL 4.3. Mỗi lần thu cần một ID mới.
 
 ```powershell
 $build = 'build/b2-release'
@@ -250,10 +262,12 @@ $id = 'b2-' + [guid]::NewGuid().ToString('N')
 $session = "benchmarks/results/$id"
 cmake --preset msvc-vs2026 -B $build
 if ($LASTEXITCODE) { throw 'Configure' }
-cmake --build $build --config Release --target BlackHole3D
-if ($LASTEXITCODE) { throw 'Build BlackHole3D' }
+cmake --build $build --config Release --target BlackHole3D_fixed_step_dp5
+if ($LASTEXITCODE) { throw 'Build BlackHole3D_fixed_step_dp5' }
 python benchmarks/b1/generate.py --check
 if ($LASTEXITCODE) { throw 'Snapshot B0/B1' }
+python benchmarks/b1/check_b2.py --check
+if ($LASTEXITCODE) { throw 'Snapshot B2' }
 python benchmarks/b1/run.py b2 --session $session --build $build
 if ($LASTEXITCODE) { throw "Xem $session/raw/B2" }
 python benchmarks/b1/run.py b2-analyze --session $session --analysis-id first
@@ -269,20 +283,20 @@ Import-Csv -LiteralPath "$report/events.csv"
 
 [revision]: https://github.com/quocthaile/black_hole/commit/d0bbeef6a4056d5a28b78407c6a4d7947efa6703
 [requirements]: ../architecture/AGENT_REQUIREMENTS.md#L205-L246
-[grid]: ../../src/black_hole.cpp#L485-L646
+[grid]: ../../src/fixed_step_dp5/black_hole.cpp#L493-L656
 [euler]: ../../src/cpu_hotpath/geodesic.comp#L44-L150
-[init]: ../../shaders/geodesic.comp#L55-L118
-[rhs]: ../../shaders/geodesic.comp#L123-L154
-[dp5]: ../../shaders/geodesic.comp#L157-L239
-[chart]: ../../shaders/geodesic.comp#L241-L268
-[disk]: ../../shaders/geodesic.comp#L273-L320
-[sphere]: ../../shaders/geodesic.comp#L325-L392
-[event]: ../../shaders/geodesic.comp#L396-L430
-[march]: ../../shaders/geodesic.comp#L467-L547
-[layout]: ../../src/black_hole.cpp#L180-L322
-[readback]: ../../src/black_hole.cpp#L368-L396
-[dispatch]: ../../src/black_hole.cpp#L816-L904
-[trace]: ../../src/black_hole.cpp#L906-L950
+[init]: ../../src/fixed_step_dp5/geodesic.comp#L55-L118
+[rhs]: ../../src/fixed_step_dp5/geodesic.comp#L123-L154
+[dp5]: ../../src/fixed_step_dp5/geodesic.comp#L157-L239
+[chart]: ../../src/fixed_step_dp5/geodesic.comp#L241-L268
+[disk]: ../../src/fixed_step_dp5/geodesic.comp#L273-L320
+[sphere]: ../../src/fixed_step_dp5/geodesic.comp#L325-L392
+[event]: ../../src/fixed_step_dp5/geodesic.comp#L396-L430
+[march]: ../../src/fixed_step_dp5/geodesic.comp#L467-L569
+[layout]: ../../src/fixed_step_dp5/black_hole.cpp#L186-L328
+[readback]: ../../src/fixed_step_dp5/black_hole.cpp#L374-L402
+[dispatch]: ../../src/fixed_step_dp5/black_hole.cpp#L838-L930
+[trace]: ../../src/fixed_step_dp5/black_hole.cpp#L932-L982
 [config]: ../../src/blackhole-evaluation/configs/b2.json
 [rays]: ../../src/blackhole-evaluation/configs/rays.json
 [protocol]: ../../src/blackhole-evaluation/configs/protocol.json
@@ -292,8 +306,8 @@ Import-Csv -LiteralPath "$report/events.csv"
 [checkpoints]: ../../src/blackhole-evaluation/core/b2.py#L39-L96
 [eventref]: ../../src/blackhole-evaluation/core/b2.py#L99-L140
 [evaluate]: ../../src/blackhole-evaluation/core/b2.py#L143-L186
-[capture]: ../../benchmarks/b1/b2_capture.py#L23-L117
-[provenance]: ../../src/blackhole-evaluation/core/provenance.py#L121-L143
+[capture]: ../../benchmarks/b1/b2_capture.py
+[provenance]: ../../src/blackhole-evaluation/core/provenance.py
 [ignore]: ../../.gitignore
 [deps]: ../../src/blackhole-evaluation/requirements.txt
 [run]: ../../src/blackhole-evaluation/README.md#b2

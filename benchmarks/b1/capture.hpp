@@ -42,7 +42,7 @@ void begin(int argc, char** argv, const Engine& e) {
 #ifdef B1_PROFILE
     std::string gpu = args.contains("--gpu") ? args.at("--gpu") : "off";
     check(gpu == "off" || gpu == "on", "Expected --gpu off|on");
-    info << "gpu=" << gpu << '\n';
+    info << "gpu=" << gpu << "\ngpu_scope=" << gpuScope << '\n';
     if (startupLookups) info << "lookup_ns=" << startupNs << '\n';
     prepareQueries(gpu == "on", static_cast<unsigned>(states.size()));
 #else
@@ -58,7 +58,8 @@ void afterFrame(unsigned frame, const Engine& e) {
     current->events = events;
     if (glfwWindowShouldClose(e.window)) throw std::runtime_error("Window closed");
 #ifdef B1_PROFILE
-    if (frame >= 8) collect(frame - 8, frame);
+    collectDelayed(frame);
+    current = nullptr;
 #endif
 #ifdef B1_VALIDATION
     checkGL("validation");

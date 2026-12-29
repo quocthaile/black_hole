@@ -12,6 +12,7 @@ import time
 
 from common import (B1, HERE, P, SCENES, digest, inventory, read_json, require, session_path,
                     write_json)
+from core.targets import B2_TARGET
 import evidence
 import validation
 
@@ -152,20 +153,43 @@ def capture(session, plan, index, mode, gpu, scene_filter=None):
     require(not failed, "Interrupted runs: "+str(failed))
 
 
+def trace_cli(argv):
+    """Do not silently accept replay, scene or profiling switches on a numerical trace."""
+    import b2_capture
+    from b2_build import safe_path
+
+    capture = argv[0] == "b2"
+    action = f"Launch {B2_TARGET}.exe --trace (Release)" if capture else "Verify a B2 trace offline"
+    parser = argparse.ArgumentParser(prog="run.py "+argv[0], description=action, allow_abbrev=False)
+    parser.add_argument("--session", required=True, type=Path, help="benchmarks/results/<session-id>")
+    parser.add_argument("--configuration", choices=["Release"], default="Release")
+    if capture:
+        parser.add_argument("--build", type=Path, default=Path("build/msvc-vs2026"))
+    else:
+        parser.add_argument("--analysis-id", required=True, help="New offline analysis ID")
+    args = parser.parse_args(argv[1:])
+    session = session_path(safe_path(args.session))
+    if capture:
+        return b2_capture.capture(session, safe_path(args.build))
+    return b2_capture.analyze(session, args.analysis_id)
+
+
 def main():
-    # An independent parser keeps manual commands out of the B1 scheduler
-    # and rejects replay, profiling and replacement options at the boundary.
-    if len(sys.argv) > 1 and sys.argv[1] in ("frame-prepare", "frame-analyze"):
-        import frame_capture
-        return frame_capture.cli(sys.argv[1:])
+    # Separate parsers keep the manual and numerical modes out of the B1 scheduler.
+    if len(sys.argv) > 1:
+        if sys.argv[1] in ("frame-prepare", "frame-analyze"):
+            import frame_capture
+            return frame_capture.cli(sys.argv[1:])
+        if sys.argv[1] in ("b2", "b2-analyze"):
+            return trace_cli(sys.argv[1:])
     parser = argparse.ArgumentParser(description=__doc__, epilog=(
         "Manual B2/A: frame-prepare --session PATH --build PATH --variant B2 "
         "--mode timing|profile|workload --scene static|camera [--driver JSON]. "
         "After manual F8/F9: frame-analyze --session PATH --analysis-id ID. "
-        "Neither command starts BlackHole3D."))
+        "Neither command starts the renderer. Numerical B2: b2 --session PATH --build PATH "
+        f"launches {B2_TARGET}.exe --trace. Offline: b2-analyze --session PATH --analysis-id ID."))
     parser.add_argument("command", choices=("prepare", "validate", "timing", "profile",
-                                            "initial", "initial-analyze", "euler", "euler-analyze",
-                                            "b2", "b2-analyze"))
+                                            "initial", "initial-analyze", "euler", "euler-analyze"))
     parser.add_argument("--analysis-id", help="New offline analysis ID")
     parser.add_argument("--configuration", choices=("Debug", "Release"), default="Release",
                         help="B0 probes. Debug captures are diagnostic only.")
@@ -179,13 +203,6 @@ def main():
     args = parser.parse_args()
     session = args.session
     require(args.protocol.resolve() == HERE/"protocol.json", "Use the checked-in B1 protocol")
-    if args.command in ("b2", "b2-analyze"):
-        import b2_capture
-        require(args.configuration == "Release", "Use BlackHole3D Release for B2")
-        if args.command == "b2":
-            return b2_capture.capture(session, args.build.resolve())
-        require(args.analysis_id, "Missing --analysis-id")
-        return b2_capture.analyze(session, args.analysis_id)
     if args.command in ("initial", "initial-analyze", "euler", "euler-analyze"):
         import initial_capture
         kind = args.command.split("-")[0]

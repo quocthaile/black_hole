@@ -7,7 +7,7 @@ from html import escape
 from pathlib import Path
 from statistics import median
 
-from common import (P, SCENES, SUITES, digest, inventory, read_csv, read_json,
+from common import (EVALUATION, P, SCENES, SUITES, digest, inventory, read_csv, read_json,
                     require, safe_id, session_path, write_json)
 from core.report import STYLE, table
 
@@ -107,11 +107,11 @@ def markdown(rows, fields):
 
 
 def render(session, out):
-    from analyze import verified_session
+    from analyze import profile_rows, verified_session
     require(inventory(out, ["files.json"]) == read_json(out/"files.json"), "Changed or already reported")
     summary = read_json(out/"analysis.json")
     require(summary["index_sha256"] == digest(session/"index.json"), "Reanalyze the current index")
-    plan, _, gate, _, _, _ = verified_session(session)
+    plan, index, gate, _, _, _ = verified_session(session)
     require(summary["session_id"] == session.name and summary["analysis_id"] == out.name
             and summary["checkout_sha"] == plan["checkout_sha"] and summary["snapshot_sha"] == plan["snapshot_sha"]
             and summary["validation_id"] == gate["validation_id"], "REPORT_IDENTITY")
@@ -119,6 +119,16 @@ def render(session, out):
     for name in ("validation", "runs", "comparisons", "scenes", "overhead", "profile"):
         path = out/(name+".csv")
         tables[name] = read_csv(path) if path.exists() else []
+    # Check the derived scope, target, sample counts and times against raw.
+    profiles = {job["run_id"]: job for job in plan["schedule"] if job["mode"] == "profile"}
+    for row in tables["profile"]:
+        require(row["run_id"] in profiles, "REPORT_PROFILE_ID")
+        item = profiles.pop(row["run_id"])
+        expected = profile_rows(session, plan, gate, index, item)
+        require(row == {k: "" if v is None else str(v) for k, v in expected.items()}, "REPORT_PROFILE")
+    for scene, link in summary["reports"].items():
+        dashboard = EVALUATION/"results"/session.name/out.name/scene/"dashboard.html"
+        require(scene in SCENES and Path(link["path"]) == dashboard and dashboard.is_file(), "REPORT_LINK")
     tables["totals"] = suite_totals(tables["validation"])
     data = dict(summary, **tables, issues=read_json(out/"issues.json"))
     write_json(out/"dashboard.json", data)
@@ -137,6 +147,10 @@ def render(session, out):
         lines.append("Δ thời gian tính bằng B0 trừ B1, Δ FPS bằng B1 trừ B0. Tỷ số B0/B1 dưới 1 nghĩa là B1 chậm hơn.")
     if status["gl_status"] != "OK":
         lines.append("UBO thiếu dung lượng. Thời gian khung chỉ dùng chẩn đoán.")
+    if tables["profile"]:
+        lines.append("Profile riêng: CPU đo cả hàm, có thể gồm phát query. GPU đo từng lệnh GL, "
+                     "chịu ảnh hưởng của phụ thuộc và lịch thực thi. Không cộng hai loại thời gian "
+                     "hoặc suy ra tăng tốc so với phiên đo tay B2.")
     for scene, flag in summary["instrumentation_sensitive"].items():
         if flag:
             lines.append(scene+" · instrumentation_sensitive. Chưa tách được tác động lên khung khỏi nhiễu đo.")
@@ -159,9 +173,12 @@ def render(session, out):
         ("Chi tiết từng cặp", "comparisons", dict(pair_id="Cặp", order="Thứ tự", S_grid="S grid",
           S_frame="S frame", grid_reason="Lỗi grid", frame_reason="Lỗi frame")),
         ("Đối chứng chi phí đo", "overhead", dict(pair_id="Cặp", variant="Bản", delta_frame_ms="Δ ms", delta_p99_ms="Δ P99 ms")),
-        ("Profile riêng · ns", "profile", dict(run_id="Lượt", grid_ns="CPU grid", dispatch_cpu_ns="CPU dispatch",
-          gpu_grid_ns="GPU grid", gpu_compute_ns="GPU compute", gpu_quad_ns="GPU quad", compute_samples="Mẫu compute",
-          compute_reason="Thiếu")),
+        ("Profile riêng · ns", "profile", dict(run_id="Lượt", target="Target", gpu_scope="Phạm vi GPU",
+          gpu_queries="Query", grid_ns="CPU generateGrid", draw_grid_ns="CPU drawGrid",
+          dispatch_cpu_ns="CPU dispatch", quad_cpu_ns="CPU quad",
+          gpu_grid_ns="GPU grid", grid_samples="Mẫu grid", grid_reason="Thiếu grid",
+          gpu_compute_ns="GPU compute", compute_samples="Mẫu compute", compute_reason="Thiếu compute",
+          gpu_quad_ns="GPU quad", quad_samples="Mẫu quad", quad_reason="Thiếu quad", build_id="Build")),
         ("Chi tiết từng ca", "validation", dict(mode="Suite", case="Ca", status="Kết quả", max_abs_dy_m="Max |Δy| m",
           grid_different_pixels="Lưới", tex_different_pixels="Compute", final_different_pixels="Cuối"))]
     for heading, name, fields in sections:

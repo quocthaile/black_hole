@@ -11,6 +11,7 @@ from core import b2, provenance
 from core.files import PROTOCOL, ROOT, RAYS, digest, read_csv, read_json, write_csv, write_json
 from core.initial_protocol import seal
 from core.reference import reference
+from core.targets import B2_TARGET
 
 
 RAYS_DATA = read_json(RAYS)
@@ -105,7 +106,7 @@ class B2Protocol(unittest.TestCase):
 class B2OpenGL(unittest.TestCase):
     def setUp(self):
         build = ROOT.parents[1]/os.getenv("B2_TEST_BUILD", "build/msvc-vs2026")
-        self.exe = build/"bin/Release/BlackHole3D/BlackHole3D.exe"
+        self.exe = build/"bin/Release"/B2_TARGET/(B2_TARGET+".exe")
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.folder = Path(tmp.name)

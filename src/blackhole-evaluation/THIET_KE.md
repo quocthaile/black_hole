@@ -1,6 +1,6 @@
 # blackhole-evaluation trong kiến trúc Black Hole
 
-**blackhole-evaluation nằm tại `black_hole/src/blackhole-evaluation/`.** Python đọc tệp đã đóng sau lượt chạy, hoặc tự sinh nghiệm tham chiếu trên CPU. Renderer không cần gọi trình thông dịch Python trong vòng lặp khung hình. Ba target sản phẩm giữ nguyên; các target đo B0/B1 cần tùy chọn build riêng, còn B2 dùng trực tiếp EXE phát triển.
+**blackhole-evaluation nằm tại `black_hole/src/blackhole-evaluation/`.** Python đọc tệp đã đóng sau lượt chạy, hoặc tự sinh nghiệm tham chiếu trên CPU. Renderer không cần gọi trình thông dịch Python trong vòng lặp khung hình. CMake tạo bốn target mô phỏng. Các bản đo B0/B1 cần bật `BLACK_HOLE_B1_BENCHMARK`; B2 dùng trực tiếp EXE riêng của snapshot, không dùng EXE phát triển.
 
 ## 1. Mã nguồn đang có
 
@@ -19,17 +19,19 @@ Tại `f5fef575`, ba tệp `geodesic.comp` trên bản tải về có cùng SHA-
 
 **Tại sao không lấy B0 làm nghiệm chuẩn?** Theo quy ước thời gian chuẩn hóa, đặt $S=(dr/d\lambda)^2/f+r^2 A$ với $A=(d\theta/d\lambda)^2+\sin^2\theta(d\phi/d\lambda)^2$. Điều kiện null cho đạo hàm thời gian dương là $\sqrt{S/f}$. Shader lịch sử [dòng 56–59 và 90–92](https://github.com/quocthaile/black_hole/blob/f5fef575128729595c6e8fa7d01d06db9240570c/shaders/geodesic.comp#L56-L92) dùng $\sqrt S$ và số hạng góc $rA$ trong gia tốc xuyên tâm. Phương trình Schwarzschild theo quy ước B2 dùng $rfA$. Hai bản B0/B1 có thể cho ảnh trùng nhau trong khi cùng mang các sai lệch này. Giữ nguyên hai mốc giúp cô lập tác động của thay đổi CPU.
 
-### B2 hiện hành trong BlackHole3D
+### B2 hiện hành trong BlackHole3D_fixed_step_dp5
 
-Từ [metric Schwarzschild, David Tong, §6.1, phương trình (6.256)](https://www.damtp.cam.ac.uk/user/tong/gr/grhtml/S6.html), lấy $f=(r-1)/r$, $r_s=1$. [initRay](../../shaders/geodesic.comp#L83) chiếu hướng đơn vị của quan sát viên tĩnh lên cơ sở cầu và chia phần ngang cho $\sqrt f$. Khi đó $S_0=1/f$, nên $\dot T_0=\sqrt{S_0/f}=1/f$ và $E_0=1$. [geodesicRHS](../../shaders/geodesic.comp#L123) tính lại bốn gia tốc tại từng stage, bao gồm $(r-1)A=rfA$ trong $\ddot r$. [dp5Step](../../shaders/geodesic.comp#L171) tích phân cả tám biến theo [bảng hệ số §3](../../docs/design/B1_design.md#3-phương-trình-và-bước-dp5) với trọng số bậc 5 của [Dormand và Prince (1980), tr. 19–26](https://doi.org/10.1016/0771-050X%2880%2990013-3). Không tính ước lượng nhúng. Cấu hình A và cách khóa h được ghi trong [Data Protocol B2](DU_LIEU.md#b2).
+[Snapshot B2](../fixed_step_dp5/) là bản sao độc lập của host và ba shader, không liên kết với nguồn phát triển. [Bộ kiểm](../../benchmarks/b1/check_b2.py) chỉ đọc [manifest nguồn](../../benchmarks/b1/b2_snapshot.json); mỗi bản dựng còn có hash theo target, đường dẫn đầu vào, CMake, header, giao thức và nội dung thực trên đĩa. Đó là hai kiểm tra khác nhau: cùng thuật toán không biến EXE này thành EXE kia.
 
-**Camera và hình học.** [Phần upload](../black_hole.cpp#L840) giữ lưới B1 trong SI, chuyển camera, tâm và bán kính cầu sang đơn vị $r_s$ đúng một lần. Đĩa dùng trực tiếp hai tỷ số 2,2 và 5,2. `isBlackHole` loại lỗ đen khỏi M hình cầu. Giới hạn zoom gần theo `captureRadius`. Vị trí xích đạo đặt y đúng bằng 0 để tránh giao giả lúc phát tia. Quad dùng hai tam giác với `GL_CLAMP_TO_EDGE`.
+Từ [metric Schwarzschild, David Tong, §6.1, phương trình (6.256)](https://www.damtp.cam.ac.uk/user/tong/gr/grhtml/S6.html), lấy $f=(r-1)/r$, $r_s=1$. [initRay](../fixed_step_dp5/geodesic.comp#L83) chiếu hướng đơn vị của quan sát viên tĩnh lên cơ sở cầu và chia phần ngang cho $\sqrt f$. Khi đó $S_0=1/f$, nên $\dot T_0=\sqrt{S_0/f}=1/f$ và $E_0=1$. [geodesicRHS](../fixed_step_dp5/geodesic.comp#L123) tính lại bốn gia tốc tại từng stage, bao gồm $(r-1)A=rfA$ trong $\ddot r$. [dp5Step](../fixed_step_dp5/geodesic.comp#L171) tích phân cả tám biến theo [bảng hệ số §3](../../docs/design/B1_design.md#3-phương-trình-và-bước-dp5) với trọng số bậc 5 của [Dormand và Prince (1980), tr. 19–26](https://doi.org/10.1016/0771-050X%2880%2990013-3). Không tính ước lượng nhúng. Cấu hình A và cách khóa h được ghi trong [Data Protocol B2](DU_LIEU.md#b2).
 
-Ba tia chuẩn và các ca giao dùng trục cực $+z$. Với tia camera có pháp tuyến quỹ đạo $\mathbf n=\mathbf x\times\mathbf d$ thỏa $|n_z|<0.25\|\mathbf n\|$, [cameraChart](../../shaders/geodesic.comp#L246) dùng đối xứng cầu để quay hệ trục một lần trước khi tích phân. Trục z cục bộ song song pháp tuyến, trục x theo giao tuyến với đĩa. Nhờ đó quỹ đạo ở xích đạo cục bộ, tránh mẫu $\sin\theta$ gần 0 và vẫn tìm giao đĩa ở $\phi=k\pi$. Tia đồng phẳng với đĩa không có giao cô lập. Trước khi xét cầu và tô màu, shader đổi lại tọa độ thế giới. Hệ số 0,25 là lựa chọn cho camera. Bộ 83 mốc không kiểm chứng toàn bộ ảnh hoặc mọi hướng camera.
+**Camera và hình học.** [Phần upload](../fixed_step_dp5/black_hole.cpp#L866) giữ lưới B1 trong SI, chuyển camera, tâm và bán kính cầu sang đơn vị $r_s$ đúng một lần. Đĩa dùng trực tiếp hai tỷ số 2,2 và 5,2. `isBlackHole` loại lỗ đen khỏi M hình cầu. Giới hạn zoom gần theo `captureRadius`. Vị trí xích đạo đặt y đúng bằng 0 để tránh giao giả lúc phát tia. Quad dùng hai tam giác với `GL_CLAMP_TO_EDGE`.
 
-**Bộ nhớ và đồng bộ.** [checkLayout](../black_hole.cpp#L268) kiểm kiểu, offset và stride sau khi link, kết hợp với `static_assert` và kiểm binding. Ba UBO `std140` tại 1–3 lần lượt là `Camera` 112 byte, `Disk` 16 byte, `Objects` 528 byte. Cờ dùng `int` 32 bit, mỗi phần tử mảng `vec4` cách nhau 16 byte. `History` tại 4 dùng `std430` với stride 96 byte. Trace lần lượt từng tia, tối đa $96(8192+1)$ byte cho SSBO. Renderer giữ một texture RGBA8 200 × 150, không lưu lịch sử từng pixel. Với P tia, tối đa S bước và M cầu, cận trên phép xét giao là $O(P S M)$ cho M dương. DP5 dùng $O(P S)$ lần đánh giá RHS.
+Ba tia chuẩn và các ca giao dùng trục cực $+z$. Với tia camera có pháp tuyến quỹ đạo $\mathbf n=\mathbf x\times\mathbf d$ thỏa $|n_z|<0.25\|\mathbf n\|$, [cameraChart](../fixed_step_dp5/geodesic.comp#L246) dùng đối xứng cầu để quay hệ trục một lần trước khi tích phân. Trục z cục bộ song song pháp tuyến, trục x theo giao tuyến với đĩa. Nhờ đó quỹ đạo ở xích đạo cục bộ, tránh mẫu $\sin\theta$ gần 0 và vẫn tìm giao đĩa ở $\phi=k\pi$. Tia đồng phẳng với đĩa không có giao cô lập. Trước khi xét cầu và tô màu, shader đổi lại tọa độ thế giới. Hệ số 0,25 là lựa chọn cho camera. Bộ 83 mốc không kiểm chứng toàn bộ ảnh hoặc mọi hướng camera.
 
-[dispatchCompute](../black_hole.cpp#L816) dùng 13 × 10 work group kích thước 16 × 16 và chặn chỉ số ngoài ảnh. Sau `imageStore`, dùng `GL_TEXTURE_FETCH_BARRIER_BIT | GL_SHADER_IMAGE_ACCESS_BARRIER_BIT` trước khi lấy mẫu. Trace dùng `GL_BUFFER_UPDATE_BARRIER_BIT` trước `glGetBufferSubData`. Xem [OpenGL 4.3 Core, §7.3.1, §7.6.2.2, §7.8 và §7.12.2](https://registry.khronos.org/OpenGL/specs/gl/glspec43.core.pdf).
+**Bộ nhớ và đồng bộ.** [checkLayout](../fixed_step_dp5/black_hole.cpp#L274) kiểm kiểu, offset và stride sau khi link, kết hợp với `static_assert` và kiểm binding. Ba UBO `std140` tại 1–3 lần lượt là `Camera` 112 byte, `Disk` 16 byte, `Objects` 528 byte. Cờ dùng `int` 32 bit, mỗi phần tử mảng `vec4` cách nhau 16 byte. `History` tại 4 dùng `std430` với stride 96 byte. Trace lần lượt từng tia, tối đa $96(8192+1)$ byte cho SSBO. Renderer giữ một texture RGBA8 200 × 150, không lưu lịch sử từng pixel. Với P tia, tối đa S bước và M cầu, cận trên phép xét giao là $O(P S M)$ cho M dương. DP5 dùng $O(P S)$ lần đánh giá RHS.
+
+[dispatchCompute](../fixed_step_dp5/black_hole.cpp#L838) dùng 13 × 10 work group kích thước 16 × 16 và chặn chỉ số ngoài ảnh. Sau `imageStore`, dùng `GL_TEXTURE_FETCH_BARRIER_BIT | GL_SHADER_IMAGE_ACCESS_BARRIER_BIT` trước khi lấy mẫu. Trace dùng `GL_BUFFER_UPDATE_BARRIER_BIT` trước `glGetBufferSubData`. Xem [OpenGL 4.3 Core, §7.3.1, §7.6.2.2, §7.8 và §7.12.2](https://registry.khronos.org/OpenGL/specs/gl/glspec43.core.pdf).
 
 ## 2. Luồng dữ liệu
 
@@ -56,6 +58,9 @@ flowchart TD
   O --> Q["Cùng tia tại λ = 0"]
   K -->|Đạt| Q
   Q --> M
+  U["B2 · F8/F9, một lượt riêng"] --> V["Timing, profile hoặc workload"]
+  V --> W["Kiểm plan, chữ ký, build và raw"]
+  W --> M
 ```
 
 Bộ thu trong `benchmarks/b1/` sinh mã vào cây build bằng các điểm neo của từng hàm.
@@ -66,6 +71,16 @@ Bộ thu trong `benchmarks/b1/` sinh mã vào cây build bằng các điểm neo
 `core/timing.py` tính thống kê chính thức cho các cặp hợp lệ từng phạm vi.
 `benchmark` và bộ thu chỉ cần thư viện chuẩn Python. `reference` vẫn dùng NumPy và SciPy.
 
+### Phạm vi đo chung và riêng
+
+Một lần thu thủ công có một chế độ, không có phát lại hay tự thu bù. Khi chờ F8 có thể đã cấp phát query nhưng chưa có mẫu; sau khung 359 chỉ chờ xác nhận F9. [Máy trạng thái](../../benchmarks/b1/frame/state.hpp) không khởi động lại khi giữ phím. [Collector](../../benchmarks/b1/frame/capture.hpp) giữ dữ liệu trong RAM và ghi sau khi kết thúc, kể cả lý do khi hủy. [Bộ đọc](core/frame.py) kiểm lại cả warmup trước khi chấm.
+
+- **Timing**: thời gian CPU của vòng render từ trước `glClearColor` tới ngay sau `glfwPollEvents`, gồm cả swap; không phải độ trễ tới màn hình. Dùng lại `frame_stats` và `clock_floor`. Không trừ sàn và không loại khung chậm hợp lệ. Chỉ timing xác minh được mới vào nhóm cùng điều kiện; tổng hợp trung vị và min–max giữa các lượt, không gộp khung.
+- **Profile**: `grid_ns` đo `generateGrid` riêng. CPU đo trọn `drawGrid`, `dispatchCompute` và `drawFullScreenQuad`, kể cả chi phí phát query. [Cặp GL_TIMESTAMP](../../benchmarks/b1/gpu.hpp) chỉ bao một lệnh tương ứng: `glDrawElements`, `glDispatchCompute` toàn ảnh sau UBO/bind và trước barrier, `glDrawArrays`. Không đo dispatch trace. Phạm vi `gl_command_v1` giống mã sinh B0/B1, không gồm thiết lập GL. Mỗi khoảng đo trên dòng lệnh GPU vẫn có thể chịu ảnh hưởng của phụ thuộc và lịch thực thi. Không cộng CPU với GPU. [Chi tiết đọc trễ và trường thiếu](DU_LIEU.md#frame).
+- **Workload**: [SSBO](../../benchmarks/b1/frame/workload.hpp) chỉ phục vụ đếm công việc GLSL. Không dùng thời gian lượt này để tính FPS. Đối chiếu P, M, số bước và RHS thực thay vì suy từ số invocation.
+
+Replay B0/B1 theo cặp và B2/A đo tay khác cách cấp đầu vào và khác công việc. UBO thiếu, mất focus, VSync hoặc cảnh khác có thể làm mất khả năng so sánh. Phải đọc điều kiện của từng chỉ số. Giao thức `manual-frame-v1` bọc toàn hàm trên GPU không tương đương v2; giữ công cụ gốc để phân tích riêng. Xem [sơ đồ](../../README.md#evaluation) và [hướng dẫn Windows](../../docs/benckmark/HUONG_DAN_DO_TAY_B2_B3.md).
+
 ### Phân công cụ thể cho B1
 
 | Điểm trong mã | Công việc của bộ thu | Công việc của blackhole-evaluation |
@@ -74,7 +89,7 @@ Bộ thu trong `benchmarks/b1/` sinh mã vào cây build bằng các điểm neo
 | Sau `generateGrid()`, khi đã có `viewProj` | Lượt validation đọc 676 đỉnh, 2.500 chỉ số, ma trận thực dùng và so từng cặp B0/B1. Lưu bản gốc | Kiểm số phần tử, số sai khác, độ lệch y và ma trận |
 | Sau `drawGrid()`, trước quad | Chụp ảnh lưới riêng ở chế độ diagnostic | Bắt trường hợp lưới sai bị ảnh toàn màn hình che |
 | Sau quad, trước swap | Đọc ảnh cuối rồi dùng texture update barrier để đọc texture RGBA8. Không chen lệnh đọc giữa dispatch và quad. Lưu ảnh và log đồng bộ | Kiểm số pixel sai, dữ liệu thiếu và thứ tự ca |
-| Lượt profiling riêng | Đếm ghi VBO, EBO, byte truyền, số lần tra uniform. Đo GPU bằng timestamp đọc trễ | Bản thử dùng số lần ghi và tra. Chi phí byte, phân rã GPU theo stage cần thêm trường riêng |
+| Lượt profiling riêng | Đếm ghi VBO, EBO, byte truyền, số lần tra uniform. Đo GPU bằng timestamp đọc trễ | Đối chiếu bộ đếm, số mẫu hợp lệ, phạm vi và lý do thiếu theo stage; không dùng thay timing |
 
 `dispatchCompute()` của B1 cấp lại texture bằng `glTexImage2D` và gửi lệnh cho GPU. Thời gian CPU bao quanh hàm này có thể gồm chi phí gửi lệnh và chờ. Khi cần thời gian thực thi GPU, phải dùng đồng hồ GPU. [Mã ở dòng 577–610](https://github.com/quocthaile/black_hole/blob/f5fef575128729595c6e8fa7d01d06db9240570c/src/cpu_hotpath/black_hole.cpp#L577-L610) cũng ghi chú cần kiểm tra lại đồng bộ trước khi lấy mẫu texture. Không chụp ảnh, đọc buffer, ghi log từng khung hoặc thêm `glFinish()` vào lượt đo.
 
@@ -117,7 +132,7 @@ Với từng dòng thật của solver, tính lại $N=-f(dT/d\lambda)^2+(dr/d\l
 | Đọc lại `cpu-archive.csv` | Đối chiếu lại các cột của 22 ca lịch sử | Không xác minh lại buffer gốc, driver hoặc tốc độ Windows |
 | Giải tích và hai dung sai | Kiểm tra tám biến của radial, circle và độ nhạy XYZ của ba tia | Chênh hai nghiệm số không phải cận sai số tuyệt đối |
 | DP5 CPU FP64 | So h từ 1/2 đến 1/512 trên 17 mốc chung của inclined, 6 RHS/bước | Chỉ là phép đối chứng CPU. Bậc $p=\log_2(e_h/e_{h/2})$ để trống nếu một sai số không lớn hơn $10^{-10}r_s$ theo quy tắc bảo thủ của bản thử |
-| B2 cấu hình A | Kiểm vị trí, góc, điều kiện đầu, bất biến và bộ đếm trên ba đoạn tại hai mức bước. Kiểm giao đầu trên năm ca riêng | Không suy rộng ra toàn ảnh. CSV rời B2/B3 chỉ dùng thử bộ đọc |
+| B2 cấu hình A | Kiểm vị trí, góc, điều kiện đầu, bất biến và bộ đếm trên ba đoạn tại hai mức bước. Kiểm giao đầu trên năm ca riêng | Không suy rộng ra toàn ảnh. CSV rời B2 chỉ dùng thử bộ đọc; chưa nhận B3 |
 | CSV B0/B1 mới | Đánh giá cặp chạy của cùng một cảnh sau kiểm tra đầu ra | Cần log xác minh nguồn đầu vào, shader, đồng hồ và phần cứng |
 
 ## 5. Phạm vi hiện hành và hướng thử tiếp theo
@@ -126,7 +141,7 @@ Với từng dòng thật của solver, tính lại $N=-f(dT/d\lambda)^2+(dr/d\l
 2. **Đo B0/B1.** Mỗi cảnh tĩnh, đổi camera, đổi lưới có ít nhất 5 cặp đảo chiều AB/BA. Thử thêm tỷ lệ thay đổi 0%, 10%, 50%, 100%. Ghi tỷ lệ thực. Không suy FPS từ số lần gọi API.
 3. **B2.** Đã xuất tám biến và bộ đếm tại các mốc λ chạm trực tiếp. Có thể mở rộng bộ kiểm định bằng ca tiếp tuyến, gần cực, sát chân trời và tia tới hạn.
 4. **Sự kiện và B3.** Bổ sung tệp nhãn chuẩn độc lập gồm `case,reason,lambda_hit,object,source`. So riêng sai số λ, vị trí tại cùng λ, loại sự kiện và chỉ số vật thể. Kiểm tra giao tại λ = 0, mép đĩa, nhiều sự kiện trong một bước và thứ tự giao. Không lấy lý do dừng của solver làm nhãn chuẩn. Ghi từng lần nhận, loại, thử lại và RHS thực.
-5. **Thí nghiệm tách tác động.** Giữ LOD tắt khi so B2 với B3, cố định chính sách dừng. Tách tiếp thí nghiệm bật/tắt dừng sớm và thí nghiệm LOD. So thời gian GPU khi đã đạt ngưỡng sai số trong miền tương ứng.
+5. **Thí nghiệm tách tác động.** Khi bản phát triển có B3, đo lại A và B trên **cùng build** của `BlackHole3D`, khóa LOD tắt và giữ chính sách dừng. Ghi target, build và cờ mỗi lượt. Không dùng A của snapshot B2 thay A mới. Tách tiếp thí nghiệm bật/tắt dừng sớm và thí nghiệm LOD. So thời gian GPU khi đã đạt ngưỡng sai số trong miền tương ứng.
 
 Nguồn yêu cầu gồm [AGENT_REQUIREMENTS.md, B-02, B-03 và H-01 đến H-06](https://github.com/quocthaile/black_hole/blob/f5fef575128729595c6e8fa7d01d06db9240570c/docs/AGENT_REQUIREMENTS.md), `PROTOCOL.md`, Chương 5, mục 6.3 và Phụ lục C trong gói khung KLTN ngày 25/12/2026. Các ngưỡng và số lần lặp là lựa chọn của giao thức thí nghiệm. Cấu trúc thư mục, CLI và cột bổ sung của bản thử thuộc công cụ độc lập. Các phép thử Adaptive Geodesic Marching, bật/tắt Early Termination và LOD vẫn trong kế hoạch.
 

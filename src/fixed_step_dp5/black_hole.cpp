@@ -1,0 +1,1266 @@
+#include <GL/glew.h>
+#include <GLFW/glfw3.h>
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdlib>
+#include <glm/glm.hpp>
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/type_ptr.hpp>
+#include <iostream>
+#include <vector>
+#define _USE_MATH_DEFINES
+#include <chrono>
+#include <cmath>
+#include <cstring>
+#include <fstream>
+#include <filesystem>
+#include <stdexcept>
+#include <string>
+#include <iomanip>
+#include <sstream>
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
+using Clock = std::chrono::high_resolution_clock;
+#include "startup.hpp"
+#include "gpu.hpp"
+#ifndef B1_CALIBRATION
+#define B1_CALIBRATION 10000
+#endif
+constexpr float fieldOfView = 60.0f;
+
+// VARS
+double lastPrintTime = 0.0;
+int framesCount = 0;
+double c = 299792458.0;
+double G = 6.67430e-11;
+bool Gravity = false;
+
+struct Camera
+{
+    // Center the camera orbit on the black hole at (0, 0, 0)
+    glm::vec3 target = glm::vec3(0.0f, 0.0f, 0.0f); // Always look at the black hole center
+    float radius = 6.34194e10f;
+    float minRadius = 1e10f, maxRadius = 1e12f;
+
+    float azimuth = 0.0f;
+    float elevation = M_PI / 2.0f;
+
+    float orbitSpeed = 0.01f;
+    float panSpeed = 0.01f;
+    double zoomSpeed = 25e9f;
+
+    bool dragging = false;
+    bool panning = false;
+    double lastX = 0.0, lastY = 0.0;
+
+    // Calculate camera position in world space
+    glm::vec3 position() const
+    {
+        float clampedElevation = glm::clamp(elevation, 0.01f, float(M_PI) - 0.01f);
+        // cos(float(pi/2)) is slightly negative. Preserve the exact equatorial
+        // launch so upward rays do not immediately re-enter the thin disk.
+        float y = clampedElevation == float(M_PI / 2.0) ? 0.0f : radius * std::cos(clampedElevation);
+        return glm::vec3(radius * std::sin(clampedElevation) * std::cos(azimuth),
+                         y,
+                         radius * std::sin(clampedElevation) * std::sin(azimuth));
+    }
+    // Refresh orbit state after input; the target remains the black hole center.
+    void update()
+    {
+        // Always keep target at black hole center
+        target = glm::vec3(0.0f, 0.0f, 0.0f);
+    }
+
+    // Convert cursor displacement into orbit angles, then remember the cursor position.
+    void processMouseMove(double x, double y)
+    {
+        float dx = float(x - lastX);
+        float dy = float(y - lastY);
+
+        if (dragging && panning)
+        {
+            // Pan: Shift + Left or Middle Mouse
+            // Disable panning to keep camera centered on black hole
+        }
+        else if (dragging && !panning)
+        {
+            // Orbit: Left mouse only
+            azimuth += dx * orbitSpeed;
+            elevation -= dy * orbitSpeed;
+            elevation = glm::clamp(elevation, 0.01f, float(M_PI) - 0.01f);
+        }
+
+        lastX = x;
+        lastY = y;
+        update();
+    }
+    // Handle orbit dragging and the original right-button gravity toggle.
+    void processMouseButton(int button, int action, int mods, GLFWwindow *win)
+    {
+        if (button == GLFW_MOUSE_BUTTON_LEFT || button == GLFW_MOUSE_BUTTON_MIDDLE)
+        {
+            if (action == GLFW_PRESS)
+            {
+                dragging = true;
+                // Disable panning so camera always orbits center
+                panning = false;
+                glfwGetCursorPos(win, &lastX, &lastY);
+            }
+            else if (action == GLFW_RELEASE)
+            {
+                dragging = false;
+                panning = false;
+            }
+        }
+        if (button == GLFW_MOUSE_BUTTON_RIGHT)
+        {
+            if (action == GLFW_PRESS)
+            {
+                Gravity = true;
+            }
+            else if (action == GLFW_RELEASE)
+            {
+                Gravity = false;
+            }
+        }
+    }
+    // Change orbit radius outside the capture boundary; xoffset is intentionally unused.
+    void processScroll(double xoffset, double yoffset)
+    {
+        radius -= yoffset * zoomSpeed;
+        radius = glm::clamp(radius, minRadius, maxRadius);
+        update();
+    }
+    // Toggle scene gravity on a G press; this does not change the ray equations.
+    void processKey(int key, int scancode, int action, int mods)
+    {
+        if (action == GLFW_PRESS && key == GLFW_KEY_G)
+        {
+            Gravity = !Gravity;
+            std::cout << "[INFO] Gravity turned " << (Gravity ? "ON" : "OFF") << std::endl;
+        }
+    }
+};
+Camera camera;
+
+struct BlackHole
+{
+    glm::vec3 position;
+    double mass;
+    double radius;
+    double r_s;
+
+    // Compute the Schwarzschild radius from the original SI mass and constants.
+    BlackHole(glm::vec3 pos, float m) : position(pos), mass(m) { r_s = 2.0 * G * mass / (c * c); }
+    // Return whether the supplied Cartesian point lies inside the horizon sphere.
+    bool Intercept(float px, float py, float pz) const
+    {
+        double dx = double(px) - double(position.x);
+        double dy = double(py) - double(position.y);
+        double dz = double(pz) - double(position.z);
+        double dist2 = dx * dx + dy * dy + dz * dz;
+        return dist2 < r_s * r_s;
+    }
+};
+BlackHole SagA(glm::vec3(0.0f, 0.0f, 0.0f), 8.54e36); // Sagittarius A black hole
+
+struct ObjectData
+{
+    glm::vec4 posRadius; // xyz = position, w = radius
+    glm::vec4 color;     // rgb = color, a = unused
+    float mass;
+    bool isBlackHole = false;
+    glm::vec3 velocity = glm::vec3(0.0f, 0.0f, 0.0f); // Initial velocity
+};
+
+std::vector<ObjectData> objects = {
+    {glm::vec4(4e11f, 0.0f, 0.0f, 4e10f), glm::vec4(1, 1, 0, 1), 1.98892e30},
+    {glm::vec4(0.0f, 0.0f, 4e11f, 4e10f), glm::vec4(1, 0, 0, 1), 1.98892e30},
+    {glm::vec4(0.0f, 0.0f, 0.0f, SagA.r_s), glm::vec4(0, 0, 0, 1), static_cast<float>(SagA.mass), true},
+};
+
+namespace gpu_geodesic {
+
+constexpr int maxObjects = 16;
+constexpr int stepLimit = 8192;
+
+// These controls and test fixtures already use rs as the unit of length.
+// The interactive scene stays in SI until the host packs its UBOs.
+struct Settings
+{
+    float h = 1.0f / 32.0f;
+    float captureRadius = 1.0625f;
+    float escapeRadius = 40.0f;
+    int maxSteps = stepLimit;
+    int adaptiveEnabled = 0;
+    int earlyTerminationEnabled = 0;
+    int lodEnabled = 0;
+};
+
+// Keep every std140 row explicit. No C++ bool or scalar mass array
+// crosses the interface. Mass is used only by the CPU scene and grid.
+struct CameraBlock
+{
+    glm::vec4 pos;
+    glm::vec4 right;
+    glm::vec4 up;
+    glm::vec4 forward;
+    float tanHalfFov;
+    float aspect;
+    float h;
+    int maxSteps;
+    float captureRadius;
+    float escapeRadius;
+    int traceMode;
+    float endLambda;
+    int adaptiveEnabled;
+    int earlyTerminationEnabled;
+    int lodEnabled;
+    int padding;
+};
+
+struct DiskBlock
+{
+    float inner;
+    float outer;
+    float padding[2];
+};
+
+struct ObjectsBlock
+{
+    glm::ivec4 counts;
+    glm::vec4 posRadius[maxObjects];
+    glm::vec4 color[maxObjects];
+};
+
+struct TraceRecord
+{
+    glm::vec4 q;
+    glm::vec4 dq;
+    glm::vec4 color;
+    glm::vec4 times;
+    glm::ivec4 counts;
+    glm::ivec4 status;
+};
+
+static_assert(sizeof(CameraBlock) == 112 && offsetof(CameraBlock, right) == 16);
+static_assert(offsetof(CameraBlock, up) == 32 && offsetof(CameraBlock, forward) == 48);
+static_assert(offsetof(CameraBlock, tanHalfFov) == 64 && offsetof(CameraBlock, maxSteps) == 76);
+static_assert(offsetof(CameraBlock, captureRadius) == 80 && offsetof(CameraBlock, traceMode) == 88);
+static_assert(sizeof(DiskBlock) == 16 && offsetof(DiskBlock, outer) == 4);
+static_assert(sizeof(ObjectsBlock) == 528 && offsetof(ObjectsBlock, posRadius) == 16);
+static_assert(offsetof(ObjectsBlock, color) == 272 && sizeof(glm::vec4) == 16);
+static_assert(sizeof(TraceRecord) == 96 && offsetof(TraceRecord, status) == 80);
+
+static_assert(sizeof(int) == 4 && sizeof(float) == 4 && sizeof(glm::ivec4) == 16);
+static_assert(offsetof(CameraBlock, adaptiveEnabled) == 96 && offsetof(CameraBlock, lodEnabled) == 104);
+
+void checkMember(GLuint program, const char *name, GLint offset, GLint type, GLint stride = 0,
+                 GLenum interfaceType = GL_UNIFORM)
+{
+    GLuint index = glGetProgramResourceIndex(program, interfaceType, name);
+    const GLenum properties[] = {GL_OFFSET, GL_TYPE, interfaceType == GL_UNIFORM
+        ? GLenum(GL_ARRAY_STRIDE) : GLenum(GL_TOP_LEVEL_ARRAY_STRIDE)};
+    GLint values[3]{};
+    if (index != GL_INVALID_INDEX)
+        glGetProgramResourceiv(program, interfaceType, index, 3, properties, 3, nullptr, values);
+    if (index == GL_INVALID_INDEX || values[0] != offset || values[1] != type || values[2] != stride)
+        throw std::runtime_error(std::string("Unexpected shader layout for ") + name);
+}
+
+// Fail at link time if a staged shader has a different host interface.
+void checkLayout(GLuint program)
+{
+    checkMember(program, "Camera.camPos", offsetof(CameraBlock, pos), GL_FLOAT_VEC4);
+    checkMember(program, "Camera.camRight", offsetof(CameraBlock, right), GL_FLOAT_VEC4);
+    checkMember(program, "Camera.camUp", offsetof(CameraBlock, up), GL_FLOAT_VEC4);
+    checkMember(program, "Camera.camForward", offsetof(CameraBlock, forward), GL_FLOAT_VEC4);
+    checkMember(program, "Camera.tanHalfFov", offsetof(CameraBlock, tanHalfFov), GL_FLOAT);
+    checkMember(program, "Camera.aspect", offsetof(CameraBlock, aspect), GL_FLOAT);
+    checkMember(program, "Camera.h", offsetof(CameraBlock, h), GL_FLOAT);
+    checkMember(program, "Camera.maxSteps", offsetof(CameraBlock, maxSteps), GL_INT);
+    checkMember(program, "Camera.captureRadius", offsetof(CameraBlock, captureRadius), GL_FLOAT);
+    checkMember(program, "Camera.escapeRadius", offsetof(CameraBlock, escapeRadius), GL_FLOAT);
+    checkMember(program, "Camera.traceMode", offsetof(CameraBlock, traceMode), GL_INT);
+    checkMember(program, "Camera.endLambda", offsetof(CameraBlock, endLambda), GL_FLOAT);
+    checkMember(program, "Camera.adaptiveEnabled", offsetof(CameraBlock, adaptiveEnabled), GL_INT);
+    checkMember(program, "Camera.earlyTerminationEnabled", offsetof(CameraBlock, earlyTerminationEnabled), GL_INT);
+    checkMember(program, "Camera.lodEnabled", offsetof(CameraBlock, lodEnabled), GL_INT);
+    checkMember(program, "disk_r1", offsetof(DiskBlock, inner), GL_FLOAT);
+    checkMember(program, "disk_r2", offsetof(DiskBlock, outer), GL_FLOAT);
+    checkMember(program, "counts", offsetof(ObjectsBlock, counts), GL_INT_VEC4);
+    checkMember(program, "objPosRadius[0]", offsetof(ObjectsBlock, posRadius), GL_FLOAT_VEC4, sizeof(glm::vec4));
+    checkMember(program, "objColor[0]", offsetof(ObjectsBlock, color), GL_FLOAT_VEC4, sizeof(glm::vec4));
+    GLuint block = glGetProgramResourceIndex(program, GL_SHADER_STORAGE_BLOCK, "History");
+    const GLenum prop = GL_BUFFER_BINDING;
+    GLint binding = -1;
+    if (block != GL_INVALID_INDEX)
+        glGetProgramResourceiv(program, GL_SHADER_STORAGE_BLOCK, block, 1, &prop, 1, nullptr, &binding);
+    if (binding != 4) throw std::runtime_error("Unexpected History binding");
+    checkMember(program, "records[0].q", offsetof(TraceRecord, q), GL_FLOAT_VEC4, sizeof(TraceRecord), GL_BUFFER_VARIABLE);
+    checkMember(program, "records[0].dq", offsetof(TraceRecord, dq), GL_FLOAT_VEC4, sizeof(TraceRecord), GL_BUFFER_VARIABLE);
+    checkMember(program, "records[0].color", offsetof(TraceRecord, color), GL_FLOAT_VEC4, sizeof(TraceRecord), GL_BUFFER_VARIABLE);
+    checkMember(program, "records[0].times", offsetof(TraceRecord, times), GL_FLOAT_VEC4, sizeof(TraceRecord), GL_BUFFER_VARIABLE);
+    checkMember(program, "records[0].counts", offsetof(TraceRecord, counts), GL_INT_VEC4, sizeof(TraceRecord), GL_BUFFER_VARIABLE);
+    checkMember(program, "records[0].status", offsetof(TraceRecord, status), GL_INT_VEC4, sizeof(TraceRecord), GL_BUFFER_VARIABLE);
+}
+
+void createBlock(GLuint program, const char *name, GLuint binding, GLint size, GLuint &buffer)
+{
+    GLuint index = glGetUniformBlockIndex(program, name);
+    if (index == GL_INVALID_INDEX)
+        throw std::runtime_error(std::string("Missing UBO ") + name);
+
+    GLint actualSize = 0;
+    GLint actualBinding = 0;
+    glGetActiveUniformBlockiv(program, index, GL_UNIFORM_BLOCK_DATA_SIZE, &actualSize);
+    glGetActiveUniformBlockiv(program, index, GL_UNIFORM_BLOCK_BINDING, &actualBinding);
+    if (actualSize != size || actualBinding != static_cast<GLint>(binding))
+        throw std::runtime_error(std::string("Unexpected UBO layout for ") + name);
+
+    glGenBuffers(1, &buffer);
+    glBindBuffer(GL_UNIFORM_BUFFER, buffer);
+    glBufferData(GL_UNIFORM_BUFFER, size, nullptr, GL_DYNAMIC_DRAW);
+    glBindBufferBase(GL_UNIFORM_BUFFER, binding, buffer);
+    std::cout << name << " binding " << binding << ", " << size << " bytes\n";
+}
+
+struct TraceCase
+{
+    std::string name;
+    Settings settings;
+    float endLambda = 0;
+    glm::vec3 origin{};
+    glm::vec3 direction{};
+    DiskBlock disk{};
+    ObjectsBlock objects{};
+};
+
+// Directed traces take normalized lengths and explicit endpoints. The target
+// and the step budget are independent so budget exhaustion cannot become END.
+TraceCase readCase(const std::string &line, const Settings &defaults)
+{
+    TraceCase test{};
+    test.settings = defaults;
+    std::istringstream input(line);
+    int count;
+    input >> test.name >> test.settings.h >> test.endLambda
+          >> test.origin.x >> test.origin.y >> test.origin.z
+          >> test.direction.x >> test.direction.y >> test.direction.z
+          >> test.disk.inner >> test.disk.outer >> count;
+    if (!input || test.name.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_") != std::string::npos ||
+        !(test.settings.h > 0 && test.endLambda > 0 && test.disk.inner >= 0 &&
+          test.disk.outer >= test.disk.inner) || count < 0 || count > maxObjects)
+        throw std::runtime_error("Invalid trace settings or sphere count");
+    const double steps = double(test.endLambda) / test.settings.h;
+    if (!std::isfinite(steps) || steps != std::floor(steps))
+        throw std::runtime_error("Trace endpoint must be on the fixed grid");
+    test.settings.maxSteps = static_cast<int>(std::min(steps, double(defaults.maxSteps)));
+    test.objects.counts.x = count;
+    for (int i = 0; i < count; ++i)
+    {
+        auto &sphere = test.objects.posRadius[i];
+        input >> sphere.x >> sphere.y >> sphere.z >> sphere.w;
+        if (!input || !(sphere.w > 0)) throw std::runtime_error("Invalid trace sphere");
+        test.objects.color[i] = glm::vec4(1, 1, 1, 1);
+    }
+    std::string extra;
+    if (input >> extra) throw std::runtime_error("Unexpected trace data");
+    return test;
+}
+
+void writeTrace(std::ostream &output, const TraceCase &test, GLuint buffer)
+{
+    const char *reasons[] = {"running", "capture", "disk", "object", "escape", "budget",
+                             "bad_direction", "horizon", "pole", "nonfinite", "angular_step", "end"};
+    std::vector<TraceRecord> records(test.settings.maxSteps + 1);
+    glMemoryBarrier(GL_BUFFER_UPDATE_BARRIER_BIT);
+    glBindBuffer(GL_SHADER_STORAGE_BUFFER, buffer);
+    glGetBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, records.size() * sizeof(TraceRecord), records.data());
+    if (glGetError() != GL_NO_ERROR) throw std::runtime_error("OpenGL trace dispatch or readback failed");
+
+    output << std::setprecision(17);
+    for (const TraceRecord &row : records)
+    {
+        int stop = row.status.x, hit = row.status.y;
+        if (stop < 0 || stop >= static_cast<int>(std::size(reasons)) || hit < 0 || hit > 4 ||
+            row.times.z != test.settings.h || row.times.w != test.endLambda)
+            throw std::runtime_error("Invalid trace record");
+        output << test.name << ',' << row.times.z << ',' << row.times.w << ',' << row.times.x;
+        for (int i = 0; i < 4; ++i) output << ',' << row.q[i];
+        for (int i = 0; i < 4; ++i) output << ',' << row.dq[i];
+        for (int i = 0; i < 4; ++i) output << ',' << row.counts[i];
+        output << ',' << reasons[stop] << ',' << row.status.w << ',' << reasons[hit]
+               << ',' << row.status.z << ',' << row.times.y;
+        for (int i = 0; i < 4; ++i) output << ',' << row.color[i];
+        output << '\n';
+        if (stop != 0) return;
+    }
+    throw std::runtime_error("No terminal trace record");
+}
+
+// Save the back buffer after the grid and textured quad have been drawn.
+// OpenGL returns bottom-up rows, while binary PPM uses top-down rows.
+inline void saveFrame(const std::string &path, int width, int height)
+{
+    std::vector<unsigned char> pixels(width * height * 3);
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glReadPixels(0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE, pixels.data());
+    if (glGetError() != GL_NO_ERROR)
+        throw std::runtime_error("OpenGL render or framebuffer readback failed");
+
+    std::ofstream output(path, std::ios::binary);
+    output << "P6\n" << width << " " << height << "\n255\n";
+    for (int y = height - 1; y >= 0; --y)
+        output.write(reinterpret_cast<const char *>(pixels.data() + y * width * 3), width * 3);
+    if (!output)
+        throw std::runtime_error("Cannot save snapshot");
+}
+
+} // namespace gpu_geodesic
+
+struct Engine
+{
+    GLuint gridShaderProgram;
+    // -- Quad & Texture render -- //
+    GLFWwindow *window;
+    GLuint quadVAO;
+    GLuint texture;
+    GLuint shaderProgram;
+    GLuint computeProgram = 0;
+    GLuint history = 0;
+    GLint groupSize[3]{};
+    gpu_geodesic::Settings settings;
+    std::string computeSource;
+    bool workloadShader;
+    // -- UBOs -- //
+    GLuint cameraUBO = 0;
+    GLuint diskUBO = 0;
+    GLuint objectsUBO = 0;
+    // -- Grid geometry and the objects used for the last upload -- //
+    GLint gridViewProjLocation = -1;
+    GLuint gridVAO = 0;
+    GLuint gridVBO = 0;
+    GLuint gridEBO = 0;
+    int gridIndexCount = 0;
+    std::vector<glm::vec3> gridVertices;
+    std::vector<ObjectData> gridObjects;
+
+    int WIDTH = 800;               // Window width
+    int HEIGHT = 600;              // Window height
+    int COMPUTE_WIDTH = 200;       // Compute resolution width
+    int COMPUTE_HEIGHT = 150;      // Compute resolution height
+    float width = 100000000000.0f; // Width of the viewport in meters
+    float height = 75000000000.0f; // Height of the viewport in meters
+
+    // Create the OpenGL 4.3 context, shader programs, UBOs, quad and output texture.
+    // Shader filenames resolve against the process working directory.
+    Engine(bool hidden, const gpu_geodesic::Settings &controls, bool workload = false)
+        : settings(controls), workloadShader(workload)
+    {
+        if (!glfwInit())
+        {
+            std::cerr << "GLFW init failed\n";
+            std::exit(EXIT_FAILURE);
+        }
+        glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);
+        glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
+        glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+        glfwWindowHint(GLFW_VISIBLE, hidden ? GLFW_FALSE : GLFW_TRUE);
+        window = glfwCreateWindow(WIDTH, HEIGHT, BLACK_HOLE_TARGET, nullptr, nullptr);
+        if (!window)
+        {
+            std::cerr << "Failed to create GLFW window\n";
+            glfwTerminate();
+            std::exit(EXIT_FAILURE);
+        }
+        glfwMakeContextCurrent(window);
+        glewExperimental = GL_TRUE;
+        GLenum glewErr = glewInit();
+        if (glewErr != GLEW_OK)
+        {
+            std::cerr << "Failed to initialize GLEW: " << (const char *)glewGetErrorString(glewErr)
+                      << "\n";
+            glfwTerminate();
+            std::exit(EXIT_FAILURE);
+        }
+        std::cout << "OpenGL " << glGetString(GL_VERSION) << "\n";
+        this->shaderProgram = CreateShaderProgram();
+        gridShaderProgram = CreateShaderProgram("grid.vert", "grid.frag");
+        // The uniform location stays valid until the program is linked again.
+        gridViewProjLocation = glGetUniformLocation(gridShaderProgram, "viewProj");
+
+        computeProgram = CreateComputeProgram("geodesic.comp");
+        using namespace gpu_geodesic;
+        checkLayout(computeProgram);
+        createBlock(computeProgram, "Camera", 1, sizeof(CameraBlock), cameraUBO);
+        createBlock(computeProgram, "Disk", 2, sizeof(DiskBlock), diskUBO);
+        createBlock(computeProgram, "Objects", 3, sizeof(ObjectsBlock), objectsUBO);
+        glGetProgramiv(computeProgram, GL_COMPUTE_WORK_GROUP_SIZE, groupSize);
+        if (groupSize[0] != 16 || groupSize[1] != 16 || groupSize[2] != 1)
+            throw std::runtime_error("Unexpected compute work group");
+        // Render never accesses History, but keep a valid binding on both paths.
+        glGenBuffers(1, &history);
+        glBindBuffer(GL_SHADER_STORAGE_BUFFER, history);
+        glBufferData(GL_SHADER_STORAGE_BUFFER, sizeof(TraceRecord), nullptr, GL_STREAM_READ);
+        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 4, history);
+
+        auto result = QuadVAO();
+        this->quadVAO = result[0];
+        this->texture = result[1];
+    }
+
+    // Build the fixed X-Z coordinates and line connections once per Engine.
+    void initGrid()
+    {
+        constexpr int gridSize = 25;
+        constexpr float spacing = 1e10f; // meters
+
+        // Both axes share 26 evenly spaced samples. Keep B0's integer division
+        // so index 12 is zero and the range is [-12, 13] times spacing.
+        std::array<float, gridSize + 1> gridAxis{};
+        for (int i = 0; i <= gridSize; ++i)
+            gridAxis[i] = (i - gridSize / 2) * spacing;
+
+        gridVertices.reserve((gridSize + 1) * (gridSize + 1));
+        for (int z = 0; z <= gridSize; ++z)
+        {
+            const float worldZ = gridAxis[z];
+            for (int x = 0; x <= gridSize; ++x)
+            {
+                const float worldX = gridAxis[x];
+                gridVertices.emplace_back(worldX, 0.0f, worldZ);
+            }
+        }
+
+        // Each cell contributes two lines from i to its +X and +Z neighbors.
+        // Stop before the last row and column to keep the original open edges.
+        std::vector<GLuint> indices;
+        indices.reserve(gridSize * gridSize * 4);
+        for (int z = 0; z < gridSize; ++z)
+        {
+            for (int x = 0; x < gridSize; ++x)
+            {
+                int i = z * (gridSize + 1) + x;
+                indices.push_back(i);
+                indices.push_back(i + 1);
+
+                indices.push_back(i);
+                indices.push_back(i + gridSize + 1);
+            }
+        }
+
+        // The VAO remembers the vertex layout and the index buffer across frames.
+        glGenVertexArrays(1, &gridVAO);
+        glGenBuffers(1, &gridVBO);
+        glGenBuffers(1, &gridEBO);
+        glBindVertexArray(gridVAO);
+
+        glBindBuffer(GL_ARRAY_BUFFER, gridVBO);
+        glEnableVertexAttribArray(0);
+        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(glm::vec3), nullptr);
+
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, gridEBO);
+        glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices.size() * sizeof(GLuint), indices.data(),
+                     GL_STATIC_DRAW);
+        gridIndexCount = static_cast<int>(indices.size());
+        glBindVertexArray(0);
+    }
+
+    // Only X, Z and mass affect the height. Compare in the original summation order.
+    bool gridChanged(const std::vector<ObjectData> &objects) const
+    {
+        if (objects.size() != gridObjects.size())
+            return true;
+
+        for (std::size_t i = 0; i < objects.size(); ++i)
+        {
+            const auto &obj = objects[i];
+            const auto &previous = gridObjects[i];
+            if (obj.posRadius.x != previous.posRadius.x ||
+                obj.posRadius.z != previous.posRadius.z ||
+                obj.mass != previous.mass)
+                return true;
+        }
+        return false;
+    }
+
+    // Update B0's visual approximation of the warp. Camera motion only affects drawGrid.
+    bool generateGrid(const std::vector<ObjectData> &objects)
+    {
+        if (gridVAO == 0)
+            initGrid();
+        else if (!gridChanged(objects))
+            return false;
+
+        // Start from the flat grid so the previous frame's warp never accumulates.
+        for (auto &vertex : gridVertices)
+            vertex.y = 0.0f;
+
+        // Compute the Schwarzschild radius once per object instead of once per vertex.
+        // Each vertex still sums the same contributions in the same object order.
+        for (const auto &obj : objects)
+        {
+            const glm::vec3 objPos = glm::vec3(obj.posRadius);
+            const double mass = obj.mass;
+            const double r_s = 2.0 * G * mass / (c * c);
+
+            for (auto &vertex : gridVertices)
+            {
+                const double dx = vertex.x - objPos.x;
+                const double dz = vertex.z - objPos.z;
+                const double dist = std::sqrt(dx * dx + dz * dz);
+
+                // Outside r_s the height depends on distance in the X-Z plane.
+                // At or inside r_s use B0's fixed height. Both branches subtract
+                // the 3e10 m offset for each object before adding to the vertex.
+                if (dist > r_s)
+                {
+                    const double deltaY = 2.0 * std::sqrt(r_s * (dist - r_s));
+                    vertex.y += static_cast<float>(deltaY) - 3e10f;
+                }
+                else
+                {
+                    vertex.y += 2.0f * static_cast<float>(std::sqrt(r_s * r_s)) - 3e10f;
+                }
+            }
+        }
+
+        // Upload the updated positions. The line indices stay in gridEBO.
+        glBindBuffer(GL_ARRAY_BUFFER, gridVBO);
+        glBufferData(GL_ARRAY_BUFFER, gridVertices.size() * sizeof(glm::vec3), gridVertices.data(),
+                     GL_DYNAMIC_DRAW);
+        gridObjects = objects;
+        return true;
+    }
+
+    // Update the camera matrix every frame and draw all grid lines in one call.
+    void drawGrid(const glm::mat4 &viewProj, const b1bench::Sample *gpu)
+    {
+        glUseProgram(gridShaderProgram);
+        glUniformMatrix4fv(gridViewProjLocation, 1, GL_FALSE, glm::value_ptr(viewProj));
+        glBindVertexArray(gridVAO);
+
+        glDisable(GL_DEPTH_TEST);
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+        b1bench::gpuBegin(gpu, b1bench::GpuStage::grid);
+        glDrawElements(GL_LINES, gridIndexCount, GL_UNSIGNED_INT, 0);
+        b1bench::gpuEnd(gpu, b1bench::GpuStage::grid);
+
+        glBindVertexArray(0);
+        glEnable(GL_DEPTH_TEST);
+    }
+    // Sample the compute output texture and blend it over the previously drawn grid.
+    void drawFullScreenQuad(const b1bench::Sample *gpu)
+    {
+        glUseProgram(shaderProgram); // fragment + vertex shader
+        glBindVertexArray(quadVAO);
+
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, texture);
+        glUniform1i(glGetUniformLocation(shaderProgram, "screenTexture"), 0);
+
+        glDisable(GL_DEPTH_TEST); // draw as background
+        b1bench::gpuBegin(gpu, b1bench::GpuStage::quad);
+        glDrawArrays(GL_TRIANGLES, 0, 6);
+        b1bench::gpuEnd(gpu, b1bench::GpuStage::quad);
+        glEnable(GL_DEPTH_TEST);
+    }
+    // Build the embedded GLSL 330 screen pass and return its program handle.
+    GLuint CreateShaderProgram()
+    {
+        const char *vertexShaderSource = R"(
+        #version 330 core
+        layout (location = 0) in vec2 aPos;  // Changed to vec2
+        layout (location = 1) in vec2 aTexCoord;
+        out vec2 TexCoord;
+        void main() {
+            gl_Position = vec4(aPos, 0.0, 1.0);  // Explicit z=0
+            TexCoord = aTexCoord;
+        })";
+
+        const char *fragmentShaderSource = R"(
+        #version 330 core
+        in vec2 TexCoord;
+        out vec4 FragColor;
+        uniform sampler2D screenTexture;
+        void main() {
+            FragColor = texture(screenTexture, TexCoord);
+        })";
+
+        b1bench::sources["quad.vert"] = vertexShaderSource;
+        b1bench::sources["quad.frag"] = fragmentShaderSource;
+        // vertex shader
+        GLuint vertexShader = glCreateShader(GL_VERTEX_SHADER);
+        glShaderSource(vertexShader, 1, &vertexShaderSource, nullptr);
+        glCompileShader(vertexShader);
+
+        // fragment shader
+        GLuint fragmentShader = glCreateShader(GL_FRAGMENT_SHADER);
+        glShaderSource(fragmentShader, 1, &fragmentShaderSource, nullptr);
+        glCompileShader(fragmentShader);
+
+        GLuint shaderProgram = glCreateProgram();
+        glAttachShader(shaderProgram, vertexShader);
+        glAttachShader(shaderProgram, fragmentShader);
+        glLinkProgram(shaderProgram);
+        GLint linked = GL_FALSE;
+        glGetProgramiv(shaderProgram, GL_LINK_STATUS, &linked);
+        if (!linked) throw std::runtime_error("Screen shader link failed");
+
+        glDeleteShader(vertexShader);
+        glDeleteShader(fragmentShader);
+
+        return shaderProgram;
+    };
+    // Load and compile the two grid shader files; exit on a load/compile/link error.
+    GLuint CreateShaderProgram(const char *vertPath, const char *fragPath)
+    {
+        auto loadShader = [](const char *path, GLenum type) -> GLuint
+        {
+            std::ifstream in(path);
+            if (!in.is_open())
+            {
+                std::cerr << "Failed to open shader: " << path << "\n";
+                std::exit(EXIT_FAILURE);
+            }
+            std::stringstream ss;
+            ss << in.rdbuf();
+            std::string srcStr = ss.str();
+            if (srcStr.find('\0') != std::string::npos) throw std::runtime_error("NUL in grid shader");
+            b1bench::sources[path] = srcStr;
+            const char *src = srcStr.c_str();
+
+            GLuint shader = glCreateShader(type);
+            glShaderSource(shader, 1, &src, nullptr);
+            glCompileShader(shader);
+
+            GLint success;
+            glGetShaderiv(shader, GL_COMPILE_STATUS, &success);
+            if (!success)
+            {
+                GLint logLen;
+                glGetShaderiv(shader, GL_INFO_LOG_LENGTH, &logLen);
+                std::vector<char> log(logLen);
+                glGetShaderInfoLog(shader, logLen, nullptr, log.data());
+                std::cerr << "Shader compile error (" << path << "):\n" << log.data() << "\n";
+                std::exit(EXIT_FAILURE);
+            }
+            return shader;
+        };
+
+        GLuint vertShader = loadShader(vertPath, GL_VERTEX_SHADER);
+        GLuint fragShader = loadShader(fragPath, GL_FRAGMENT_SHADER);
+
+        GLuint program = glCreateProgram();
+        glAttachShader(program, vertShader);
+        glAttachShader(program, fragShader);
+        glLinkProgram(program);
+
+        GLint linkSuccess;
+        glGetProgramiv(program, GL_LINK_STATUS, &linkSuccess);
+        if (!linkSuccess)
+        {
+            GLint logLen;
+            glGetProgramiv(program, GL_INFO_LOG_LENGTH, &logLen);
+            std::vector<char> log(logLen);
+            glGetProgramInfoLog(program, logLen, nullptr, log.data());
+            std::cerr << "Shader link error:\n" << log.data() << "\n";
+            std::exit(EXIT_FAILURE);
+        }
+
+        glDeleteShader(vertShader);
+        glDeleteShader(fragShader);
+
+        return program;
+    }
+    // Compile the geodesic compute file and return its linked program handle.
+    GLuint CreateComputeProgram(const char *path)
+    {
+        // 1) read GLSL source
+        std::ifstream in(path);
+        if (!in.is_open())
+        {
+            std::cerr << "Failed to open compute shader: " << path << "\n";
+            std::exit(EXIT_FAILURE);
+        }
+        std::stringstream ss;
+        ss << in.rdbuf();
+        computeSource = ss.str();
+        // Keep #version first. Timing, snapshots and directed traces compile
+        // without the extra SSBO and without any workload writes.
+        if (workloadShader)
+            computeSource.insert(computeSource.find('\n') + 1, "#define FRAME_WORKLOAD\n");
+        b1bench::sources[path] = computeSource;
+        if (computeSource.find('\0') != std::string::npos) throw std::runtime_error("NUL in compute shader");
+        const char *src = computeSource.c_str();
+
+        // 2) compile
+        GLuint cs = glCreateShader(GL_COMPUTE_SHADER);
+        glShaderSource(cs, 1, &src, nullptr);
+        glCompileShader(cs);
+        GLint ok;
+        glGetShaderiv(cs, GL_COMPILE_STATUS, &ok);
+        if (!ok)
+        {
+            GLint logLen;
+            glGetShaderiv(cs, GL_INFO_LOG_LENGTH, &logLen);
+            std::vector<char> log(logLen);
+            glGetShaderInfoLog(cs, logLen, nullptr, log.data());
+            std::cerr << "Compute shader compile error:\n" << log.data() << "\n";
+            std::exit(EXIT_FAILURE);
+        }
+
+        // 3) link
+        GLuint prog = glCreateProgram();
+        glAttachShader(prog, cs);
+        glLinkProgram(prog);
+        glGetProgramiv(prog, GL_LINK_STATUS, &ok);
+        if (!ok)
+        {
+            GLint logLen;
+            glGetProgramiv(prog, GL_INFO_LOG_LENGTH, &logLen);
+            std::vector<char> log(logLen);
+            glGetProgramInfoLog(prog, logLen, nullptr, log.data());
+            std::cerr << "Compute shader link error:\n" << log.data() << "\n";
+            std::exit(EXIT_FAILURE);
+        }
+
+        glDeleteShader(cs);
+        return prog;
+    }
+    // The fixed image is allocated once by QuadVAO. Trace uses one invocation
+    // of the linked render program and a separate readback barrier.
+    void dispatchCompute(const Camera &cam, const gpu_geodesic::TraceCase *test,
+                         const b1bench::Sample *gpu)
+    {
+        glUseProgram(computeProgram);
+        uploadCameraUBO(cam, test);
+        uploadDiskUBO(test);
+        uploadObjectsUBO(objects, test);
+        glBindImageTexture(0, texture, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA8);
+        if (test)
+        {
+            glUniform3fv(glGetUniformLocation(computeProgram, "traceDirection"), 1,
+                         glm::value_ptr(test->direction));
+            glDispatchCompute(1, 1, 1);
+            return; // writeTrace synchronizes the SSBO for host readback.
+        }
+
+        GLuint groupsX = (COMPUTE_WIDTH + groupSize[0] - 1) / groupSize[0];
+        GLuint groupsY = (COMPUTE_HEIGHT + groupSize[1] - 1) / groupSize[1];
+        // Measure only the full image command, not UBO uploads, trace or the barrier.
+        b1bench::gpuBegin(gpu, b1bench::GpuStage::compute);
+        glDispatchCompute(groupsX, groupsY, 1);
+        b1bench::gpuEnd(gpu, b1bench::GpuStage::compute);
+        // The quad samples the image with texture() after imageStore.
+        glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT | GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
+    }
+
+    // Keep the camera and grid in meters. Convert the black-hole-relative
+    // position once here. Controls and trace fixtures are already in rs.
+    void uploadCameraUBO(const Camera &cam, const gpu_geodesic::TraceCase *test)
+    {
+        glm::vec3 forward = glm::normalize(cam.target - cam.position());
+        glm::vec3 right = glm::normalize(glm::cross(forward, glm::vec3(0, 1, 0)));
+        glm::vec3 up = glm::cross(right, forward);
+        glm::vec3 origin = (cam.position() - SagA.position) / static_cast<float>(SagA.r_s);
+        if (test)
+            origin = test->origin;
+
+        const gpu_geodesic::Settings &controls = test ? test->settings : settings;
+        gpu_geodesic::CameraBlock data{};
+        data.pos = glm::vec4(origin, 0.0f);
+        data.right = glm::vec4(right, 0.0f);
+        data.up = glm::vec4(up, 0.0f);
+        data.forward = glm::vec4(forward, 0.0f);
+        data.tanHalfFov = std::tan(glm::radians(fieldOfView * 0.5f));
+        data.aspect = float(COMPUTE_WIDTH) / float(COMPUTE_HEIGHT);
+        data.h = controls.h;
+        data.maxSteps = controls.maxSteps;
+        data.captureRadius = controls.captureRadius;
+        data.escapeRadius = controls.escapeRadius;
+        data.traceMode = test ? 1 : 0;
+        data.endLambda = test ? test->endLambda : 0.0f;
+        data.adaptiveEnabled = controls.adaptiveEnabled;
+        data.earlyTerminationEnabled = controls.earlyTerminationEnabled;
+        data.lodEnabled = controls.lodEnabled;
+
+        glBindBuffer(GL_UNIFORM_BUFFER, cameraUBO);
+        glBufferSubData(GL_UNIFORM_BUFFER, 0, sizeof(data), &data);
+    }
+
+    // Pack ordinary spheres into binding 3. The black hole still contributes
+    // to the SI grid but capture is a separate, directional geodesic event.
+    void uploadObjectsUBO(const std::vector<ObjectData> &objs, const gpu_geodesic::TraceCase *test)
+    {
+        gpu_geodesic::ObjectsBlock data{};
+        if (test)
+            data = test->objects;
+        else
+        {
+            for (const ObjectData &obj : objs)
+            {
+                if (obj.isBlackHole) continue;
+                int index = data.counts.x;
+                if (index >= gpu_geodesic::maxObjects)
+                    throw std::runtime_error("Too many scene spheres");
+                glm::vec4 relative = obj.posRadius - glm::vec4(SagA.position, 0.0f);
+                data.posRadius[index] = relative / static_cast<float>(SagA.r_s);
+                data.color[index] = obj.color;
+                ++data.counts.x;
+            }
+        }
+        glBindBuffer(GL_UNIFORM_BUFFER, objectsUBO);
+        glBufferSubData(GL_UNIFORM_BUFFER, 0, sizeof(data), &data);
+    }
+
+    // The original thin disk has radii 2.2*rs and 5.2*rs.
+    // Send their ratios directly to binding 2. Two zeros disable the disk.
+    void uploadDiskUBO(const gpu_geodesic::TraceCase *test)
+    {
+        gpu_geodesic::DiskBlock data{2.2f, 5.2f};
+        if (test) data = test->disk;
+        glBindBuffer(GL_UNIFORM_BUFFER, diskUBO);
+        glBufferSubData(GL_UNIFORM_BUFFER, 0, sizeof(data), &data);
+    }
+
+    void trace(const std::filesystem::path &folder, const std::string &captureId)
+    {
+        using namespace gpu_geodesic;
+        std::ifstream input(folder / "cases.txt");
+        if (!input || std::filesystem::exists(folder / "steps.csv"))
+            throw std::runtime_error("Use a fresh trace directory containing cases.txt");
+        std::ofstream shader(folder / "loaded.comp", std::ios::binary);
+        shader << computeSource << std::flush;
+        std::ofstream info(folder / "startup.txt");
+        info << "capture_id=" << captureId << "\nconfiguration=" << BLACK_HOLE_CONFIG
+             << "\ntarget=" << BLACK_HOLE_TARGET
+#ifdef BLACK_HOLE_FRAME_ID
+             << "\nbuild_id=" << BLACK_HOLE_FRAME_ID
+#endif
+             << "\nhost_sha256=" << BLACK_HOLE_HOST_SHA256
+             << "\ngl_renderer=" << glGetString(GL_RENDERER)
+             << "\ngl_version=" << glGetString(GL_VERSION)
+             << "\ngl_vendor=" << glGetString(GL_VENDOR)
+             << "\nadaptiveEnabled=" << settings.adaptiveEnabled
+             << "\nearlyTerminationEnabled=" << settings.earlyTerminationEnabled
+             << "\nlodEnabled=" << settings.lodEnabled
+             << "\nh=" << std::setprecision(17) << settings.h
+             << "\nmaxSteps=" << settings.maxSteps
+             << "\ncaptureRadius=" << settings.captureRadius
+             << "\nescapeRadius=" << settings.escapeRadius
+             << "\nrs_m=" << SagA.r_s << "\nmaxObjects=" << maxObjects
+             << "\nCamera=" << sizeof(CameraBlock) << "\nDisk=" << sizeof(DiskBlock)
+             << "\nObjects=" << sizeof(ObjectsBlock) << "\nHistory_stride=" << sizeof(TraceRecord)
+             << "\n" << std::flush;
+        if (!shader || !info) throw std::runtime_error("Cannot save trace metadata");
+        std::ofstream output(folder / "steps.csv");
+        output << "case,h,target,lambda,T,r,theta,phi,dT,dr,dtheta,dphi,accepted,rejected,rhs,"
+                  "sphere_tests,reason,stage,event,object,event_lambda,red,green,blue,alpha\n";
+        std::string line;
+        int cases = 0;
+        while (std::getline(input, line))
+        {
+            TraceCase test = readCase(line, settings);
+            glBindBuffer(GL_SHADER_STORAGE_BUFFER, history);
+            glBufferData(GL_SHADER_STORAGE_BUFFER, (test.settings.maxSteps + 1) * sizeof(TraceRecord),
+                         nullptr, GL_STREAM_READ);
+            if (glGetError() != GL_NO_ERROR) throw std::runtime_error("Cannot allocate trace buffer");
+            dispatchCompute(camera, &test, nullptr);
+            writeTrace(output, test, history);
+            ++cases;
+        }
+        output.flush();
+        if (cases == 0 || !output) throw std::runtime_error("Empty or incomplete trace");
+        std::cout << "Traced " << cases << " rays\n";
+    }
+
+    // Allocate screen geometry and an RGBA8 texture; return {VAO, texture} handles.
+    std::vector<GLuint> QuadVAO()
+    {
+        float quadVertices[] = {
+            // positions   // texCoords
+            -1.0f, 1.0f,  0.0f, 1.0f, // top left
+            -1.0f, -1.0f, 0.0f, 0.0f, // bottom left
+            1.0f,  -1.0f, 1.0f, 0.0f, // bottom right
+
+            -1.0f, 1.0f,  0.0f, 1.0f, // top left
+            1.0f,  -1.0f, 1.0f, 0.0f, // bottom right
+            1.0f,  1.0f,  1.0f, 1.0f  // top right
+        };
+
+        GLuint VAO, VBO;
+        glGenVertexArrays(1, &VAO);
+        glGenBuffers(1, &VBO);
+
+        glBindVertexArray(VAO);
+        glBindBuffer(GL_ARRAY_BUFFER, VBO);
+        glBufferData(GL_ARRAY_BUFFER, sizeof(quadVertices), quadVertices, GL_STATIC_DRAW);
+
+        glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (void *)0);
+        glEnableVertexAttribArray(0);
+        glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float),
+                              (void *)(2 * sizeof(float)));
+        glEnableVertexAttribArray(1);
+
+        GLuint texture;
+        glGenTextures(1, &texture);
+        glBindTexture(GL_TEXTURE_2D, texture);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glBindTexture(GL_TEXTURE_2D, texture);
+        glTexImage2D(GL_TEXTURE_2D,
+                     0,        // mip
+                     GL_RGBA8, // internal format
+                     COMPUTE_WIDTH, COMPUTE_HEIGHT, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        std::vector<GLuint> VAOtexture = {VAO, texture};
+        return VAOtexture;
+    }
+    // Legacy screen-only draw/present helper; main uses the grid/compute path instead.
+    void renderScene()
+    {
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        glUseProgram(shaderProgram);
+        glBindVertexArray(quadVAO);
+        // make sure your fragment shader samples from texture unit 0:
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, texture);
+        glDrawArrays(GL_TRIANGLES, 0, 6);
+        glfwSwapBuffers(window);
+        glfwPollEvents();
+    };
+};
+#include "frame/capture.hpp"
+
+// Route GLFW events to the shared Camera through the window user pointer.
+void setupCameraCallbacks(GLFWwindow *window)
+{
+    glfwSetWindowUserPointer(window, &camera);
+
+    glfwSetMouseButtonCallback(window,
+                               [](GLFWwindow *win, int button, int action, int mods)
+                               {
+                                   if (manual::capture.enabled)
+                                       return manual::capture.mouseButton(win, button, action, mods);
+                                   Camera *cam = (Camera *)glfwGetWindowUserPointer(win);
+                                   cam->processMouseButton(button, action, mods, win);
+                               });
+
+    glfwSetCursorPosCallback(window,
+                             [](GLFWwindow *win, double x, double y)
+                             {
+                                 if (manual::capture.enabled) return manual::capture.mouseMove(x);
+                                 Camera *cam = (Camera *)glfwGetWindowUserPointer(win);
+                                 cam->processMouseMove(x, y);
+                             });
+
+    glfwSetScrollCallback(window,
+                          [](GLFWwindow *win, double xoffset, double yoffset)
+                          {
+                              if (manual::capture.enabled) return;
+                              Camera *cam = (Camera *)glfwGetWindowUserPointer(win);
+                              cam->processScroll(xoffset, yoffset);
+                          });
+
+    glfwSetKeyCallback(window,
+                       [](GLFWwindow *win, int key, int scancode, int action, int mods)
+                       {
+                           if (manual::capture.enabled) return manual::capture.key(win, key, action);
+                           Camera *cam = (Camera *)glfwGetWindowUserPointer(win);
+                           cam->processKey(key, scancode, action, mods);
+                       });
+}
+
+int main(int argc, char **argv) try
+{
+    constexpr auto usage = "Usage: " BLACK_HOLE_TARGET " [--trace directory capture_id | --snapshot frame.ppm | "
+                           "--manual-frame absolute_session_path]\n"
+                           "Manual Release (matching target only): F8 start, F9 save after READY TO SAVE, Esc abort.\n";
+    if (argc == 2 && std::string(argv[1]) == "--help")
+    {
+        std::cout << usage;
+        return 0;
+    }
+    auto &capture = manual::capture;
+    for (int i = 1; i < argc; ++i)
+    {
+        if (std::string(argv[i]) != "--manual-frame") continue;
+        if (i != 1 || argc != 3) throw std::runtime_error(usage);
+        capture.open(argv[2]);
+    }
+    gpu_geodesic::Settings controls;
+    // Reserve the three independent switches without changing the fixed-step model.
+    // Until B3 is implemented, reject unsupported modes before creating a context.
+    while (argc > 2)
+    {
+        std::string option = argv[1];
+        int *flag = nullptr;
+        if (option == "--adaptiveEnabled") flag = &controls.adaptiveEnabled;
+        else if (option == "--earlyTerminationEnabled") flag = &controls.earlyTerminationEnabled;
+        else if (option == "--lodEnabled") flag = &controls.lodEnabled;
+        else break;
+        std::string value = argv[2];
+        if (value != "0" && value != "1") throw std::runtime_error(option + " expects 0 or 1");
+        *flag = value == "1" ? 1 : 0;
+        if (*flag) throw std::runtime_error(option + " is unavailable in B2 (configuration A)");
+        argc -= 2;
+        argv += 2;
+    }
+    bool trace = argc == 4 && std::string(argv[1]) == "--trace";
+    bool snapshot = argc == 3 && std::string(argv[1]) == "--snapshot";
+    if (argc != 1 && !trace && !snapshot && !capture.enabled)
+        throw std::runtime_error(usage);
+    Engine engine(trace || snapshot, controls, capture.countsWork());
+    if (trace)
+    {
+        engine.trace(argv[2], argv[3]);
+        glfwDestroyWindow(engine.window);
+        glfwTerminate();
+        return 0;
+    }
+    camera.minRadius = static_cast<float>(SagA.r_s * engine.settings.captureRadius);
+    setupCameraCallbacks(engine.window);
+    if (capture.enabled) capture.ready(engine);
+
+    auto t0 = Clock::now();
+    lastPrintTime = std::chrono::duration<double>(t0.time_since_epoch()).count();
+
+    double lastTime = glfwGetTime();
+    while (!glfwWindowShouldClose(engine.window) && !capture.state.done())
+    {
+        // Freeze the last image and samples until an explicit save or abort.
+        if (capture.state.count == manual::total)
+        {
+            glfwWaitEvents();
+            capture.after(engine.window, nullptr);
+            continue;
+        }
+        auto *sample = capture.enabled ? capture.begin(engine) : nullptr;
+        auto *profile = sample && capture.plan.mode == "profile" ? &sample->cpu : nullptr;
+        // READY renders normally but is not a sample. Never reuse the previous frame's ID.
+        const auto *gpu = profile ? &profile->gpu : nullptr;
+        const bool timing = sample && capture.plan.mode == "timing";
+        b1bench::Timer::time_point frameStart;
+        if (timing) frameStart = b1bench::Timer::now();
+        glClearColor(0.0f, 0.0f, 0.0f, 1.0f); // optional, but good practice
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
+        double now = glfwGetTime();
+        double dt = now - lastTime; // seconds since last frame
+        lastTime = now;
+
+        // Gravity
+        if (profile) profile->begin();
+        for (auto &obj : objects)
+        {
+            for (auto &obj2 : objects)
+            {
+                if (&obj == &obj2)
+                    continue; // skip self-interaction
+                float dx = obj2.posRadius.x - obj.posRadius.x;
+                float dy = obj2.posRadius.y - obj.posRadius.y;
+                float dz = obj2.posRadius.z - obj.posRadius.z;
+                float distance = std::sqrt(dx * dx + dy * dy + dz * dz);
+                if (distance > 0)
+                {
+                    std::vector<double> direction = {dx / distance, dy / distance, dz / distance};
+                    // distance *= 1000;
+                    double Gforce = (G * obj.mass * obj2.mass) / (distance * distance);
+
+                    double acc1 = Gforce / obj.mass;
+                    std::vector<double> acc = {direction[0] * acc1, direction[1] * acc1,
+                                               direction[2] * acc1};
+                    if (Gravity)
+                    {
+                        obj.velocity.x += acc[0];
+                        obj.velocity.y += acc[1];
+                        obj.velocity.z += acc[2];
+
+                        obj.posRadius.x += obj.velocity.x;
+                        obj.posRadius.y += obj.velocity.y;
+                        obj.posRadius.z += obj.velocity.z;
+                        std::cout << "velocity: " << obj.velocity.x << ", " << obj.velocity.y
+                                  << ", " << obj.velocity.z << std::endl;
+                    }
+                }
+            }
+        }
+
+        // ---------- GRID ------------- //
+        // Update the mesh only if its inputs changed.
+        if (profile)
+        {
+            profile->objects = profile->end();
+            profile->begin();
+        }
+        bool rebuilt = engine.generateGrid(objects);
+        if (profile)
+        {
+            profile->grid = profile->end();
+            profile->rebuilt = rebuilt;
+            profile->begin();
+        }
+        // Draw the bent grid before the ray-traced image.
+        glm::mat4 view = glm::lookAt(camera.position(), camera.target, glm::vec3(0, 1, 0));
+        glm::mat4 proj = glm::perspective(
+            glm::radians(fieldOfView), float(engine.COMPUTE_WIDTH) / engine.COMPUTE_HEIGHT, 1e9f, 1e14f);
+        glm::mat4 viewProj = proj * view;
+        if (profile)
+        {
+            profile->matrix = profile->end();
+            // CPU time includes the whole helper, including query submission.
+            profile->begin();
+        }
+        engine.drawGrid(viewProj, gpu);
+        if (profile) profile->drawGrid = profile->end();
+
+        // ---------- RUN RAYTRACER ------------- //
+        glViewport(0, 0, engine.WIDTH, engine.HEIGHT);
+        if (profile) profile->begin();
+        engine.dispatchCompute(camera, nullptr, gpu);
+        if (profile)
+        {
+            profile->dispatch = profile->end();
+            profile->begin();
+        }
+        engine.drawFullScreenQuad(gpu);
+        if (profile) profile->quad = profile->end();
+
+        if (snapshot)
+        {
+            gpu_geodesic::saveFrame(argv[2], engine.WIDTH, engine.HEIGHT);
+            break;
+        }
+        // 6) present to screen
+        if (profile) profile->begin();
+        glfwSwapBuffers(engine.window);
+        if (profile)
+        {
+            profile->swap = profile->end();
+            profile->begin();
+        }
+        glfwPollEvents();
+        if (timing) sample->duration = b1bench::elapsed(frameStart);
+        if (profile) profile->poll = profile->end();
+        if (capture.enabled) capture.after(engine.window, sample);
+    }
+
+    int exitCode = capture.enabled ? capture.finish(engine.window) : 0;
+    glfwDestroyWindow(engine.window);
+    glfwTerminate();
+    return exitCode;
+}
+catch (const std::exception &error)
+{
+    manual::capture.interrupted(error.what());
+    std::cerr << error.what() << '\n';
+    glfwTerminate();
+    return EXIT_FAILURE;
+}

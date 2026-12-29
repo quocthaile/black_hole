@@ -187,7 +187,8 @@ def measured_run(rows, meta, m, protocol):
             and meta["validation_id"] == m["validation_id"] and meta["config_sha256"] == m["config_sha256"],
             "Khác phiên, cảnh hoặc cấu hình")
     require(meta["role"] == "main" and meta["instrumentation"] == "primary"
-            and meta["mode"] == "timing" and meta["trace"] == 0, "Lượt ngoài timing chính")
+            and meta["mode"] == "timing" and meta["trace"] == 0
+            and meta["gpu_queries"] == "off" and "gpu_scope" not in meta, "Lượt ngoài timing chính")
     require(meta["exe_sha256"] == m[var]["binaries"]["timing"]["exe_sha256"], "Sai binary timing")
     floor = meta["floor_ns"]
     require(floor is None or type(floor) is int and floor > 0, "Sai sàn đồng hồ")
