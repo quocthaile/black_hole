@@ -153,7 +153,16 @@ def capture(session, plan, index, mode, gpu, scene_filter=None):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    # An independent parser keeps manual commands out of the B1 scheduler
+    # and rejects replay, profiling and replacement options at the boundary.
+    if len(sys.argv) > 1 and sys.argv[1] in ("frame-prepare", "frame-analyze"):
+        import frame_capture
+        return frame_capture.cli(sys.argv[1:])
+    parser = argparse.ArgumentParser(description=__doc__, epilog=(
+        "Manual B2/A: frame-prepare --session PATH --build PATH --variant B2 "
+        "--mode timing|profile|workload --scene static|camera [--driver JSON]. "
+        "After manual F8/F9: frame-analyze --session PATH --analysis-id ID. "
+        "Neither command starts BlackHole3D."))
     parser.add_argument("command", choices=("prepare", "validate", "timing", "profile",
                                             "initial", "initial-analyze", "euler", "euler-analyze",
                                             "b2", "b2-analyze"))

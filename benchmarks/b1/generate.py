@@ -35,7 +35,7 @@ def verify():
     return hashes
 
 
-def shaders(folder):
+def shaders(folder, stage_folder=None):
     """The quad sources are C++ raw strings. Preserve leading LF and all spaces."""
     source = lf((folder / "black_hole.cpp").read_bytes())
     result = {}
@@ -44,7 +44,7 @@ def shaders(folder):
         require(len(found) == 1, f"Missing/duplicate {stage}")
         result[stage] = found[0]
     for stage in STAGES[2:]:
-        result[stage] = (folder / stage).read_bytes()
+        result[stage] = ((stage_folder or folder) / stage).read_bytes()
     return result
 
 

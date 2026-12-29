@@ -9,7 +9,7 @@ from .initial_protocol import seal
 REPO = ROOT.parents[1]
 COLLECTOR = REPO/"benchmarks/b1"
 RAW = REPO/"benchmarks/results"
-VARIANTS = {"initial": "B0", "euler": "B0", "benchmark": "B0/B1", "b2": "B2"}
+VARIANTS = {"initial": "B0", "euler": "B0", "benchmark": "B0/B1", "b2": "B2", "frame": "B2"}
 
 
 def identifier(value):
@@ -40,9 +40,15 @@ def select(path):
         identifier(entry["analysis_id"])
         session = session_path(entry["session_id"])
         index = session/"index.json"
+        if kind == "frame":
+            frame_adapter().safe_path(index)
         require(digest(index) == entry["index_sha256"], "BATCH_INDEX")
         pinned = read_json(index, strict=True)
-        if kind == "benchmark":
+        if kind == "frame":
+            adapter = frame_adapter()
+            meta, _ = adapter.verify(session)
+            captures = [("capture", meta["capture_id"]), ("frame", seal(meta["artifacts"]))]
+        elif kind == "benchmark":
             path = session/"plan.json"
             require(digest(path) == pinned["plan_sha256"], "PLAN_HASH")
             meta = read_json(path, strict=True)
@@ -87,6 +93,35 @@ def collector():
     import analyze
     import initial_capture
     return analyze, initial_capture
+
+
+def frame_adapter():
+    if str(COLLECTOR) not in sys.path:
+        sys.path.insert(0, str(COLLECTOR))
+    import frame_capture
+    return frame_capture
+
+
+def manual_frame(config, track, manifest, batch):
+    """Recheck both the signed renderer files and the explicitly selected copy."""
+    adapter = frame_adapter()
+    exp = read_json(config, strict=True)
+    require(exp.pop("experiment_sha256") == seal(exp), "EXPERIMENT_HASH")
+    if "invalid" in exp:
+        raise ValueError(exp["invalid"])
+    session = session_path(exp["raw"]["session_id"])
+    analysis = identifier(exp["analysis_id"])
+    require(config == ROOT/"inputs"/session.name/analysis/"frame/experiment.json", "EXPERIMENT_PATH")
+    meta, path = adapter.verify(session)
+    require(exp == adapter.experiment(session, analysis, meta, path), "FRAME_EXPERIMENT")
+    require(adapter.checked_inventory(config.parent, ["experiment.json"]) == meta["artifacts"],
+            "FRAME_COPY_HASH")
+    for name in meta["artifacts"]:
+        track(config.parent/name)
+    check_selection(batch, "frame", session, analysis, meta, manifest)
+    manifest.update(experiment=exp, source=meta["source"], capture_mode=meta["capture_mode"],
+                    capture_id=meta["capture_id"], variant=meta["variant"], protocol=meta["schema"])
+    return meta
 
 
 def probe(config, kind, rays, track, manifest, batch, test_only):

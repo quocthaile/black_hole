@@ -476,6 +476,19 @@ layout(std430, binding = 4) writeonly buffer History {
     TraceRecord records[];
 };
 
+#ifdef FRAME_WORKLOAD
+uniform bool recordWorkload;
+// One writer per real pixel. Host reduction uses 64-bit totals. The marker
+// distinguishes a ray that stopped at initialization from an unwritten slot.
+struct RayWork {
+    ivec4 work;
+    ivec4 result; // written, sphere count, error, exhausted budget
+};
+layout(std430, binding = 5) writeonly buffer Workload {
+    RayWork pixels[];
+};
+#endif
+
 void recordState(int index, Ray ray, vec4 color, float lambda, float hitLambda,
                  ivec4 work, int stop, Event hit, int stage) {
     if (cam.traceMode == 0) return;
@@ -530,6 +543,15 @@ vec4 march(vec3 origin, vec3 dir) {
         else if (step == cam.maxSteps) stop = BUDGET;
         recordState(step, ray, color, lambda, hitLambda, work, stop, hit, 0);
     }
+#ifdef FRAME_WORKLOAD
+    // work.z already includes RHS calls from the final, possibly partial step.
+    if (recordWorkload) {
+        ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+        int index = pixel.y * imageSize(outImage).x + pixel.x;
+        bool error = stop >= BAD_DIRECTION && stop <= ANGULAR_STEP;
+        pixels[index] = RayWork(work, ivec4(1, counts.x, int(error), int(stop == BUDGET)));
+    }
+#endif
     if (hit.reason != RUNNING || stop == END) return color;
     return shade(Event(0.0, stop, -1), ray.q);
 }

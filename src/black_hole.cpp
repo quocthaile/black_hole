@@ -23,6 +23,11 @@
 #define M_PI 3.14159265358979323846
 #endif
 using Clock = std::chrono::high_resolution_clock;
+#include "../benchmarks/b1/startup.hpp"
+#ifndef B1_CALIBRATION
+#define B1_CALIBRATION 10000
+#endif
+constexpr float fieldOfView = 60.0f;
 
 // VARS
 double lastPrintTime = 0.0;
@@ -428,6 +433,7 @@ struct Engine
     GLint groupSize[3]{};
     gpu_geodesic::Settings settings;
     std::string computeSource;
+    bool workloadShader;
     // -- UBOs -- //
     GLuint cameraUBO = 0;
     GLuint diskUBO = 0;
@@ -450,7 +456,8 @@ struct Engine
 
     // Create the OpenGL 4.3 context, shader programs, UBOs, quad and output texture.
     // Shader filenames resolve against the process working directory.
-    Engine(bool hidden, const gpu_geodesic::Settings &controls) : settings(controls)
+    Engine(bool hidden, const gpu_geodesic::Settings &controls, bool workload = false)
+        : settings(controls), workloadShader(workload)
     {
         if (!glfwInit())
         {
@@ -580,12 +587,12 @@ struct Engine
     }
 
     // Update B0's visual approximation of the warp. Camera motion only affects drawGrid.
-    void generateGrid(const std::vector<ObjectData> &objects)
+    bool generateGrid(const std::vector<ObjectData> &objects)
     {
         if (gridVAO == 0)
             initGrid();
         else if (!gridChanged(objects))
-            return;
+            return false;
 
         // Start from the flat grid so the previous frame's warp never accumulates.
         for (auto &vertex : gridVertices)
@@ -625,6 +632,7 @@ struct Engine
         glBufferData(GL_ARRAY_BUFFER, gridVertices.size() * sizeof(glm::vec3), gridVertices.data(),
                      GL_DYNAMIC_DRAW);
         gridObjects = objects;
+        return true;
     }
 
     // Update the camera matrix every frame and draw all grid lines in one call.
@@ -679,6 +687,8 @@ struct Engine
             FragColor = texture(screenTexture, TexCoord);
         })";
 
+        b1bench::sources["quad.vert"] = vertexShaderSource;
+        b1bench::sources["quad.frag"] = fragmentShaderSource;
         // vertex shader
         GLuint vertexShader = glCreateShader(GL_VERTEX_SHADER);
         glShaderSource(vertexShader, 1, &vertexShaderSource, nullptr);
@@ -716,6 +726,8 @@ struct Engine
             std::stringstream ss;
             ss << in.rdbuf();
             std::string srcStr = ss.str();
+            if (srcStr.find('\0') != std::string::npos) throw std::runtime_error("NUL in grid shader");
+            b1bench::sources[path] = srcStr;
             const char *src = srcStr.c_str();
 
             GLuint shader = glCreateShader(type);
@@ -774,6 +786,11 @@ struct Engine
         std::stringstream ss;
         ss << in.rdbuf();
         computeSource = ss.str();
+        // Keep #version first. Timing, snapshots and directed traces compile
+        // without the extra SSBO and without any workload writes.
+        if (workloadShader)
+            computeSource.insert(computeSource.find('\n') + 1, "#define FRAME_WORKLOAD\n");
+        b1bench::sources[path] = computeSource;
         if (computeSource.find('\0') != std::string::npos) throw std::runtime_error("NUL in compute shader");
         const char *src = computeSource.c_str();
 
@@ -852,7 +869,7 @@ struct Engine
         data.right = glm::vec4(right, 0.0f);
         data.up = glm::vec4(up, 0.0f);
         data.forward = glm::vec4(forward, 0.0f);
-        data.tanHalfFov = std::tan(glm::radians(30.0f));
+        data.tanHalfFov = std::tan(glm::radians(fieldOfView * 0.5f));
         data.aspect = float(COMPUTE_WIDTH) / float(COMPUTE_HEIGHT);
         data.h = controls.h;
         data.maxSteps = controls.maxSteps;
@@ -1007,6 +1024,8 @@ struct Engine
         glfwPollEvents();
     };
 };
+#include "../benchmarks/b1/frame/capture.hpp"
+
 // Route GLFW events to the shared Camera through the window user pointer.
 void setupCameraCallbacks(GLFWwindow *window)
 {
@@ -1015,6 +1034,8 @@ void setupCameraCallbacks(GLFWwindow *window)
     glfwSetMouseButtonCallback(window,
                                [](GLFWwindow *win, int button, int action, int mods)
                                {
+                                   if (manual::capture.enabled)
+                                       return manual::capture.mouseButton(win, button, action, mods);
                                    Camera *cam = (Camera *)glfwGetWindowUserPointer(win);
                                    cam->processMouseButton(button, action, mods, win);
                                });
@@ -1022,6 +1043,7 @@ void setupCameraCallbacks(GLFWwindow *window)
     glfwSetCursorPosCallback(window,
                              [](GLFWwindow *win, double x, double y)
                              {
+                                 if (manual::capture.enabled) return manual::capture.mouseMove(x);
                                  Camera *cam = (Camera *)glfwGetWindowUserPointer(win);
                                  cam->processMouseMove(x, y);
                              });
@@ -1029,6 +1051,7 @@ void setupCameraCallbacks(GLFWwindow *window)
     glfwSetScrollCallback(window,
                           [](GLFWwindow *win, double xoffset, double yoffset)
                           {
+                              if (manual::capture.enabled) return;
                               Camera *cam = (Camera *)glfwGetWindowUserPointer(win);
                               cam->processScroll(xoffset, yoffset);
                           });
@@ -1036,6 +1059,7 @@ void setupCameraCallbacks(GLFWwindow *window)
     glfwSetKeyCallback(window,
                        [](GLFWwindow *win, int key, int scancode, int action, int mods)
                        {
+                           if (manual::capture.enabled) return manual::capture.key(win, key, action);
                            Camera *cam = (Camera *)glfwGetWindowUserPointer(win);
                            cam->processKey(key, scancode, action, mods);
                        });
@@ -1043,6 +1067,21 @@ void setupCameraCallbacks(GLFWwindow *window)
 
 int main(int argc, char **argv) try
 {
+    constexpr auto usage = "Usage: BlackHole3D [--trace directory capture_id | --snapshot frame.ppm | "
+                           "--manual-frame absolute_session_path]\n"
+                           "Manual B2/A Release: F8 start, F9 save after READY TO SAVE, Esc abort.\n";
+    if (argc == 2 && std::string(argv[1]) == "--help")
+    {
+        std::cout << usage;
+        return 0;
+    }
+    auto &capture = manual::capture;
+    for (int i = 1; i < argc; ++i)
+    {
+        if (std::string(argv[i]) != "--manual-frame") continue;
+        if (i != 1 || argc != 3) throw std::runtime_error(usage);
+        capture.open(argv[2]);
+    }
     gpu_geodesic::Settings controls;
     // Reserve the three independent switches on the development executable.
     // Until B3 is implemented, reject unsupported modes before creating a context.
@@ -1063,9 +1102,9 @@ int main(int argc, char **argv) try
     }
     bool trace = argc == 4 && std::string(argv[1]) == "--trace";
     bool snapshot = argc == 3 && std::string(argv[1]) == "--snapshot";
-    if (argc != 1 && !trace && !snapshot)
-        throw std::runtime_error("Usage: BlackHole3D [--trace directory capture_id | --snapshot frame.ppm]");
-    Engine engine(trace || snapshot, controls);
+    if (argc != 1 && !trace && !snapshot && !capture.enabled)
+        throw std::runtime_error(usage);
+    Engine engine(trace || snapshot, controls, capture.countsWork());
     if (trace)
     {
         engine.trace(argv[2], argv[3]);
@@ -1075,13 +1114,26 @@ int main(int argc, char **argv) try
     }
     camera.minRadius = static_cast<float>(SagA.r_s * engine.settings.captureRadius);
     setupCameraCallbacks(engine.window);
+    if (capture.enabled) capture.ready(engine);
 
     auto t0 = Clock::now();
     lastPrintTime = std::chrono::duration<double>(t0.time_since_epoch()).count();
 
     double lastTime = glfwGetTime();
-    while (!glfwWindowShouldClose(engine.window))
+    while (!glfwWindowShouldClose(engine.window) && !capture.state.done())
     {
+        // Freeze the last image and samples until an explicit save or abort.
+        if (capture.state.count == manual::total)
+        {
+            glfwWaitEvents();
+            capture.after(engine.window, nullptr);
+            continue;
+        }
+        auto *sample = capture.enabled ? capture.begin(engine) : nullptr;
+        auto *profile = sample && capture.plan.mode == "profile" ? &sample->cpu : nullptr;
+        const bool timing = sample && capture.plan.mode == "timing";
+        b1bench::Timer::time_point frameStart;
+        if (timing) frameStart = b1bench::Timer::now();
         glClearColor(0.0f, 0.0f, 0.0f, 1.0f); // optional, but good practice
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
@@ -1090,6 +1142,7 @@ int main(int argc, char **argv) try
         lastTime = now;
 
         // Gravity
+        if (profile) profile->begin();
         for (auto &obj : objects)
         {
             for (auto &obj2 : objects)
@@ -1127,18 +1180,42 @@ int main(int argc, char **argv) try
 
         // ---------- GRID ------------- //
         // Update the mesh only if its inputs changed.
-        engine.generateGrid(objects);
+        if (profile)
+        {
+            profile->objects = profile->end();
+            profile->begin();
+        }
+        bool rebuilt = engine.generateGrid(objects);
+        if (profile)
+        {
+            profile->grid = profile->end();
+            profile->rebuilt = rebuilt;
+            profile->begin();
+        }
         // Draw the bent grid before the ray-traced image.
         glm::mat4 view = glm::lookAt(camera.position(), camera.target, glm::vec3(0, 1, 0));
         glm::mat4 proj = glm::perspective(
-            glm::radians(60.0f), float(engine.COMPUTE_WIDTH) / engine.COMPUTE_HEIGHT, 1e9f, 1e14f);
+            glm::radians(fieldOfView), float(engine.COMPUTE_WIDTH) / engine.COMPUTE_HEIGHT, 1e9f, 1e14f);
         glm::mat4 viewProj = proj * view;
+        if (profile)
+        {
+            profile->matrix = profile->end();
+            profile->gpuBegin(0);
+        }
         engine.drawGrid(viewProj);
+        if (profile) profile->gpuEnd(0, profile->drawGrid);
 
         // ---------- RUN RAYTRACER ------------- //
         glViewport(0, 0, engine.WIDTH, engine.HEIGHT);
+        if (profile) profile->gpuBegin(1);
         engine.dispatchCompute(camera);
+        if (profile)
+        {
+            profile->gpuEnd(1, profile->dispatch);
+            profile->gpuBegin(2);
+        }
         engine.drawFullScreenQuad();
+        if (profile) profile->gpuEnd(2, profile->quad);
 
         if (snapshot)
         {
@@ -1146,16 +1223,27 @@ int main(int argc, char **argv) try
             break;
         }
         // 6) present to screen
+        if (profile) profile->begin();
         glfwSwapBuffers(engine.window);
+        if (profile)
+        {
+            profile->swap = profile->end();
+            profile->begin();
+        }
         glfwPollEvents();
+        if (timing) sample->duration = b1bench::elapsed(frameStart);
+        if (profile) profile->poll = profile->end();
+        if (capture.enabled) capture.after(engine.window, sample);
     }
 
+    int exitCode = capture.enabled ? capture.finish(engine.window) : 0;
     glfwDestroyWindow(engine.window);
     glfwTerminate();
-    return 0;
+    return exitCode;
 }
 catch (const std::exception &error)
 {
+    manual::capture.interrupted(error.what());
     std::cerr << error.what() << '\n';
     glfwTerminate();
     return EXIT_FAILURE;

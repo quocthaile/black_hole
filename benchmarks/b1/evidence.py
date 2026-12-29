@@ -179,14 +179,18 @@ def replacement(pair):
                  replaces_pair_id=j["pair_id"]) for j in pair]
 
 
-def driver_evidence(file, targets, dest):
-    if not file:
-        return None
-    settings = read_json(file)
+def validate_driver(settings, targets):
     require(settings["global"] == "application" and settings["fps_limit"] is False
             and settings["vrr"] in ("on", "off", "unsupported"), "Driver settings")
     for target in targets:
         require(settings["applications"][target+".exe"] == "application", "Driver override "+target)
+
+
+def driver_evidence(file, targets, dest):
+    if not file:
+        return None
+    settings = read_json(file)
+    validate_driver(settings, targets)
     proof = file.parent / settings["evidence"]
     require(proof.stat().st_size > 0 and proof.suffix.lower() in (".png", ".jpg", ".pdf", ".zip"),
             "Attach driver screenshots/export")
@@ -441,7 +445,8 @@ def verify_manifest(session, plan, item, index):
     return manifest
 
 
-def gpu_rows(folder, item, index):
+def query_intervals(folder):
+    """Validate the ordered timestamp pairs independently of scene replay."""
     queries = read_csv(folder/"queries.csv")
     require(len(queries) == P["frames"]*3, "GPU_COUNT")
     for i, row in enumerate(queries):
@@ -453,6 +458,13 @@ def gpu_rows(folder, item, index):
                     and frame <= int(row["read_frame"]) <= P["frames"], "GPU_INVALID")
         else:
             require(row["available"] == "0" and row["reason"] and not row["elapsed_ns"], "GPU_MISSING")
+    return queries
+
+
+def gpu_rows(folder, item, index):
+    queries = query_intervals(folder)
+    for row in queries:
+        frame = int(row["frame"])
         row.update(run_id=item["run_id"], scene=item["scene"], mode="profile", trace="1",
                    variant=item["variant"], record_id=str(frame), state_sha256=index[frame]["state_sha256"],
                    status="OK" if row["available"] == "1" else "MISSING")

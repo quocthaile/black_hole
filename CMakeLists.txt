@@ -60,6 +60,30 @@ file(SHA256 "${CMAKE_CURRENT_SOURCE_DIR}/src/black_hole.cpp" BLACK_HOLE_HOST_SHA
 target_compile_definitions(BlackHole3D PRIVATE
     BLACK_HOLE_HOST_SHA256="${BLACK_HOLE_HOST_SHA256}" BLACK_HOLE_CONFIG="$<CONFIG>")
 
+# The manual collector lives on the development target. A changed header,
+# protocol or shader must invalidate even an incremental Release build.
+if(MSVC AND WIN32)
+    file(GLOB frame_headers CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}"
+        "benchmarks/b1/frame/*.hpp")
+    set(frame_inputs ${frame_headers} src/black_hole.cpp CMakeLists.txt
+        benchmarks/b1/startup.hpp benchmarks/b1/preflight.hpp benchmarks/b1/gpu.hpp
+        benchmarks/b1/protocol.json src/blackhole-evaluation/configs/protocol.json
+        src/blackhole-evaluation/configs/b2.json shaders/geodesic.comp shaders/grid.vert shaders/grid.frag)
+    list(SORT frame_inputs)
+    set(frame_hashes "")
+    foreach(source IN LISTS frame_inputs)
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${source}")
+        file(SHA256 "${CMAKE_CURRENT_SOURCE_DIR}/${source}" hash)
+        string(APPEND frame_hashes "${hash}")
+    endforeach()
+    string(SHA256 frame_id "${frame_hashes}")
+    file(READ "benchmarks/b1/protocol.json" protocol)
+    string(JSON calibration GET "${protocol}" calibration_samples)
+    target_compile_definitions(BlackHole3D PRIVATE BLACK_HOLE_FRAME_ID="${frame_id}"
+        BLACK_HOLE_REPO="${CMAKE_CURRENT_SOURCE_DIR}" B1_CALIBRATION=${calibration} NOMINMAX)
+    target_link_libraries(BlackHole3D PRIVATE bcrypt)
+endif()
+
 option(BLACK_HOLE_B1_BENCHMARK "Build instrumented copies of the frozen snapshots" OFF)
 if(BLACK_HOLE_B1_BENCHMARK)
     find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)

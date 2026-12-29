@@ -120,6 +120,49 @@ def initial_sections(data, section):
                                                 max="Lớn nhất", pixel="Pixel (x,y)")))
 
 
+def frame_sections(data, section):
+    """Separate per-run data from the statistics of comparable timing sessions."""
+    runs = data["frame_runs"]
+    rows = [dict(dict.fromkeys(("frame_ms", "fps", "p99_ms")), **r) for r in runs]
+    for row in rows:
+        row["group"] = row["conditions"][:12]
+    body = table(rows, dict(session_id="Phiên", scene="Cảnh", mode="Chế độ", group="Điều kiện",
+                            samples="Khung", changed_frames="Đổi góc", frame_ms="frame_ms (ms)",
+                            fps="fps (khung/s)", p99_ms="p99_ms (ms)", status="Trạng thái", reason="Lý do"))
+    body += ('<p>Thời gian vòng render gồm swap và poll. FPS tính từ tổng thời gian 300 khung chính.'
+             ' P99 là phần tử thứ 297 sau khi sắp tăng. Các chỉ số này không đo độ trễ hiển thị.</p>'
+             '<p><a href="summary.csv">Từng lượt</a> · <a href="manifest.json">Hồ sơ</a></p>')
+    if "frame_metrics" in data:
+        run = rows[0]
+        body += '<p>'+escape(f'{run["machine"]} · {run["gpu"]} · {run["variant"]}/{run["configuration"]}'
+                             f' · {run["solver"]} · h = {run["h"]} · VRR {run["vrr"] or "chưa rõ"}')+'</p>'
+        body += '<p>Nguồn <code>'+escape(run["raw_manifest"])+'</code></p>'
+        body += ('<p><a href="frames.csv">360 khung</a> · <a href="metrics.csv">Chỉ số</a>'
+                 ' · <a href="batch_entry.json">Mục chọn cho batch</a></p>')
+        body += table(data["frame_metrics"], dict(metric="Chỉ số", value="Giá trị", unit="Đơn vị",
+                                                   samples="Số mẫu", reason="Ghi chú"))
+        if run["mode"] == "profile":
+            body += ('<p>CPU gửi lệnh và GPU thực thi có thể chồng lấn. Đọc từng cột riêng.'
+                     ' Timestamp thiếu được bỏ trống và loại khỏi số mẫu của công đoạn đó.</p>')
+        if run["mode"] == "workload":
+            body += ('<p>P là số tia thực, M là số cầu. sphere_tests đếm ứng viên được xét.'
+                     ' RHS gồm cả bước lỗi dở dang. budget đếm tia hết ngân sách.</p>')
+        body += '<p>DP5 bước cố định để trống atol, rtol, h_min và h_max.</p>'
+    section("Đo tay toàn khung · B2/A", body)
+    if "frame_groups" in data:
+        groups = [dict(g, group=g["conditions"][:12]) for g in data["frame_groups"]]
+        body = table(groups, dict(group="Điều kiện", scene="Cảnh", runs="Lượt", metric="Chỉ số",
+                                  unit="Đơn vị", median="Trung vị", minimum="Min", maximum="Max",
+                                  status="Trạng thái"))
+        if groups:
+            body += '<p><a href="groups.csv">Thống kê nhóm</a></p>'
+        else:
+            body += '<p>CHƯA ĐO – chờ người dùng thực hiện trên Windows với timing đã xác minh.</p>'
+        body += ('<p>Cần ít nhất 5 lượt timing hợp lệ cùng điều kiện. Mỗi lượt có trọng số bằng nhau.'
+                 ' Cảnh camera chỉ mô tả tương tác, không dùng để tính speedup theo cặp.</p>')
+        section("Thống kê giữa các lượt timing", body)
+
+
 def html(data):
     m = data["manifest"]
     parts = ['<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">',
@@ -134,11 +177,14 @@ def html(data):
         parts.append(f'<section><h2><span>{idx:02}</span>{title}</h2>{body}</section>')
     if m["command"] == "initial":
         initial_sections(data, section)
+    if "frame_runs" in data:
+        frame_sections(data, section)
     if "batch" in data:
         body = table(data["batch"], dict(session_id="Phiên", case="Nhóm", samples="Số mẫu",
                      metric="Chỉ số", value="Giá trị", status="Phép kiểm", reason="Ghi chú"))
-        body += ('<p>XYZ theo rₛ shader. Kết quả vật lý xét đồng thời các tiêu chí trong báo cáo con.'
-                 ' Dấu gạch ngang chỉ số đo chưa có ngưỡng riêng.</p>')
+        if any(row["command"] != "frame" for row in data["batch"]):
+            body += ('<p>XYZ theo rₛ shader. Kết quả vật lý xét đồng thời các tiêu chí trong báo cáo con.'
+                     ' Dấu gạch ngang chỉ số đo chưa có ngưỡng riêng.</p>')
         body += '<p><a href="batch.csv">CSV</a> · <a href="manifest.json">Manifest</a></p>'
         for link in dict.fromkeys(r["report"] for r in data["batch"]):
             body += '<p><a href="'+escape(link)+'">'+escape(link)+'</a></p>'
@@ -228,7 +274,7 @@ def html(data):
                           grid_reason="Lỗi lưới", S_frame="S frame", frame_reason="Lỗi khung"))
             body += "<p>Thời gian dưới sàn và khung có UBO thiếu chỉ dùng chẩn đoán. Dấu gạch ngang chỉ tỷ số bị khóa.</p>"
         section("Hiệu năng B0 và B1", body)
-    elif "batch" not in data:
+    elif "batch" not in data and m["command"] != "frame":
         section("Phạm vi kết quả", "<p>Hiệu năng · CHƯA ĐO trong báo cáo này. Không có kết luận về FPS hay hệ số tăng tốc.</p>")
     if data["issues"]:
         section("Lưu ý", "".join("<p>"+escape(x)+"</p>" for x in data["issues"]))

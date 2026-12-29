@@ -60,12 +60,11 @@ bool collect(int through, int readFrame) {
     return done;
 }
 
-void finishQueries(int count) {
+void writeQueries(int count, std::ostream& file) {
     auto limit = Timer::now() + std::chrono::seconds(2);
     while (Timer::now() < limit && !collect(count - 1, count))
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
 
-    std::ofstream file(out / "queries.csv");
     file << "frame,stage,start_ns,stop_ns,elapsed_ns,available,read_frame,reason\n";
     const char* stages[] = {"grid", "compute", "quad"};
     for (int i = 0; i < 3 * count; ++i) {
@@ -82,5 +81,10 @@ void finishQueries(int count) {
     for (auto& q : queries) glDeleteQueries(2, q.names);
     info << "counter_bits=" << counterBits << '\n';
     check(file.good(), "queries.csv");
+}
+
+void finishQueries(int count) {
+    std::ofstream file(out / "queries.csv");
+    writeQueries(count, file);
 }
 } // namespace b1bench

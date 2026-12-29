@@ -57,6 +57,7 @@ if ($LASTEXITCODE) { throw 'reference' }
 
 - [Thu và phân tích B0](src/blackhole-evaluation/README.md#initial) tại λ = 0: kiểm tra điều kiện null và so cùng tia vật lý ngay sau `initRay()`. Không đo sai số tích lũy.
 - [Benchmark B0/B1](docs/benckmark/B1_performance_validation.md#9-quy-trình-powershell): kiểm lưới, ma trận và ảnh. Chỉ công bố tốc độ theo từng phạm vi đủ điều kiện. Đầu ra khớp không chứng minh nghiệm đúng.
+- [Đo tay toàn khung B2/A và giao thức cho B3](docs/benckmark/HUONG_DAN_DO_TAY_B2_B3.md) hướng dẫn chuẩn bị một phiên, dùng F8/F9 trong `BlackHole3D`, xem CSV, HTML và tổng hợp các lượt tự chọn. **CHƯA ĐO – chờ người dùng thực hiện trên Windows**.
 - [Trace Euler B0](src/blackhole-evaluation/README.md#euler) lưu bước 0 và từng bước GPU. Trên 83 mốc λ, `euler` so với DOP853 giải RHS lịch sử và với R0. [Đợt đo](src/blackhole-evaluation/README.md#batch) chỉ tổng hợp phiên có raw đã xác minh.
 - [B2](src/blackhole-evaluation/README.md#b2) kiểm 83 mốc GPU và năm ca sự kiện ở mỗi mức bước. `b2_lock.json` ghi h sau khi cả hai mức đạt. Timing và các cấu hình B–F chưa được đánh giá ở đây.
 - CLI không đối số chỉ in trợ giúp. `compare --test-only` thử bộ đọc B2/B3 bằng CSV rời. `demo` minh họa bằng hồ sơ lịch sử và nghiệm CPU.

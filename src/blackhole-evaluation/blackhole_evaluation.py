@@ -3,6 +3,7 @@ import argparse
 import csv
 from datetime import datetime, timezone
 import platform
+import subprocess
 import sys
 
 from core import grid, provenance, report, timing
@@ -16,6 +17,7 @@ SCOPES = {
     "initial": "B0 · λ = 0 sau initRay, trước Euler. Không đo sai số tích lũy hay tốc độ.",
     "euler": "B0 · Forward Euler trên ba tia chỉ định. Tách sai lệch tích phân và sai lệch so với R0.",
     "b2": "B2 · Corrected Fixed-step DP5 trên GPU. Cấu hình A (000), hai mức h, ba tia chuẩn và năm ca sự kiện.",
+    "frame": "B2/A (000) · Một lượt toàn khung thủ công. Chỉ timing đã xác minh dùng cho kết luận tốc độ.",
     "batch": "Đợt đo đã chọn. Mỗi phiên chỉ dùng một lần, kiểm lại từ raw.",
     "benchmark": "Dữ liệu B0/B1 nhập từ một thí nghiệm riêng.",
     "compare": "Kiểm tra ba đoạn quỹ đạo cơ sở từ CSV. Chưa đánh giá giao điểm hoặc toàn ảnh."
@@ -25,10 +27,10 @@ SCOPES = {
 def parse_args():
     parser = argparse.ArgumentParser(prog="blackhole-evaluation", description=__doc__)
     parser.add_argument("command", nargs="?", choices=SCOPES)
-    parser.add_argument("--experiment", help="benchmark, initial, euler, b2 • đường dẫn tới experiment.json")
+    parser.add_argument("--experiment", help="benchmark, initial, euler, b2, frame • đường dẫn tới experiment.json")
     parser.add_argument("--batch", help="Danh sách phiên và SHA-256 của index.json trong inputs/")
     parser.add_argument("--test-only", action="store_true", help="Chỉ thử bộ đọc, loại khỏi đợt đo")
-    parser.add_argument("--variant", choices=("B0", "B2", "B3"), help="initial/euler B0, b2 B2, compare B2 hoặc B3")
+    parser.add_argument("--variant", choices=("B0", "B2", "B3"), help="initial/euler B0, b2/frame B2, compare B2 hoặc B3")
     parser.add_argument("--csv", help="compare • tệp mốc chung")
     parser.add_argument("--out", help="Thư mục mới trong results/, ví dụ results/lan-01")
     a = parser.parse_args()
@@ -36,14 +38,14 @@ def parse_args():
         parser.print_help()
         parser.exit()
     if (a.command in provenance.VARIANTS) != bool(a.experiment):
-        parser.error("Chỉ benchmark, initial, euler và b2 dùng và cần --experiment")
+        parser.error("Chỉ benchmark, initial, euler, b2 và frame dùng và cần --experiment")
     if a.command == "batch" and not a.batch:
         parser.error("batch cần --batch inputs/<tệp>.json")
     if a.batch and (a.test_only or a.command not in (*provenance.VARIANTS, "batch")):
         parser.error("Đợt đo chỉ dùng dữ liệu có hồ sơ gốc")
     if a.test_only and a.command not in ("initial", "compare", "benchmark"):
         parser.error("Không có đường đọc fixture cho lệnh này")
-    if a.command in ("initial", "euler", "b2"):
+    if a.command in ("initial", "euler", "b2", "frame"):
         variant = provenance.VARIANTS[a.command]
         if a.variant != variant or a.csv:
             parser.error(f"{a.command} cần --variant {variant} và không dùng --csv")
@@ -51,13 +53,15 @@ def parse_args():
         if a.variant not in ("B2", "B3") or not a.csv or not a.test_only:
             parser.error("CSV rời chỉ dùng cho compare --test-only --variant B2 hoặc B3 --csv <tệp>")
     elif a.variant or a.csv:
-        parser.error("Chỉ initial, euler, b2 và compare dùng --variant. Chỉ compare dùng --csv")
+        parser.error("Chỉ initial, euler, b2, frame và compare dùng --variant. Chỉ compare dùng --csv")
     return a
 
 
 def execute(a, out, data):
     m = data["manifest"]
     def input_path(name, base=None):
+        if a.command in ("frame", "batch"):
+            provenance.frame_adapter().safe_path((base or ROOT)/name)
         return local(name, base)
 
     def track(path):
@@ -75,6 +79,10 @@ def execute(a, out, data):
             batch = provenance.select(path)
     if a.command == "batch":
         return evaluate_batch(a, batch, out, data)
+    if a.command == "frame":
+        from core import frame
+        track(frame.b2.SPEC_FILE)
+        return frame.evaluate(track(input_path(a.experiment)), track, data, out, batch)
     passed = True
     if a.command in ("cpu", "demo", "benchmark"):
         if a.command == "benchmark":
@@ -161,6 +169,7 @@ def execute(a, out, data):
 
 def evaluate_batch(args, batch, out, data):
     records = []
+    frame_runs = []
     passed = True
     for entry in batch["sessions"]:
         kind, session, analysis = (entry[k] for k in ("command", "session_id", "analysis_id"))
@@ -184,7 +193,14 @@ def evaluate_batch(args, batch, out, data):
                         capture_id=raw.get("capture_id", source.get("validation_id")),
                         config_sha256=raw.get("build_id", source.get("config_sha256")),
                         report=(target/"dashboard.html").relative_to(out).as_posix(), reason="")
-            if kind == "b2":
+            if kind == "frame":
+                run = dict(report_data["frame_runs"][0], report=info["report"])
+                frame_runs.append(run)
+                for metric in report_data["frame_metrics"]:
+                    records.append(dict(info, scene=run["scene"], case=run["mode"], samples=metric["samples"],
+                                        metric=metric["metric"]+" ("+metric["unit"]+")", value=metric["value"],
+                                        reason=metric["reason"] or run["reason"], passed=None, status=run["status"]))
+            elif kind == "b2":
                 for group in report_data["b2"]["groups"]:
                     records.append(dict(info, case=group["case"], samples=group["checkpoints"],
                                         metric=f"max_xyz (h={group['h']})", value=group["max_xyz"],
@@ -220,10 +236,19 @@ def evaluate_batch(args, batch, out, data):
                                         value=metric["median"], passed=metric["median"] is not None,
                                         reason="" if metric["median"] is not None else metric["status"]))
     for row in records:
+        if row["command"] == "frame":
+            continue
         if row["passed"] is None:
             row["status"] = "CHƯA ĐO" if row["value"] is None else "—"
         else:
             row["status"] = "ĐẠT" if row["passed"] else "KHÔNG ĐẠT"
+    if frame_runs:
+        from core import frame
+        data.update(frame_runs=frame_runs, frame_groups=frame.groups(frame_runs))
+        # Non-timing modes have no frame statistics, even in a mixed batch.
+        columns = dict.fromkeys(key for run in frame_runs for key in run)
+        write_csv(out/"summary.csv", [columns | run for run in frame_runs])
+        write_csv(out/"groups.csv", data["frame_groups"])
     data["manifest"].update(batch_id=batch["batch_id"], verified=True)
     data["batch"] = records
     write_csv(out/"batch.csv", records)
@@ -245,7 +270,8 @@ def run_report(a, out):
     try:
         data["passed"] = execute(a, out, data)
         code = 0 if data["passed"] else 1
-    except (ValueError, TypeError, KeyError, IndexError, OSError, ArithmeticError, ImportError, AttributeError, csv.Error) as exc:
+    except (ValueError, TypeError, KeyError, IndexError, OSError, ArithmeticError, ImportError,
+            AttributeError, csv.Error, subprocess.SubprocessError) as exc:
         m["verified"] = False
         msg = str(exc)
         if isinstance(exc, ImportError):
@@ -254,6 +280,13 @@ def run_report(a, out):
         data["passed"] = False
         code = 2
     data["status"] = ["ĐẠT", "KHÔNG ĐẠT", "KHÔNG HỢP LỆ"][code]
+    if a.command == "frame":
+        if code == 0:
+            data["status"] = data["frame_runs"][0]["status"]
+        elif code == 2:
+            write_csv(out/"summary.csv", [dict(status=data["status"], reason=" · ".join(data["issues"]))])
+    if a.command == "batch" and code == 0 and data.get("frame_runs"):
+        data["status"] = "HỒ SƠ HỢP LỆ"
     write_json(out/"manifest.json", m)
     write_json(out/"dashboard.json", data)
     (out/"dashboard.html").write_text(report.html(data), encoding="utf-8")
@@ -268,7 +301,10 @@ def main():
     a = parse_args()
     now = datetime.now(timezone.utc)
     category = "fixtures/" if a.test_only else ("examples/" if a.command in ("demo", "cpu") else "")
-    out = local(a.out or f"results/{category}{a.command}-{now:%Y%m%d-%H%M%S-%f}")
+    destination = a.out or f"results/{category}{a.command}-{now:%Y%m%d-%H%M%S-%f}"
+    if a.command in ("frame", "batch"):
+        provenance.frame_adapter().safe_path(ROOT/destination)
+    out = local(destination)
     require(out != ROOT/"results" and out.is_relative_to(ROOT/"results"), "Dùng --out results/tên-mới")
     require(out.is_relative_to(ROOT/"results/fixtures") == a.test_only,
             "Dùng results/fixtures/<tên-mới> riêng cho --test-only")

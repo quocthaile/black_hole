@@ -18,13 +18,14 @@ Xem [kiến trúc, công thức](THIET_KE.md), [schema, đơn vị, ví dụ](DU
 | `euler --variant B0` | Phiên riêng của `B0_euler` | Sai lệch tích phân theo RHS lịch sử và sai lệch toàn mô hình theo R0 | [Collector](../../benchmarks/b1/euler/capture.hpp), [phân tích](core/euler.py), [test](tests/test_euler.py) |
 | `batch --batch` | Danh sách phiên chỉ định, ID phân tích, SHA checkout và hash index | Kiểm lại raw và tổng hợp từng phép đo một lần | [Kiểm nguồn](core/provenance.py) |
 | `b2 --variant B2` | `BlackHole3D` cấu hình A, trace theo bước ở h và h/2 | Sai số tại 83 mốc, giao đầu trên năm ca riêng và điều kiện khóa h | [Collector](../../benchmarks/b1/b2_capture.py), [bộ đọc](core/b2.py), [kiểm thử](tests/test_b2.py) |
+| `frame --variant B2` | Phiên đo tay F8/F9 trên `BlackHole3D` Release | Timing toàn khung, profile CPU/GPU hoặc workload theo lượt riêng | [Hướng dẫn đo tay và batch](../../docs/benckmark/HUONG_DAN_DO_TAY_B2_B3.md) · [bộ đọc](core/frame.py) |
 | `compare --test-only` | CSV B2 hoặc B3, 8 biến tại 83 mốc λ | Thử bộ đọc XYZ, góc, trạng thái và bất biến | [Fixture](tests/test_evaluation.py). Chưa tích hợp B3 |
 
 ## Cài đặt và chạy độc lập
 
 Từ gốc repo. `cpu`, `benchmark`, generator và runner thu chỉ cần thư viện chuẩn Python ≥ 3.10.
-Các lệnh còn lại, kể cả `initial-analyze` và test công cụ, dùng NumPy/SciPy. Dùng Python 3.12 cho bản ghim sau đây.
-Không cần CMake, Windows hay GPU cho phần Python độc lập. Trên Linux có thể dùng `python3.12 -m venv` và kích hoạt qua `bin/activate`.
+`frame` và batch có mục `frame` dùng Windows CNG để kiểm chữ ký ngoại tuyến. Các lệnh tính nghiệm, kể cả `initial-analyze` và test công cụ, dùng NumPy/SciPy. Dùng Python 3.12 cho bản ghim sau đây.
+Các phép tính Python độc lập không cần CMake hay GPU. Trên Linux có thể dùng `python3.12 -m venv` và kích hoạt qua `bin/activate`.
 
 ```powershell
 $ErrorActionPreference = 'Stop'
@@ -182,7 +183,7 @@ if ($LASTEXITCODE -notin 0,1) { throw 'Kiểm tra dashboard.json và hồ sơ g�
 Import-Csv -LiteralPath "$tool/results/$batchId/batch.csv"
 ```
 
-`batch` đọc lại raw, tái tính từng báo cáo con và xuất CSV/HTML kèm đường dẫn tới từng phiên. Nếu phát hiện phiên trùng, sai nguồn, sai SHA hoặc thiếu mẫu bắt buộc, CLI trả 2 và không xuất bảng tổng hợp. Có thể truyền cùng `--batch` cho `initial`, `euler`, `b2` hoặc `benchmark` để kiểm tra tư cách thành viên của một hồ sơ. Khi bỏ `--batch`, các lệnh này chỉ chấm riêng phiên được chỉ định.
+`batch` đọc lại raw, tái tính từng báo cáo con và xuất CSV/HTML kèm đường dẫn tới từng phiên. Nếu phát hiện phiên trùng, sai nguồn, sai SHA hoặc thiếu mẫu bắt buộc, CLI trả 2 và không xuất bảng tổng hợp. Có thể truyền cùng `--batch` cho `initial`, `euler`, `b2`, `frame` hoặc `benchmark` để kiểm tra tư cách thành viên của một hồ sơ. Khi bỏ `--batch`, các lệnh này chỉ chấm riêng phiên được chỉ định.
 
 ## Benchmark và checkpoint
 
