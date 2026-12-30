@@ -76,8 +76,13 @@ class AdaptiveEdges(unittest.TestCase):
         with TemporaryDirectory(prefix="FIXTURE-") as directory:
             folder = Path(directory)
             (folder / "cases.txt").write_text(cases, encoding="ascii")
-            result = subprocess.run([exe, "--config", config, "--trace", folder, "FIXTURE"],
-                                    cwd=exe.parent, capture_output=True, timeout=90, check=False)
+            result = subprocess.run(
+                [exe, "--config", config, "--trace", folder, "FIXTURE"],
+                cwd=exe.parent,
+                capture_output=True,
+                timeout=90,
+                check=False,
+            )
             self.assertEqual(result.returncode, 0, result.stderr)
             steps = read_csv(folder / "steps.csv")
             trials = read_csv(folder / "attempts.csv")
@@ -90,7 +95,7 @@ class AdaptiveEdges(unittest.TestCase):
     def test_first_event_at_origin_tangent_tie_and_same_step_escape(self):
         # The final sphere is hit at lambda .004, before escape at .01.
         # Both events are in one accepted step for each solver.
-        for normal, early, h in (("A", "C", 1/32), ("B", "D", 1/4)):
+        for normal, early, h in (("A", "C", 1 / 32), ("B", "D", 1 / 4)):
             cases = (f"inside {h} 1 5 0 0 1 0 0 0 0 1 5 0 0 .01\n"
                      f"tangent {h} 1 5 0 0 1 0 0 0 0 1 5.045 .01 0 .01\n"
                      f"tie {h} 1 5 0 0 1 0 0 0 0 2 5.05 0 0 .01 5.05 0 0 .01\n"
@@ -100,7 +105,12 @@ class AdaptiveEdges(unittest.TestCase):
             self.assertEqual(len(stopped["inside"]), 1)
             self.assertEqual(stopped["inside"][0]["rhs"], "0")
             self.assertEqual(full["before"][-1]["reason"], "escape")
-            for name, event_at in (("inside", 0), ("tangent", .045), ("tie", .04), ("before", .004)):
+            for name, event_at in (
+                ("inside", 0),
+                ("tangent", .045),
+                ("tie", .04),
+                ("before", .004),
+            ):
                 with self.subTest(config=early, case=name):
                     last = stopped[name][-1]
                     self.assertEqual((last["event"], last["reason"], last["object"]),
@@ -120,7 +130,9 @@ class AdaptiveEdges(unittest.TestCase):
             self.assertEqual(steps[name][-1]["event"], expected)
             self.assertEqual(trials[name][0]["reason"], "horizon")
             self.assertTrue(0 < int(trials[name][0]["rhs"]) < 7)
-            for previous, current, trial in zip(steps[name][:-1], steps[name][1:], trials[name], strict=True):
+            for previous, current, trial in zip(
+                steps[name][:-1], steps[name][1:], trials[name], strict=True
+            ):
                 self.assertEqual(int(current["rhs"]), int(previous["rhs"]) + int(trial["rhs"]))
                 if trial["accepted"] == "0":
                     for key in ["lambda", *STATE, "accepted", "sphere_tests", *CONTACT]:
@@ -153,7 +165,7 @@ class AdaptiveEdges(unittest.TestCase):
         self.assertEqual(float(trials["constant"][0]["error"]), 0)
         self.assertEqual(float(trials["constant"][1]["h"]), .125)
         last = steps["short"][-1]
-        self.assertTrue(0 < float(last["h"]) < 1/65536)
+        self.assertTrue(0 < float(last["h"]) < 1 / 65536)
         self.assertEqual((last["lambda"], last["reason"]), (last["target"], "end"))
 
     def test_terminal_errors_and_budget(self):
@@ -166,7 +178,7 @@ class AdaptiveEdges(unittest.TestCase):
             "budget .25 5000 3000 0 0 -1 0 0 0 0 0\n"))
         self.assertEqual(steps["overflow"][0]["reason"], "nonfinite")
         self.assertEqual(steps["minimum"][-1]["reason"], "step_underflow")
-        self.assertEqual(float(steps["minimum"][-1]["h"]), 1/65536)
+        self.assertEqual(float(steps["minimum"][-1]["h"]), 1 / 65536)
         self.assertEqual(trials["minimum"][-1]["accepted"], "0")
         self.assertEqual(steps["stagnant"][-1]["reason"], "no_progress")
         self.assertEqual(trials["stagnant"][-1]["rhs"], "0")

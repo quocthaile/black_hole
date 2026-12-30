@@ -36,3 +36,66 @@ tab_width = 4
 indent_style = space
 indent_size = 4
 tab_width = 4
+
+# Python evaluation
+[src/blackhole-evaluation/blackhole_evaluation.py]
+indent_style = space
+indent_size = 4
+tab_width = 4
+
+[src/blackhole-evaluation/core/*.py]
+indent_style = space
+indent_size = 4
+tab_width = 4
+
+[src/blackhole-evaluation/tests/*.py]
+indent_style = space
+indent_size = 4
+tab_width = 4
+
+# CMake
+[/CMakeLists.txt]
+indent_style = space
+indent_size = 4
+tab_width = 4
+
+[benchmarks/b1/targets.cmake]
+indent_style = space
+indent_size = 4
+tab_width = 4
+
+# Hand-maintained JSON configuration
+[src/blackhole-evaluation/configs/af.json]
+indent_style = space
+indent_size = 4
+tab_width = 4
+
+[src/blackhole-evaluation/configs/b2.json]
+indent_style = space
+indent_size = 4
+tab_width = 4
+
+[src/blackhole-evaluation/configs/protocol.json]
+indent_style = space
+indent_size = 4
+tab_width = 4
+
+[src/blackhole-evaluation/configs/rays.json]
+indent_style = space
+indent_size = 4
+tab_width = 4
+
+[benchmarks/b1/protocol.json]
+indent_style = space
+indent_size = 4
+tab_width = 4
+
+[/CMakePresets.json]
+indent_style = space
+indent_size = 4
+tab_width = 4
+
+[/vcpkg.json]
+indent_style = space
+indent_size = 4
+tab_width = 4

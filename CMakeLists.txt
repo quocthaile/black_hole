@@ -13,7 +13,13 @@ find_package(glm CONFIG REQUIRED)
 
 function(add_black_hole_executable target source)
     add_executable(${target} ${source})
-    target_link_libraries(${target} PRIVATE OpenGL::GL GLEW::GLEW glfw glm::glm)
+    target_link_libraries(${target}
+        PRIVATE
+            OpenGL::GL
+            GLEW::GLEW
+            glfw
+            glm::glm
+    )
 
     if(MSVC)
         target_compile_options(${target} PRIVATE /utf-8)
@@ -55,46 +61,80 @@ add_black_hole_shaders(BlackHole3D_cpu_hotpath src/cpu_hotpath)
 function(add_dp5_target target host shader_dir)
     add_black_hole_executable(${target} ${host})
     add_black_hole_shaders(${target} ${shader_dir})
+
     if(target STREQUAL "BlackHole3D")
         # Only development consumes the A-F matrix. Keep the snapshot's inputs independent.
         set(af_spec "src/blackhole-evaluation/configs/af.json")
         set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${af_spec}")
         file(READ "${af_spec}" af_json)
+
         foreach(label IN ITEMS A B C D E F)
             string(JSON bits GET "${af_json}" flags "${label}")
             string(APPEND af_rows "    {\"${label}\", \"${bits}\"},\n")
         endforeach()
-        foreach(key IN ITEMS atol rtol h_min h_max minFactor maxFactor safety maxAttempts
-                             parameter_version lod_policy image_frames)
+
+        foreach(key IN ITEMS
+            atol rtol
+            h_min h_max
+            minFactor maxFactor safety maxAttempts
+            parameter_version lod_policy image_frames
+        )
             string(JSON ${key} GET "${af_json}" "${key}")
         endforeach()
+
+        # The template expects comma-separated frame indices, not a JSON array.
         string(REGEX REPLACE "[^-0-9,]" "" image_frames "${image_frames}")
         configure_file(src/af_settings.hpp.in generated/af_settings.hpp @ONLY)
         target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
         target_compile_definitions(${target} PRIVATE BLACK_HOLE_AF)
     endif()
+
     target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/b1")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${host}")
     file(SHA256 "${CMAKE_CURRENT_SOURCE_DIR}/${host}" host_hash)
-    target_compile_definitions(${target} PRIVATE BLACK_HOLE_TARGET="${target}"
-        BLACK_HOLE_HOST_SHA256="${host_hash}" BLACK_HOLE_CONFIG="$<CONFIG>")
+    target_compile_definitions(${target}
+        PRIVATE
+            BLACK_HOLE_TARGET="${target}"
+            BLACK_HOLE_HOST_SHA256="${host_hash}"
+            BLACK_HOLE_CONFIG="$<CONFIG>"
+    )
+
+    # Only the Windows/MSVC collector uses the signed frame protocol.
     if(NOT (MSVC AND WIN32))
         return()
     endif()
 
-    # Mirror b2_build.py: target, then one sorted path:digest per line.
-    # Even byte-identical hosts must not accept each other's session tickets.
-    file(GLOB frame_headers CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}"
-        "benchmarks/b1/frame/*.hpp")
-    set(frame_inputs ${frame_headers} ${host} CMakeLists.txt
-        benchmarks/b1/startup.hpp benchmarks/b1/preflight.hpp benchmarks/b1/gpu.hpp
-        benchmarks/b1/protocol.json src/blackhole-evaluation/configs/protocol.json
+    file(GLOB frame_headers
+        CONFIGURE_DEPENDS
+        RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}"
+        "benchmarks/b1/frame/*.hpp"
+    )
+    set(frame_inputs
+        ${frame_headers}
+        ${host}
+        CMakeLists.txt
+        benchmarks/b1/startup.hpp
+        benchmarks/b1/preflight.hpp
+        benchmarks/b1/gpu.hpp
+        benchmarks/b1/protocol.json
+        src/blackhole-evaluation/configs/protocol.json
         src/blackhole-evaluation/configs/b2.json
-        ${shader_dir}/geodesic.comp ${shader_dir}/grid.vert ${shader_dir}/grid.frag)
+        ${shader_dir}/geodesic.comp
+        ${shader_dir}/grid.vert
+        ${shader_dir}/grid.frag
+    )
     if(target STREQUAL "BlackHole3D")
-        list(APPEND frame_inputs ${af_spec} src/af_settings.hpp.in
-            src/blackhole-evaluation/configs/rays.json CMakePresets.json vcpkg.json)
+        list(APPEND frame_inputs
+            ${af_spec}
+            src/af_settings.hpp.in
+            src/blackhole-evaluation/configs/rays.json
+            CMakePresets.json
+            vcpkg.json
+        )
     endif()
+
+    # Match b2_build.py and af_build.py: target, then sorted path:digest lines, including final LF.
+    # Even byte-identical hosts must not accept each other's session tickets.
     list(SORT frame_inputs)
     set(frame_hashes "${target}\n")
     foreach(source IN LISTS frame_inputs)
@@ -103,15 +143,22 @@ function(add_dp5_target target host shader_dir)
         string(APPEND frame_hashes "${source}:${hash}\n")
     endforeach()
     string(SHA256 frame_id "${frame_hashes}")
+
     file(READ "benchmarks/b1/protocol.json" protocol)
     string(JSON calibration GET "${protocol}" calibration_samples)
-    target_compile_definitions(${target} PRIVATE BLACK_HOLE_FRAME_ID="${frame_id}"
-        BLACK_HOLE_REPO="${CMAKE_CURRENT_SOURCE_DIR}" B1_CALIBRATION=${calibration} NOMINMAX)
+    target_compile_definitions(${target}
+        PRIVATE
+            BLACK_HOLE_FRAME_ID="${frame_id}"
+            BLACK_HOLE_REPO="${CMAKE_CURRENT_SOURCE_DIR}"
+            B1_CALIBRATION=${calibration}
+            NOMINMAX
+    )
     target_link_libraries(${target} PRIVATE bcrypt)
 endfunction()
 
 add_dp5_target(BlackHole3D_fixed_step_dp5 src/fixed_step_dp5/black_hole.cpp src/fixed_step_dp5)
 target_compile_definitions(BlackHole3D_fixed_step_dp5 PRIVATE BLACK_HOLE_VARIANT="B2")
+
 # Keep this as the startup target. A-F run in the same executable.
 add_dp5_target(BlackHole3D src/black_hole.cpp shaders)
 target_compile_definitions(BlackHole3D PRIVATE BLACK_HOLE_VARIANT="development")

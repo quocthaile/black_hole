@@ -1,12 +1,18 @@
 {
-  "schema_version": "b1-v1",
-  "snapshot_sha": "f5fef575128729595c6e8fa7d01d06db9240570c",
-  "blobs": {
-    "B0": "926ac7c0cf6a9eb628ec27f29e000cec289a5c82",
-    "B1": "18c4127aff811c9a687dad456a9fcdf8ce00102b"
-  },
-  "scenes": {"static": 0, "camera": null, "mass10": 1, "mass50": 5, "mass100": 10},
-  "pairs": 6,
-  "pause_seconds": 5,
-  "calibration_samples": 10000
+    "schema_version": "b1-v1",
+    "snapshot_sha": "f5fef575128729595c6e8fa7d01d06db9240570c",
+    "blobs": {
+        "B0": "926ac7c0cf6a9eb628ec27f29e000cec289a5c82",
+        "B1": "18c4127aff811c9a687dad456a9fcdf8ce00102b"
+    },
+    "scenes": {
+        "static": 0,
+        "camera": null,
+        "mass10": 1,
+        "mass50": 5,
+        "mass100": 10
+    },
+    "pairs": 6,
+    "pause_seconds": 5,
+    "calibration_samples": 10000
 }

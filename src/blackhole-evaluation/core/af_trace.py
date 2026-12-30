@@ -1,7 +1,8 @@
-"""Validate GPU trials and score common affine checkpoints without creating a B2 lock.
+"""Validate GPU trials at common affine checkpoints.
 
-Inputs: steps.csv, attempts.csv, checked ray/config files. Output: checkpoint,
-error, solver, event and convergence CSVs. Example via the adapter:
+Read steps.csv, attempts.csv and checked ray and solver settings.
+Write checkpoint, error, solver, event and convergence CSVs without
+creating a B2 lock. Example via the adapter:
 python benchmarks/b1/run.py af-analyze --session benchmarks/results/b --analysis-id check
 """
 from itertools import groupby
@@ -29,7 +30,32 @@ def inputs(rays, settings):
 
 
 def proposal(h, error, retry, settings):
-    """Replay the scalar DP5(4) controller independently of GPU state updates."""
+    """Replay the DP5(4) step controller, not the trajectory.
+
+    Parameters
+    ----------
+    h : float
+        Actual trial length in normalized affine parameter, after
+        clipping to the next checkpoint.
+    error : float or None
+        Scaled RMS error over the eight state components. A stage
+        or geometry failure uses None to force the minimum factor.
+    retry : bool
+        Whether this trial followed a rejection at the same lambda.
+    settings : dict
+        Safety factor, growth limits and bounds on the next step.
+
+    Returns
+    -------
+    float
+        Next proposal before clipping to the checkpoint grid.
+
+    Notes
+    -----
+    The embedded difference scales as h**5, hence the exponent
+    -1/5. Zero error selects maximum growth, but a retry cannot
+    increase the factor above one.
+    """
     if error is None:
         factor = settings["minFactor"]
     elif error == 0:
@@ -43,10 +69,42 @@ def proposal(h, error, retry, settings):
 
 
 def check_trial(row, previous, trial, index, adaptive, spheres):
-    """Reject inconsistent evidence even when its final position looks correct."""
+    """Check one attempt against consecutive cumulative trace rows.
+
+    Parameters
+    ----------
+    row, previous : dict
+        Current and preceding rows of steps.csv in the same case.
+    trial : dict
+        Per-attempt decision, error and actual RHS count.
+    index : int
+        One-based attempt number within this case and level.
+    adaptive : bool
+        Use seven-stage DP5(4) rules instead of fixed DP5.
+    spheres : int
+        Number of sphere tests charged to an accepted segment.
+
+    Returns
+    -------
+    accepted : bool
+        Whether the trial advanced lambda in binary32.
+    error : float or None
+        Recorded error estimate, or None for a blank field.
+
+    Raises
+    ------
+    ValueError
+        If the streams disagree or a rejected trial changes the
+        committed state, first contact or sphere-test count.
+    """
     h = number(row["h"])
-    require(trial["case"] == row["case"] and int(trial["attempt"]) == index
-            and number(trial["h"]) == h and trial["accepted"] in ("0", "1"), "AF_ATTEMPT")
+    require(
+        trial["case"] == row["case"]
+        and int(trial["attempt"]) == index
+        and number(trial["h"]) == h
+        and trial["accepted"] in ("0", "1"),
+        "AF_ATTEMPT",
+    )
     accepted = trial["accepted"] == "1"
     rhs = int(trial["rhs"])
     error = number(trial["error"]) if trial["error"] != "" else None
@@ -65,17 +123,25 @@ def check_trial(row, previous, trial, index, adaptive, spheres):
         if reason == "error_too_large":
             require(error is not None and error > 1 and rhs == 7 and stage == 0, "AF_ERROR")
         else:
-            require(reason in ("horizon", "pole", "nonfinite", "angular_step", "no_progress")
-                    and (error is None or error >= 0), "AF_STAGE_ERROR")
+            require(
+                reason in ("horizon", "pole", "nonfinite", "angular_step", "no_progress")
+                and (error is None or error >= 0),
+                "AF_STAGE_ERROR",
+            )
             if reason == "no_progress":
                 lam = number(previous["lambda"])
-                require(stage == 0 and rhs == 0 and error is None and fp32(lam + h) == lam,
-                        "AF_NO_PROGRESS")
+                require(
+                    stage == 0
+                    and rhs == 0
+                    and error is None
+                    and fp32(lam + h) == lam,
+                    "AF_NO_PROGRESS",
+                )
             elif reason == "angular_step":
                 require(stage == 7 and rhs == 7 and error is not None, "AF_ANGULAR_STEP")
             else:
-                # Singular coordinates fail before entering the RHS. Only a
-                # nonfinite slope or norm can fail after the call was counted.
+                # Singular coordinates fail before the RHS call.
+                # A nonfinite slope or norm may fail after it.
                 expected = (stage - 1, stage) if reason == "nonfinite" else (stage - 1,)
                 require(1 <= stage <= 7 and rhs in expected and error is None, "AF_PARTIAL_RHS")
         for key in ("lambda", *b2.STATE, *b2.CONTACT):
@@ -87,14 +153,18 @@ def check_trial(row, previous, trial, index, adaptive, spheres):
 
 
 def check_contact(row, previous, count):
+    """Validate the first hit and its persistence across attempts."""
     event = row["event"]
     index = int(row["object"])
     at = number(row["event_lambda"])
     rgba = [number(row[key]) for key in b2.CONTACT[3:]]
-    require(event in ("running", "capture", "escape", "disk", "object")
-            and (0 <= index < count if event == "object" else index == -1), "AF_EVENT")
+    require(
+        event in ("running", "capture", "escape", "disk", "object")
+        and (0 <= index < count if event == "object" else index == -1),
+        "AF_EVENT",
+    )
     if event == "running":
-        require(at == -1 and rgba == [0]*4, "AF_EMPTY_EVENT")
+        require(at == -1 and rgba == [0] * 4, "AF_EMPTY_EVENT")
     if previous is not None and previous["event"] != "running":
         require(all(row[key] == previous[key] for key in b2.CONTACT), "AF_FIRST_EVENT_CHANGED")
     elif event != "running":
@@ -103,7 +173,28 @@ def check_contact(row, previous, count):
 
 
 def check_trace(rows, attempts, ray, initial_h, settings):
-    """Every row after launch describes one *attempt*, not necessarily a step."""
+    """Validate one GPU trace from launch to its stopping point.
+
+    Parameters
+    ----------
+    rows : list of dict
+        Initial state followed by one row per attempt, including
+        rejections. The eight state fields follow b2.STATE.
+    attempts : iterator of dict
+        Shared trial stream. The initial state consumes no trial.
+    ray : dict
+        End lambda, optional checkpoint count and scene geometry.
+    initial_h : float
+        Fixed step or initial adaptive proposal in normalized lambda.
+    settings : dict
+        Controller, step budgets and stopping rules for this capture.
+
+    Raises
+    ------
+    ValueError
+        If the trace violates the protocol, including a retry after
+        a terminal failure or a missing final stop.
+    """
     adaptive = settings["adaptiveEnabled"]
     spheres = len(ray.get("spheres", []))
     target = ray["end"]
@@ -113,36 +204,55 @@ def check_trace(rows, attempts, ray, initial_h, settings):
     retry = False
     require(1 <= len(rows) <= settings["maxAttempts"] + 1, "AF_ATTEMPT_BUDGET")
     for i, row in enumerate(rows):
-        previous = rows[i-1] if i else None
+        previous = rows[i - 1] if i else None
         h, lam = number(row["h"]), number(row["lambda"])
         state = [number(row[key]) for key in b2.STATE]
         require(number(row["target"]) == target and 0 <= lam <= target and h > 0, "AF_TARGET")
         require(state[1] > 1 and 0 < state[2] < math.pi and state[4] > 0, "AF_STATE")
         if i == 0:
-            require(h == initial_h and lam == 0 and int(row["stage"]) == 0
-                    and [int(row[key]) for key in COUNTERS] == [0, 0, 0, spheres], "AF_ORIGIN")
+            require(
+                h == initial_h
+                and lam == 0
+                and int(row["stage"]) == 0
+                and [int(row[key]) for key in COUNTERS] == [0, 0, 0, spheres],
+                "AF_ORIGIN",
+            )
         else:
+            # Clipping can leave less than h_min. That remainder
+            # must still pass the ordinary acceptance test.
             remaining = fp32(next_mark - number(previous["lambda"]))
             expected = min(next_h, remaining) if adaptive else initial_h
-            # Shader pow() and binary32 intermediates need not round like FP64.
-            require(math.isclose(h, expected, rel_tol=2e-5 if adaptive else 0)
-                    and h <= remaining, "AF_STEP_SIZE")
+            # GPU pow() and FP32 rounding can differ from FP64.
+            require(
+                math.isclose(h, expected, rel_tol=2e-5 if adaptive else 0)
+                and h <= remaining,
+                "AF_STEP_SIZE",
+            )
             attempt = next(attempts, None)
             require(attempt is not None, "AF_MISSING_ATTEMPT")
             accepted, error = check_trial(row, previous, attempt, i, adaptive, spheres)
             if adaptive:
-                # A geometric veto shrinks by minFactor even if e was small.
-                controller_error = error if accepted or attempt["reason"] == "error_too_large" else None
+                # A geometric veto overrides even a small error.
+                controller_error = (
+                    error if accepted or attempt["reason"] == "error_too_large" else None
+                )
                 next_h = proposal(h, controller_error, retry, settings)
                 retry = not accepted
                 if retry:
-                    # These causes terminate march() even if a smaller h exists.
-                    # A complete scored trace must not recover from either one.
-                    require(attempt["reason"] != "no_progress" and int(row["stage"]) != 1
-                            and h > settings["h_min"] and next_h < h, "AF_NO_RETRY")
+                    # No progress and stage-one failure terminate
+                    # the march even if a smaller step exists.
+                    require(
+                        attempt["reason"] != "no_progress"
+                        and int(row["stage"]) != 1
+                        and h > settings["h_min"]
+                        and next_h < h,
+                        "AF_NO_RETRY",
+                    )
             if accepted and lam == next_mark:
                 next_mark += spacing
         check_contact(row, previous, spheres)
+        # The first contact may lie inside a step. Early termination
+        # stops at the endpoint, even if it also crosses a boundary.
         stop = "running"
         if settings["earlyTerminationEnabled"] and row["event"] in ("disk", "object"):
             stop = row["event"]
@@ -152,13 +262,18 @@ def check_trace(rows, attempts, ray, initial_h, settings):
             stop = "escape"
         elif lam == target:
             stop = "end"
-        require(int(row["accepted"]) <= settings["maxSteps"] and row["reason"] == stop
-                and (stop == "running") == (i + 1 < len(rows)), "AF_STOP")
+        require(
+            int(row["accepted"]) <= settings["maxSteps"]
+            and row["reason"] == stop
+            and (stop == "running") == (i + 1 < len(rows)),
+            "AF_STOP",
+        )
 
 
 def read_traces(folder, rays, settings):
-    steps = read_csv(folder/"steps.csv", b2.HEADER)
-    trials = read_csv(folder/"attempts.csv", ATTEMPTS)
+    """Consume step and attempt streams in the prescribed case order."""
+    steps = read_csv(folder / "steps.csv", b2.HEADER)
+    trials = read_csv(folder / "attempts.csv", ATTEMPTS)
     require(list(steps[0]) == b2.HEADER and list(trials[0]) == ATTEMPTS, "AF_HEADERS")
     traces = {}
     streams = groupby(steps, key=lambda row: row["case"])
@@ -175,17 +290,21 @@ def read_traces(folder, rays, settings):
 
 
 def checkpoints(traces, level, rays):
-    """Copy accepted endpoints only; a rejection at a checkpoint is not another sample."""
+    """Select the origin and accepted endpoints at the exact R0 grid."""
     from .compare import COLUMNS
     samples = []
     for ray in rays:
         trace = traces[level, ray["case"]]
-        require(trace[-1]["reason"] == "end" and all(r["event"] == "running" for r in trace),
-                "AF_BASE_SEGMENT")
-        targets = [i*ray["end"]/(ray["checkpoints"]-1) for i in range(ray["checkpoints"])]
+        require(
+            trace[-1]["reason"] == "end"
+            and all(r["event"] == "running" for r in trace),
+            "AF_BASE_SEGMENT",
+        )
+        targets = [i * ray["end"] / (ray["checkpoints"] - 1) for i in range(ray["checkpoints"])]
         rows = []
         for i, row in enumerate(trace):
-            if i and row["accepted"] == trace[i-1]["accepted"]:
+            # A retry can repeat a checkpoint without advancing it.
+            if i and row["accepted"] == trace[i - 1]["accepted"]:
                 continue
             if number(row["lambda"]) in targets:
                 rows.append(row)
@@ -196,28 +315,63 @@ def checkpoints(traces, level, rays):
 
 
 def score(traces, rays, protocol, meta, data, out):
-    """Use the unchanged analytical checks, reference and independent event roots."""
+    """Check each trace level against R0 and independent event roots.
+
+    Parameters
+    ----------
+    traces : dict
+        Validated step streams keyed by level and case.
+    rays : list of dict
+        Base rays and their affine grids.
+    protocol : dict
+        Reference solver settings and error limits.
+    meta : dict
+        Captured solver, tolerance and configuration.
+    data : dict
+        Report updated with reference, ray and event results.
+    out : pathlib.Path
+        Directory for checkpoint and diagnostic CSVs.
+
+    Returns
+    -------
+    bool
+        True only if all ray groups and event cases pass. A failed
+        R0 control invalidates the comparison instead of scoring a
+        GPU failure.
+
+    Notes
+    -----
+    For adaptive traces, h identifies the initial proposal, not a
+    uniform step. Forced checkpoints change the trial sequence, so
+    these RHS counts do not measure rendering work.
+    """
     import numpy as np
     import scipy
     from .reference import reference
     from .compare import compare
 
     settings = meta["settings"]
-    data["manifest"].update(numpy=np.__version__, scipy=scipy.__version__,
-                            reference_config={k: protocol[k] for k in ("tight", "control", "limits")})
+    data["manifest"].update(
+        numpy=np.__version__,
+        scipy=scipy.__version__,
+        reference_config={k: protocol[k] for k in ("tight", "control", "limits")},
+    )
     summary, points = reference(rays, protocol)
     data["reference"] = summary
-    write_csv(out/"reference.csv", summary)
-    write_csv(out/"checkpoints.csv", points)
+    write_csv(out / "reference.csv", summary)
+    write_csv(out / "checkpoints.csv", points)
     require(all(row["passed"] for row in summary), "R0_CONTROL")
     answers = {r["case"]: b2.event_reference(r, protocol) for r in b2.SPEC["events"]}
     groups, events, errors = [], [], []
     for level, h in levels(settings).items():
         info = dict(config=meta["config"], level=level, h=h, tolerance=meta["tolerance"])
         samples = checkpoints(traces, level, rays)
-        write_csv(out/f"checkpoints_{level}.csv", samples)
+        write_csv(out / f"checkpoints_{level}.csv", samples)
         stats, details = compare(settings["solver"], samples, points, protocol["limits"])
-        groups.extend(dict(info, checkpoints=ray["checkpoints"], **row) for ray, row in zip(rays, stats))
+        groups.extend(
+            dict(info, checkpoints=ray["checkpoints"], **row)
+            for ray, row in zip(rays, stats)
+        )
         errors.extend(dict(info, **row) for row in details)
         for name, (expected, index, target) in answers.items():
             row = traces[level, name][-1]
@@ -225,19 +379,46 @@ def score(traces, rays, protocol, meta, data, out):
             obj = int(row["object"])
             match = (event, obj) == (expected, index)
             actual = None if event == "miss" else number(row["event_lambda"])
-            error = abs(actual-target) if match and target is not None else None
+            error = abs(actual - target) if match and target is not None else None
             passed = match and (error is None or error <= protocol["limits"]["event_lambda"])
-            events.append(dict(info, case=name, event=event, object=obj, event_lambda=actual,
-                               expected=expected, expected_object=index, reference_lambda=target,
-                               lambda_error=error, stop=row["reason"], stop_lambda=number(row["lambda"]),
-                               passed=passed, **{k: int(row[k]) for k in COUNTERS}))
+            events.append(
+                dict(
+                    info,
+                    case=name,
+                    event=event,
+                    object=obj,
+                    event_lambda=actual,
+                    expected=expected,
+                    expected_object=index,
+                    reference_lambda=target,
+                    lambda_error=error,
+                    stop=row["reason"],
+                    stop_lambda=number(row["lambda"]),
+                    passed=passed,
+                    **{k: int(row[k]) for k in COUNTERS},
+                )
+            )
     data["af"].update(groups=groups, events=events)
-    write_csv(out/"solvers.csv", groups)
-    write_csv(out/"errors.csv", errors)
-    write_csv(out/"events.csv", events)
-    write_csv(out/"convergence.csv", [dict(case=g["case"], level=g["level"], h=g["h"],
-              tolerance=g["tolerance"], atol=settings["atol"] if settings["adaptiveEnabled"] else None,
-              rtol=settings["rtol"] if settings["adaptiveEnabled"] else None,
-              xyz=g["max_xyz"], angle=g["max_angle"], accepted=g["accepted"],
-              rejected=g["rejected"], rhs=g["rhs"]) for g in groups])
+    write_csv(out / "solvers.csv", groups)
+    write_csv(out / "errors.csv", errors)
+    write_csv(out / "events.csv", events)
+    write_csv(
+        out / "convergence.csv",
+        [
+            dict(
+                case=g["case"],
+                level=g["level"],
+                h=g["h"],
+                tolerance=g["tolerance"],
+                atol=settings["atol"] if settings["adaptiveEnabled"] else None,
+                rtol=settings["rtol"] if settings["adaptiveEnabled"] else None,
+                xyz=g["max_xyz"],
+                angle=g["max_angle"],
+                accepted=g["accepted"],
+                rejected=g["rejected"],
+                rhs=g["rhs"],
+            )
+            for g in groups
+        ],
+    )
     return all(row["passed"] for row in groups + events)
