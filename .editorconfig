@@ -1,0 +1,38 @@
+[src/black_hole.cpp]
+indent_style = space
+indent_size = 4
+tab_width = 4
+cpp_indent_braces = false
+cpp_new_line_before_open_brace_namespace = new_line
+cpp_new_line_before_open_brace_type = new_line
+cpp_new_line_before_open_brace_function = new_line
+cpp_new_line_before_open_brace_block = new_line
+cpp_new_line_before_open_brace_lambda = new_line
+cpp_new_line_scope_braces_on_separate_lines = true
+cpp_new_line_close_brace_same_line_empty_type = false
+cpp_new_line_close_brace_same_line_empty_function = false
+cpp_new_line_before_else = true
+cpp_new_line_before_catch = true
+cpp_new_line_before_while_in_do_while = true
+cpp_space_pointer_reference_alignment = left
+cpp_wrap_preserve_blocks = never
+
+[src/af_settings.hpp.in]
+indent_style = space
+indent_size = 4
+tab_width = 4
+
+[shaders/geodesic.comp]
+indent_style = space
+indent_size = 4
+tab_width = 4
+
+[shaders/grid.vert]
+indent_style = space
+indent_size = 4
+tab_width = 4
+
+[shaders/grid.frag]
+indent_style = space
+indent_size = 4
+tab_width = 4

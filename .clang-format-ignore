@@ -1,0 +1,7 @@
+src/baseline/**
+src/cpu_hotpath/**
+src/fixed_step_dp5/**
+src/af_settings.hpp.in
+shaders/geodesic.comp
+shaders/grid.vert
+shaders/grid.frag

@@ -1,0 +1,6 @@
+InheritParentConfig: false
+Checks: '-*,readability-braces-around-statements'
+WarningsAsErrors: ''
+HeaderFilterRegex: '^$'
+CheckOptions:
+  readability-braces-around-statements.ShortStatementLines: '0'

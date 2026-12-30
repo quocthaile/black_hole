@@ -1,0 +1,6 @@
+{
+    "files.associations": {
+        "**/tools/b3/.clang-format": "yaml",
+        "**/tools/b3/.clang-tidy": "yaml"
+    }
+}
