@@ -372,3 +372,27 @@ Fixture có nhãn là dữ liệu giả kiểm thử đường đọc, không ph
 | Tên R0 cũ trong hồ sơ lưu trữ | `src/blackhole-evaluation/blackhole_evaluation.py` | Chỉ giữ trong metadata/schema lịch sử; không còn source hoặc launcher R0 |
 | `R0-sketch-1` và `b1-v1` | Không đổi | Khóa giao thức của hồ sơ benchmark và template, không phải tên sản phẩm |
 | Nhãn R0 trong báo cáo mẫu và nhật ký | `blackhole-evaluation` cho báo cáo mới | Bằng chứng đã lưu được giữ nguyên byte |
+### Kiểm công cụ Precision Trade-off (bước 4)
+
+Từ gốc repo, trong môi trường Python của evaluator:
+
+```powershell
+python -m pip install -r benchmarks/b2/precision/requirements.txt
+python benchmarks/run.py precision-check --session benchmarks/results/precision-preflight-01
+```
+
+Dùng tên phiên mới cho mỗi lần chạy. Cần desktop OpenGL 4.3; không cần build
+renderer. Hai chương trình dùng [cùng shader](../../benchmarks/b2/precision/geodesic.comp).
+Mixed Precision giữ trạng thái và phép chia hệ số ở FP64, chỉ tính sin/cos ở
+FP32. Work-group có 64 invocation. Mỗi checkpoint được tích phân từ λ = 0,
+không nạp nghiệm DOP853 giữa đường. Bộ đếm trên mỗi dòng là số bước và RHS từ
+đầu tia đến mốc đó, **không cộng các tiền tố** để suy ra workload timing.
+
+Manifest ở gốc phiên ghi thiết bị OpenGL thực, mã băm và kết quả từng biến
+thể. Trong `raw/precision`, mỗi biến thể lưu shader đã nạp, input/output NumPy
+nguyên kiểu, bộ đếm (bước nhận, RHS, lỗi, stage) và bảng sai số tại h và h/2.
+Dòng λ = 0 tách sai số biểu diễn đầu vào. Xem riêng `numerical_gates` cho
+ngưỡng vật lý; `status` kiểm công cụ, không chứng nhận snapshot B2.
+Timestamp chỉ kiểm khả năng đọc hai timestamp tăng dần quanh dispatch; nếu
+không khả dụng, giữ kết quả accuracy và đánh dấu timestamp bị chặn. Không có
+mẫu timing chính thức, khóa B2 hoặc kết luận hiệu năng từ phép thử này.

@@ -177,6 +177,9 @@ def trace_cli(argv):
 def main():
     # Separate parsers keep the manual and numerical modes out of the B1 scheduler.
     if len(sys.argv) > 1:
+        if sys.argv[1] == "precision-check":
+            from b2.precision import capture
+            return capture.cli(sys.argv[2:])
         if sys.argv[1] in ("af", "af-analyze"):
             from development import capture as af_capture
             return af_capture.cli(sys.argv[1:])
@@ -186,6 +189,7 @@ def main():
         if sys.argv[1] in ("b2", "b2-analyze"):
             return trace_cli(sys.argv[1:])
     parser = argparse.ArgumentParser(description=__doc__, epilog=(
+        "B2 precision preflight: precision-check --session PATH (no formal timing). "
         "Development: af --config A..F --mode trace|images --session PATH --build PATH; "
         "af-analyze --session PATH --analysis-id ID [--against PATH]. "
         "For manual A-F use frame-prepare --variant development --config A..F, including --scene path. "

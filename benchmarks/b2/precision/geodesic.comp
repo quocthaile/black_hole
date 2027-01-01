@@ -1,0 +1,195 @@
+#version 430 core
+layout(local_size_x = 64) in;
+
+#ifdef MIXED
+#define REAL double
+#define VEC dvec4
+const double PI = 3.141592653589793LF;
+const double POLE_MARGIN = 1e-4LF;
+#else
+#define REAL float
+#define VEC vec4
+const float PI = 3.141592653589793;
+const float POLE_MARGIN = 1e-4;
+#endif
+
+const int RUNNING = 0;
+const int HORIZON = 7;
+const int POLE = 8;
+const int NONFINITE = 9;
+
+// Same fixed DP5 tableau and evaluation order as the B2 directed trace.
+struct Ray {
+    VEC q;  // T = ct, r, theta, phi. Both lengths are in rs.
+    VEC dq; // dT, dr, dtheta, dphi per normalized affine parameter.
+};
+
+bool finiteVector(VEC value) {
+    return !any(isnan(value)) && !any(isinf(value));
+}
+
+// Reject singular coordinates before dividing by f or REAL(sin(float(theta))).
+// A failed stage never replaces the last accepted state.
+int checkState(Ray ray) {
+    if (!finiteVector(ray.q) || !finiteVector(ray.dq)) return NONFINITE;
+    if (ray.q.y <= 1.0) return HORIZON;
+    if (ray.q.z <= POLE_MARGIN || ray.q.z >= PI - POLE_MARGIN) return POLE;
+    return RUNNING;
+}
+
+// Keep the subtraction before division near the horizon. Reassociating
+// (r - 1)/r to 1 - 1/r loses significant digits when r is close to 1.
+REAL metricFactor(REAL r) {
+    precise REAL f = (r - 1.0) / r;
+    return f;
+}
+
+// Evaluate all eight derivatives at this stage's state, with rs = 1.
+// Count only actual RHS evaluations. The velocities evolve independently,
+// so no stored energy or angular momentum is used to reconstruct them.
+int geodesicRHS(Ray ray, out Ray slope, inout int calls) {
+    int error = checkState(ray);
+    if (error != RUNNING) return error;
+    ++calls;
+
+    REAL r = ray.q.y;
+    REAL theta = ray.q.z;
+    REAL dT = ray.dq.x;
+    REAL dr = ray.dq.y;
+    REAL dtheta = ray.dq.z;
+    REAL dphi = ray.dq.w;
+    REAL f = metricFactor(r);
+    REAL r2 = r * r;
+    REAL sinTheta = REAL(sin(float(theta)));
+    REAL cosTheta = theta == 0.5 * PI ? 0.0 : REAL(cos(float(theta)));
+    REAL A = dtheta * dtheta + sinTheta * sinTheta * dphi * dphi;
+
+    // The angular coefficient is r*f = r - 1. Using r alone would
+    // accelerate even a circular photon orbit at r = 1.5.
+    REAL timeTerm = -f * dT * dT / (2.0 * r2);
+    REAL radialTerm = dr * dr / (2.0 * r2 * f);
+    REAL angularTerm = (r - 1.0) * A;
+
+    slope.q = ray.dq;
+    slope.dq.x = -dT * dr / (r2 * f);
+    slope.dq.y = timeTerm + radialTerm + angularTerm;
+    slope.dq.z = -2.0 * dr * dtheta / r + sinTheta * cosTheta * dphi * dphi;
+    slope.dq.w = -2.0 * dr * dphi / r - 2.0 * (cosTheta / sinTheta) * dtheta * dphi;
+    if (!finiteVector(slope.dq)) return NONFINITE;
+    return RUNNING;
+}
+
+// Add one coefficient times a derivative to the current tableau row.
+// The step length h is applied only after summing the entire row.
+void addSlope(inout Ray sum, REAL coefficient, Ray slope) {
+    sum.q += coefficient * slope.q;
+    sum.dq += coefficient * slope.dq;
+}
+
+// Every stage starts at the same y_n. The two vectors together hold
+// the eight components of y_n + h * sum(a_ij * k_j).
+Ray offsetState(Ray start, REAL h, Ray sum) {
+    return Ray(start.q + h * sum.q, start.dq + h * sum.dq);
+}
+
+// Take one fixed Dormand-Prince fifth-order step in normalized lambda.
+// k1..k6 are slopes, not increments.
+// On failure the caller keeps start and reports the failing stage.
+int dp5Step(Ray start, REAL h, out Ray nextState,
+            out int calls, out int stage) {
+    calls = 0;
+    Ray k1;
+    stage = 1;
+    int error = geodesicRHS(start, k1, calls);
+    if (error != RUNNING) return error;
+
+    stage = 2;
+    Ray stageState = offsetState(start, h * (REAL(1.0) / REAL(5.0)), k1);
+    Ray k2;
+    error = geodesicRHS(stageState, k2, calls);
+    if (error != RUNNING) return error;
+
+    // Stage 3 evaluates the slope at y_n + h * (3/40 * k1 + 9/40 * k2).
+    stage = 3;
+    Ray zero = Ray(VEC(0.0), VEC(0.0));
+    Ray sum = zero;
+    addSlope(sum, REAL(3.0) / REAL(40.0), k1);
+    addSlope(sum, REAL(9.0) / REAL(40.0), k2);
+    stageState = offsetState(start, h, sum);
+    Ray k3;
+    error = geodesicRHS(stageState, k3, calls);
+    if (error != RUNNING) return error;
+
+    stage = 4;
+    sum = zero;
+    addSlope(sum, REAL(44.0) / REAL(45.0), k1);
+    addSlope(sum, -REAL(56.0) / REAL(15.0), k2);
+    addSlope(sum, REAL(32.0) / REAL(9.0), k3);
+    stageState = offsetState(start, h, sum);
+    Ray k4;
+    error = geodesicRHS(stageState, k4, calls);
+    if (error != RUNNING) return error;
+
+    stage = 5;
+    sum = zero;
+    addSlope(sum, REAL(19372.0) / REAL(6561.0), k1);
+    addSlope(sum, -REAL(25360.0) / REAL(2187.0), k2);
+    addSlope(sum, REAL(64448.0) / REAL(6561.0), k3);
+    addSlope(sum, -REAL(212.0) / REAL(729.0), k4);
+    stageState = offsetState(start, h, sum);
+    Ray k5;
+    error = geodesicRHS(stageState, k5, calls);
+    if (error != RUNNING) return error;
+
+    stage = 6;
+    sum = zero;
+    addSlope(sum, REAL(9017.0) / REAL(3168.0), k1);
+    addSlope(sum, -REAL(355.0) / REAL(33.0), k2);
+    addSlope(sum, REAL(46732.0) / REAL(5247.0), k3);
+    addSlope(sum, REAL(49.0) / REAL(176.0), k4);
+    addSlope(sum, -REAL(5103.0) / REAL(18656.0), k5);
+    stageState = offsetState(start, h, sum);
+    Ray k6;
+    error = geodesicRHS(stageState, k6, calls);
+    if (error != RUNNING) return error;
+
+    // The fifth-order weights of k2 and k7 are zero.
+    stage = 7; // Final combination, not a seventh RHS call.
+    sum = zero;
+    addSlope(sum, REAL(35.0) / REAL(384.0), k1);
+    addSlope(sum, REAL(500.0) / REAL(1113.0), k3);
+    addSlope(sum, REAL(125.0) / REAL(192.0), k4);
+    addSlope(sum, -REAL(2187.0) / REAL(6784.0), k5);
+    addSlope(sum, REAL(11.0) / REAL(84.0), k6);
+    nextState = offsetState(start, h, sum);
+    return checkState(nextState);
+}
+
+layout(std430, binding = 0) readonly buffer Input { Ray initial[]; };
+layout(std430, binding = 1) readonly buffer Jobs { int steps[]; };
+layout(std430, binding = 2) writeonly buffer Output { Ray result[]; };
+layout(std430, binding = 3) writeonly buffer Counters { ivec4 status[]; };
+uniform REAL h;
+uniform bool probe;
+
+void main() {
+    int i = int(gl_GlobalInvocationID.x);
+    if (i >= steps.length()) return;
+    Ray state = initial[i];
+    if (probe) {
+        // Exercise the state addition and std430 round trip on every lane.
+        state = offsetState(state, h, Ray(VEC(1), VEC(1)));
+    }
+    int accepted = 0, rhs = 0, error = RUNNING, stage = 0;
+    for (int j = 0; j < steps[i]; ++j) {
+        Ray nextState;
+        int calls;
+        error = dp5Step(state, h, nextState, calls, stage);
+        rhs += calls;
+        if (error != RUNNING) break;
+        state = nextState;
+        ++accepted;
+    }
+    result[i] = state;
+    status[i] = ivec4(accepted, rhs, error, stage);
+}
