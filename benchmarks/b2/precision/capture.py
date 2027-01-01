@@ -45,7 +45,7 @@ def layout(program, dtype):
                     "PRECISION_LAYOUT " + name)
 
 
-def dispatch(program, initial, steps, h, probe, timestamp):
+def dispatch(program, initial, steps, h, probe, timestamp, *, stamps=None):
     """Return native output and counters; timestamp only the dispatch, never readback."""
     states = np.empty_like(initial)
     work = np.empty((len(steps), 4), np.int32)
@@ -84,6 +84,8 @@ def dispatch(program, initial, steps, h, probe, timestamp):
                         glGetQueryObjectui64v(q, GL.GL_QUERY_RESULT, ctypes.byref(tick))
                         ticks.append(tick.value)
                     valid_timestamp = ticks[1] > ticks[0]
+                    if stamps is not None:
+                        stamps.extend(ticks)
                     break
                 time.sleep(.001)
         return states, work, valid_timestamp
