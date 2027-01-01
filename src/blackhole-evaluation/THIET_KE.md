@@ -79,7 +79,7 @@ Một lần thu thủ công có một chế độ, không có phát lại hay t�
 - **Profile**: `grid_ns` đo `generateGrid` riêng. CPU đo trọn `drawGrid`, `dispatchCompute` và `drawFullScreenQuad`, kể cả chi phí phát query. [Cặp GL_TIMESTAMP](../../benchmarks/common/gpu.hpp) chỉ bao một lệnh tương ứng: `glDrawElements`, `glDispatchCompute` toàn ảnh sau UBO/bind và trước barrier, `glDrawArrays`. Không đo dispatch trace. Phạm vi `gl_command_v1` giống mã sinh B0/B1, không gồm thiết lập GL. Mỗi khoảng đo trên dòng lệnh GPU vẫn có thể chịu ảnh hưởng của phụ thuộc và lịch thực thi. Không cộng CPU với GPU. [Chi tiết đọc trễ và trường thiếu](DU_LIEU.md#frame).
 - **Workload**: [SSBO](../../benchmarks/common/frame/workload.hpp) chỉ phục vụ đếm công việc GLSL. Không dùng thời gian lượt này để tính FPS. Đối chiếu P, M, số bước và RHS thực thay vì suy từ số invocation.
 
-Replay B0/B1 theo cặp và B2/A đo tay khác cách cấp đầu vào và khác công việc. UBO thiếu, mất focus, VSync hoặc cảnh khác có thể làm mất khả năng so sánh. Phải đọc điều kiện của từng chỉ số. Giao thức `manual-frame-v1` bọc toàn hàm trên GPU không tương đương v2; giữ công cụ gốc để phân tích riêng. Xem [sơ đồ](../../README.md#evaluation) và [hướng dẫn Windows](../../docs/benckmark/HUONG_DAN_DO_TAY_B2_B3.md).
+Replay B0/B1 theo cặp và B2/A đo tay khác cách cấp đầu vào và khác công việc. UBO thiếu, mất focus, VSync hoặc cảnh khác có thể làm mất khả năng so sánh. Phải đọc điều kiện của từng chỉ số. Giao thức `manual-frame-v1` bọc toàn hàm trên GPU không tương đương v2; giữ công cụ gốc để phân tích riêng. Xem [sơ đồ](../../README.md#evaluation) và [hướng dẫn Windows](../../docs/benckmark/BlackHole_B0_to_B3_Benchmark_Guide_Windows_MX230.md#frame).
 
 ### Phân công cụ thể cho B1
 
@@ -142,7 +142,7 @@ Với từng dòng thật của solver, tính lại $N=-f(dT/d\lambda)^2+(dr/d\l
 2. **Đo B0/B1.** Mỗi cảnh tĩnh, đổi camera, đổi lưới có ít nhất 5 cặp đảo chiều AB/BA. Thử thêm tỷ lệ thay đổi 0%, 10%, 50%, 100%. Ghi tỷ lệ thực. Không suy FPS từ số lần gọi API.
 3. **B2.** Đã xuất tám biến và bộ đếm tại các mốc λ chạm trực tiếp. Có thể mở rộng bộ kiểm định bằng ca tiếp tuyến, gần cực, sát chân trời và tia tới hạn.
 4. **Sự kiện và B3.** [Bộ chấm](core/development/trace.py) so từng loại giao, ID và λ với đáp án độc lập của B2. Giao đầu quyết định màu, không đồng nghĩa với điểm ngừng tích phân. Lưu riêng bộ đếm mỗi lần thử để phát hiện bước loại làm thay đổi nghiệm.
-5. **Thí nghiệm tách tác động.** Chỉ ghép timing trên **cùng build** của `BlackHole3D`. Không dùng A của snapshot B2 thay A mới. Xem [§7](#af-design) và [cách chọn khối](../../docs/benckmark/HUONG_DAN_DO_TAY_B2_B3.md#af-batch).
+5. **Thí nghiệm tách tác động.** Chỉ ghép timing trên **cùng build** của `BlackHole3D`. Không dùng A của snapshot B2 thay A mới. Xem [§7](#af-design) và [cách chọn khối](../../docs/benckmark/BlackHole_B0_to_B3_Benchmark_Guide_Windows_MX230.md#batch).
 
 Nguồn yêu cầu gồm [AGENT_REQUIREMENTS.md, B-02, B-03 và H-01 đến H-06](https://github.com/quocthaile/black_hole/blob/f5fef575128729595c6e8fa7d01d06db9240570c/docs/AGENT_REQUIREMENTS.md), `PROTOCOL.md`, Chương 5, mục 6.3 và Phụ lục C trong gói khung KLTN ngày 25/12/2026. Các ngưỡng và số lần lặp là lựa chọn của giao thức thí nghiệm. Cấu trúc thư mục, CLI và cột bổ sung của bản thử thuộc công cụ độc lập. Đã có đường thu A–F; timing thủ công, profile, workload toàn lượt và tài nguyên: **CHƯA ĐO**.
 

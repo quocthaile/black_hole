@@ -61,7 +61,7 @@ Nguồn: [B0, §2](B0_evaluation_trace_Euler.md#L49) và [B2, §4–5](../design
 | `diagnostic` | 19/19 | 0 / 0 / 0 / 0 | 0 trên 19 ảnh | 0 / 0 trên 3 ca | 19 / 19 / 19 | 9 / 1 / 1 |
 | `original` | 3/3 | 0 / 0 / 0 / 0 | Không thu | 0 / 0 trên 3 ca | 3 / 3 / 3 | 2 / 1 / 1 |
 
-Mỗi ca kiểm 676 đỉnh và 2.500 chỉ số. Độ lệch y lớn nhất bằng 0 m. [Phạm vi thu ảnh](HUONG_DAN_BENCHMARK_B1.md#L306) cho compute và ảnh cuối là `initial`, `orbit`, `mass_only` ở bộ chẩn đoán và `initial`, `orbit`, `x_only` ở bộ gốc. Không có 22 cặp ảnh cuối.
+Mỗi ca kiểm 676 đỉnh và 2.500 chỉ số. Độ lệch y lớn nhất bằng 0 m. [Phạm vi thu ảnh](BlackHole_B0_to_B3_Benchmark_Guide_Windows_MX230.md#b1-validation) cho compute và ảnh cuối là `initial`, `orbit`, `mass_only` ở bộ chẩn đoán và `initial`, `orbit`, `x_only` ở bộ gốc. Không có 22 cặp ảnh cuối.
 
 **Ý nghĩa của bộ đếm.** Trong 19 ca chẩn đoán, tính từ số đếm trên, B1 giảm **52,6%** số lần ghi đỉnh (VBO) và **94,7%** số lần ghi chỉ số (EBO) cũng như số lần tra vị trí uniform. Giá trị ma trận vẫn cập nhật mỗi lần vẽ. Đây là tỷ lệ giảm số thao tác trong chuỗi này, không phải phần trăm giảm thời gian CPU.
 
@@ -75,7 +75,7 @@ Mỗi ca kiểm 676 đỉnh và 2.500 chỉ số. Độ lệch y lớn nhất b�
 | Toàn khung | Cả hai snapshot yêu cầu 784 byte cho UBO Objects nhưng chỉ cấp 592 byte. WGL trả 0 không xác nhận thiết lập driver. | Ngay cả khi xác minh VSync, tình trạng bộ đệm này vẫn không cho phép kết luận về toàn khung. |
 | Profile GPU riêng, cảnh tĩnh | [Phiên intel-b1-02](../../benchmarks/results/intel-b1-02/derived/review/issues.json) phát 360 khung mỗi bản, đủ 300 mẫu mỗi công đoạn grid, compute và quad sau làm nóng. Cửa sổ mất focus từ khung 227 của B0 và 203 của B1. | Loại cả hai lượt. Không dùng thời gian trong tệp truy vấn để xác định nút thắt. |
 
-[Giao thức](HUONG_DAN_BENCHMARK_B1.md#L376) yêu cầu tối thiểu 5 **cặp timing hợp lệ cho từng cảnh và từng phạm vi**. Năm phiên kiểm tra đầu ra không phải năm cặp timing. Cũng chưa có trace quỹ đạo B1 độc lập để thay cho phép đo B0.
+[Giao thức](BlackHole_B0_to_B3_Benchmark_Guide_Windows_MX230.md#b1-timing) yêu cầu tối thiểu 5 **cặp timing hợp lệ cho từng cảnh và từng phạm vi**. Năm phiên kiểm tra đầu ra không phải năm cặp timing. Cũng chưa có trace quỹ đạo B1 độc lập để thay cho phép đo B0.
 
 <a id="b2"></a>
 
@@ -139,7 +139,7 @@ Toàn bộ trace gồm 1.738 dòng (16 trạng thái đầu và 1.722 bước nh
 | [B1_verification.md](B1_verification.md) | Nguồn chính cho số đếm, sai khác, đối chứng âm, cấu hình máy, giới hạn timing và profile. Phần thử phần mềm ghi 14/14 test R0 và 23/23 test benchmark, không phải lượt đo tốc độ. |
 | [B2_design.md](../design/B2_design.md) · §4–7 | Nguồn chính cho quỹ đạo, bất biến, giao đầu và lựa chọn bước. Tác giả ghi đã tái tạo đúng mã băm 8 CSV và tệp khóa từ cùng lần thu. |
 | [B1_design.md](../design/B1_design.md) · §5 | Kết quả bất thường của nguyên mẫu DP5 cũ và giới hạn truy vết. |
-| [HUONG_DAN_BENCHMARK_B1.md](HUONG_DAN_BENCHMARK_B1.md) · §4, §7–9 | Dẫn lại số đo UBO và đối chứng âm; quy định phạm vi ảnh, phép ghép cặp. [B1_performance_validation.md](B1_performance_validation.md#L665) là thiết kế, các bảng §10 là **mẫu trống**, không phải một phiên đo nữa. |
+| [Quy trình kiểm B1](BlackHole_B0_to_B3_Benchmark_Guide_Windows_MX230.md#replay) | Dẫn lại số đo UBO và đối chứng âm; quy định phạm vi ảnh, phép ghép cặp. [B1_performance_validation.md](B1_performance_validation.md#L665) là thiết kế, các bảng §10 là **mẫu trống**, không phải một phiên đo nữa. |
 | [README dự án](../../README.md) · [kiến trúc B0](../design/baseline_architecture.md) · [kiểm toán số](../design/baseline_numerical_audit.md) · [tối ưu lưới](../design/grid_optimization.md) · [linspace](../design/guide_linspace_for_grid.md) | Nguồn gốc B0 `dc263bb`, kiến trúc và cách đếm. Hàm GPU lịch sử mang tên RK4 nhưng thực hiện Euler; CPU lịch sử mới dùng RK4. Phân tích mã không phải số đo nút thắt. |
 | [Hướng dẫn công cụ](../../src/blackhole-evaluation/README.md) · [thiết kế và công thức](../../src/blackhole-evaluation/THIET_KE.md) · [giao thức dữ liệu](../../src/blackhole-evaluation/DU_LIEU.md) · [yêu cầu nghiên cứu](../architecture/AGENT_REQUIREMENTS.md) | Định nghĩa chỉ số và ngưỡng, phân biệt bằng chứng thật với dữ liệu thử, mục tiêu và điều kiện nghiệm thu. |
 

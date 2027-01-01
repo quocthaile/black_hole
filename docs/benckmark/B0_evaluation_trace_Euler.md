@@ -165,4 +165,4 @@ foreach ($kind in 'initial','euler') {
 
 Kiểm tra `initial_summary.csv` có 30.003 mẫu hợp lệ và `euler_errors.csv` có đủ 83 mốc. Số bước GPU trong §2 là số đã đo ở đợt cũ. Khi đổi máy hoặc driver, dùng số thực thu của phiên mới.
 
-Để tổng hợp hai phiên vừa thu, đặt `$initialId = "initial-$tag"`, `$eulerId = "euler-$tag"` và `$initialAnalysis = $eulerAnalysis = 'first'` trong cùng cửa sổ PowerShell, rồi chạy [khối tạo đợt mới](../../src/blackhole-evaluation/README.md#batch). Nếu cần đo lại hồi quy B0/B1, dùng [quy trình riêng](HUONG_DAN_BENCHMARK_B1.md) và kiểm tra gate trước khi chạy timing.
+Để tổng hợp hai phiên vừa thu, đặt `$initialId = "initial-$tag"`, `$eulerId = "euler-$tag"` và `$initialAnalysis = $eulerAnalysis = 'first'` trong cùng cửa sổ PowerShell, rồi chạy [khối tạo đợt mới](../../src/blackhole-evaluation/README.md#batch). Nếu cần đo lại hồi quy B0/B1, dùng [quy trình riêng](BlackHole_B0_to_B3_Benchmark_Guide_Windows_MX230.md#replay) và kiểm tra gate trước khi chạy timing.

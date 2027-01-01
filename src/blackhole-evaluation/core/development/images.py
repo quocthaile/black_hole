@@ -123,11 +123,17 @@ def bilinear(rgb, size=DISPLAY):
 
 
 def nearest(labels, size=DISPLAY):
-    """Expand labels and IDs by integer display scale factors."""
+    """Map display pixel centres to native cells, retaining discrete labels.
+
+    For an exact tie use the cell with the higher index. Integer
+    upsampling agrees with repeat. Preserve bottom-up row ordering.
+    """
     width, height = size
     rows, cols = labels.shape[:2]
-    require(width % cols == height % rows == 0, "AF_DISPLAY_SIZE")
-    return labels.repeat(height // rows, axis=0).repeat(width // cols, axis=1)
+    require(0 < cols <= width and 0 < rows <= height, "AF_DISPLAY_SIZE")
+    x = ((2 * np.arange(width, dtype=np.int64) + 1) * cols) // (2 * width)
+    y = ((2 * np.arange(height, dtype=np.int64) + 1) * rows) // (2 * height)
+    return labels[y[:, None], x[None, :]]
 
 
 def pixel_diff(a, b):

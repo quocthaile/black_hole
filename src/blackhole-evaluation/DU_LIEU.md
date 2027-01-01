@@ -356,7 +356,7 @@ Không nhập hai ID phân tích của cùng phiên, cùng `capture_id`, cùng i
 
 ## 6. manual-frame-v2 · B2/A, một chế độ mỗi phiên
 
-[Hướng dẫn Windows](../../docs/benckmark/HUONG_DAN_DO_TAY_B2_B3.md) · [adapter](../../benchmarks/common/frame/capture.py) · [kiểm chữ ký](../../benchmarks/common/frame/seal.py) · [bộ đọc](core/frame.py).
+[Hướng dẫn Windows](../../docs/benckmark/BlackHole_B0_to_B3_Benchmark_Guide_Windows_MX230.md#frame) · [adapter](../../benchmarks/common/frame/capture.py) · [kiểm chữ ký](../../benchmarks/common/frame/seal.py) · [bộ đọc](core/frame.py).
 
 | Đường dẫn trong `benchmarks/results/<session>/` | Điều kiện cần xác minh |
 |---|---|
@@ -383,7 +383,7 @@ Không nhập hai ID phân tích của cùng phiên, cùng `capture_id`, cùng i
 
 ## 7. manual-frame-v3 · BlackHole3D phát triển
 
-[Đo tay](../../docs/benckmark/HUONG_DAN_DO_TAY_B2_B3.md#af-manual) ·
+[Đo tay](../../docs/benckmark/BlackHole_B0_to_B3_Benchmark_Guide_Windows_MX230.md#frame) ·
 [Chuẩn bị và xác minh](../../benchmarks/common/frame/capture.py) · [Đọc dữ liệu](core/frame.py).
 Giữ nguyên cách ký, khóa một lần, nhật ký F8/F9, thời gian, kiểm cửa sổ, swap và
 `gl_command_v1` của §6. **Không** đổi nhãn phiên v2. Mỗi phiên có đúng một cấu hình.
@@ -408,7 +408,7 @@ Trường **tùy chọn** `blocks` là **mảng các mảng**, mỗi mảng con 
 timing đã khai báo trong `sessions`. Mỗi ID chỉ ở một khối. Thứ tự theo F8/F9, mỗi khối là
 một phép xoay trái của ABCDEF, khối sau xoay thêm một vị trí theo máy, build và cảnh.
 Thiếu `blocks` thì chỉ báo từng phiên và nhóm, không tự ghép. Xem [lệnh tạo batch và
-đọc báo cáo](../../docs/benckmark/HUONG_DAN_DO_TAY_B2_B3.md#af-batch).
+đọc báo cáo](../../docs/benckmark/BlackHole_B0_to_B3_Benchmark_Guide_Windows_MX230.md#batch).
 `pairs.csv` ghi khối, thứ tự, cặp, ID hai bên, thời gian, tỷ số hoặc lý do loại;
 `speedups.csv` nhóm theo cặp và điều kiện. Chỉ nhóm đủ năm cặp hợp lệ mới có thống kê
 tốc độ. Mã thoát 1 cho dữ liệu hợp lệ không đạt tiêu chí, 2 cho hồ sơ sai, 0 không tự

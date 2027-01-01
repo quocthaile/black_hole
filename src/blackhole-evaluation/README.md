@@ -1,11 +1,11 @@
 # blackhole-evaluation — Chương trình kiểm thử và đánh giá mô phỏng Black Hole
 
-[Quy trình đo B0–B3 trên Windows từ một checkout B3](../../docs/benckmark/HUONG_DAN_DO_B0_B3_WINDOWS.md).
+[Quy trình đo B0–B3 trên Windows từ một checkout B3](../../docs/benckmark/BlackHole_B0_to_B3_Benchmark_Guide_Windows_MX230.md#setup).
 
 
 Chọn phép thử theo **câu hỏi và dữ liệu**, không theo thứ tự các [mốc mô phỏng](../../README.md#versions).
 CLI đọc hồ sơ đã đóng hoặc tự tạo nghiệm trên CPU. Không cần renderer để phân tích lại.
-Xem [kiến trúc, công thức](THIET_KE.md), [schema, đơn vị, ví dụ](DU_LIEU.md) và [hướng dẫn Collector](../../docs/benckmark/HUONG_DAN_BENCHMARK_B1.md).
+Xem [kiến trúc, công thức](THIET_KE.md), [schema, đơn vị, ví dụ](DU_LIEU.md) và [hướng dẫn Collector](../../docs/benckmark/BlackHole_B0_to_B3_Benchmark_Guide_Windows_MX230.md#replay).
 
 <a id="commands"></a>
 
@@ -21,8 +21,8 @@ Xem [kiến trúc, công thức](THIET_KE.md), [schema, đơn vị, ví dụ](DU
 | `euler --variant B0` | Phiên riêng của `B0_euler` | Sai lệch tích phân theo RHS lịch sử và sai lệch toàn mô hình theo R0 | [Collector](../../benchmarks/b0/euler/capture.hpp), [phân tích](core/euler.py), [test](tests/test_euler.py) |
 | `batch --batch` | Danh sách phiên chỉ định, ID phân tích, SHA checkout và hash index | Kiểm lại raw và tổng hợp từng phép đo một lần | [Kiểm nguồn](core/provenance.py) |
 | `b2 --variant B2` | `BlackHole3D_fixed_step_dp5` cấu hình A, trace theo bước ở h và h/2 | Sai số tại 83 mốc, giao đầu trên năm ca riêng và điều kiện khóa h | [Collector](../../benchmarks/b2/capture.py), [bộ đọc](core/b2.py), [kiểm thử](tests/test_b2.py) |
-| `frame --variant B2` | Phiên đo tay F8/F9 trên `BlackHole3D_fixed_step_dp5` Release | Timing toàn khung, profile CPU/GPU hoặc workload theo lượt riêng | [Hướng dẫn đo tay và batch](../../docs/benckmark/HUONG_DAN_DO_TAY_B2_B3.md) · [bộ đọc](core/frame.py) |
-| `frame --variant development` | Một lượt A–F, ticket `manual-frame-v3` | Timing / profile / workload, camera tĩnh, đường lặp hoặc chuột | [Đo tay](../../docs/benckmark/HUONG_DAN_DO_TAY_B2_B3.md#af-manual) · [ghép khối](../../docs/benckmark/HUONG_DAN_DO_TAY_B2_B3.md#af-batch) |
+| `frame --variant B2` | Phiên đo tay F8/F9 trên `BlackHole3D_fixed_step_dp5` Release | Timing toàn khung, profile CPU/GPU hoặc workload theo lượt riêng | [Hướng dẫn đo tay và batch](../../docs/benckmark/BlackHole_B0_to_B3_Benchmark_Guide_Windows_MX230.md#manual-b2) · [bộ đọc](core/frame.py) |
+| `frame --variant development` | Một lượt A–F, ticket `manual-frame-v3` | Timing / profile / workload, camera tĩnh, đường lặp hoặc chuột | [Đo tay](../../docs/benckmark/BlackHole_B0_to_B3_Benchmark_Guide_Windows_MX230.md#frame) · [ghép khối](../../docs/benckmark/BlackHole_B0_to_B3_Benchmark_Guide_Windows_MX230.md#batch) |
 | `af --variant development` | Trace hoặc ảnh của `BlackHole3D` A–F, một cấu hình mỗi phiên | Sai số so với R0, kiểm bước thử, hồi quy A, ảnh và giao đầu | [Cách thu](#af) · [giao thức](DU_LIEU.md#af) · [test](tests/test_development_diagnostics.py) |
 | `compare --test-only` | CSV thử B2 hoặc B3, 8 biến tại 83 mốc λ | Chỉ thử bộ đọc XYZ, góc, trạng thái và bất biến | [Fixture](tests/test_evaluation.py). Không phải bằng chứng GPU |
 
@@ -66,7 +66,7 @@ Phân tích dữ liệu đo yêu cầu Git có cả commit checkout và snapshot
 **Chỉ thu mới cần desktop OpenGL 4.3**, Windows x64, VS 2026 C++, Git có commit snapshot, CMake ≥ 4.2 và vcpkg.
 Từ gốc repo, sau khi kích hoạt môi trường trên, kiểm tra `VCPKG_ROOT`. Dùng CMake Tools chọn
 `msvc-vs2026` với `BLACK_HOLE_B1_BENCHMARK=ON`, build preset `MSVC-Release`, target `B0_initial`
-hoặc toàn bộ. Với phiên mới dùng [cùng build Release bật benchmark](../../docs/benckmark/HUONG_DAN_DO_B0_B3_WINDOWS.md).
+hoặc toàn bộ. Với phiên mới dùng [cùng build Release bật benchmark](../../docs/benckmark/BlackHole_B0_to_B3_Benchmark_Guide_Windows_MX230.md#build).
 Không dùng `prepare` hay lịch B1 trong phiên này.
 
 ```powershell
@@ -170,7 +170,7 @@ Các lệnh này không nhấn phím, không thu timing, không xác nhận FPS 
 Chạy từ gốc repo với môi trường Python 3.12 ở trên, Windows x64, OpenGL 4.3.
 Trong CMake Tools chọn `msvc-vs2026`, `MSVC-Release`, build cả `BlackHole3D` và
 `BlackHole3D_fixed_step_dp5`. Nếu có thay đổi nguồn, header, shader hoặc cấu hình,
-build lại trước khi tạo phiên. Xem [hướng dẫn build](../../docs/benckmark/HUONG_DAN_DO_TAY_B2_B3.md#build).
+build lại trước khi tạo phiên. Xem [hướng dẫn build](../../docs/benckmark/BlackHole_B0_to_B3_Benchmark_Guide_Windows_MX230.md#build).
 
 | `--config` | Cờ | Solver | Dừng sớm | LOD | `--against` khi kiểm ảnh |
 |---|---|---|---|---|---|
@@ -270,17 +270,17 @@ chạy `af-analyze` với ID phân tích mới. Khi sai EXE, shader hay thiếu 
 
 ## Toàn khung A–F · CHƯA ĐO
 
-Với EXE phát triển, dùng [quy trình A/F và các tùy chọn B–E](../../docs/benckmark/HUONG_DAN_DO_TAY_B2_B3.md#af-manual).
+Với EXE phát triển, dùng [quy trình A/F và các tùy chọn B–E](../../docs/benckmark/BlackHole_B0_to_B3_Benchmark_Guide_Windows_MX230.md#frame).
 Chọn `frame-prepare --variant development --config A` (hoặc B–F), một trong ba chế độ và
 một cảnh; dùng `--scene path` cho chuyển động lặp. Không đưa cờ cấu hình lên lệnh EXE
 khi dùng ticket. Sau F9, chạy `frame-analyze` với ID mới. Xem [giao thức v3](DU_LIEU.md#af-frame)
-và [cách tạo danh sách ID kèm blocks](../../docs/benckmark/HUONG_DAN_DO_TAY_B2_B3.md#af-batch).
+và [cách tạo danh sách ID kèm blocks](../../docs/benckmark/BlackHole_B0_to_B3_Benchmark_Guide_Windows_MX230.md#batch).
 `summary.csv` giữ cả lượt không đủ điều kiện, `pairs.csv` nêu nguyên nhân loại từng cặp,
 `speedups.csv` chỉ tổng hợp khi có đủ năm cặp hợp lệ trên cùng điều kiện.
 
 ## Toàn khung B2/A · CHƯA ĐO – chờ người dùng thực hiện trên Windows
 
-Làm theo [hướng dẫn PowerShell từ build đến xác minh query](../../docs/benckmark/HUONG_DAN_DO_TAY_B2_B3.md).
+Làm theo [hướng dẫn PowerShell từ build đến xác minh query](../../docs/benckmark/BlackHole_B0_to_B3_Benchmark_Guide_Windows_MX230.md#frame).
 `run.py b2` ở trên **tự chạy trace**, không thu khung. Ngược lại, `run.py frame-prepare`
 chỉ chuẩn bị một phiên. Tự mở EXE B2 trong thư mục của nó, nhấn F8 và F9 đúng trạng thái
 rồi mới gọi `frame-analyze` với ID mới. Đầu vào và báo cáo nằm trong
@@ -288,7 +288,7 @@ rồi mới gọi `frame-analyze` với ID mới. Đầu vào và báo cáo nằ
 
 - Chạy `profile/static` trước: kiểm `target`, `gpu_scope=gl_command_v1`, 1.080 dòng query và số mẫu hợp lệ từng stage. CPU bọc toàn hàm, GPU chỉ bọc lệnh GL. [Quy tắc đọc](DU_LIEU.md#frame).
 - Chỉ `timing` có `eligible=True` đi vào thống kê tốc độ. `profile` và `workload` là lượt riêng, chỉ chẩn đoán. Mã 0 không thay thế việc đọc `status` và `reason`.
-- Dùng [hướng dẫn chọn từng batch_entry.json](../../docs/benckmark/HUONG_DAN_DO_TAY_B2_B3.md#batch) để tổng hợp. Không gộp với replay B0/B1 hay hồ sơ cũ. Đọc lại dữ liệu cũ bằng đúng checkout lúc thu, không gán phạm vi hoặc target mới.
+- Dùng [hướng dẫn chọn từng batch_entry.json](../../docs/benckmark/BlackHole_B0_to_B3_Benchmark_Guide_Windows_MX230.md#manual-b2-batch) để tổng hợp. Không gộp với replay B0/B1 hay hồ sơ cũ. Đọc lại dữ liệu cũ bằng đúng checkout lúc thu, không gán phạm vi hoặc target mới.
 
 <a id="batch"></a>
 
@@ -327,7 +327,7 @@ Import-Csv -LiteralPath "$tool/results/$batchId/batch.csv"
 
 ## Benchmark và checkpoint
 
-Với **phiên B1 khác** đã thu theo [hướng dẫn](../../docs/benckmark/HUONG_DAN_BENCHMARK_B1.md),
+Với **phiên B1 khác** đã thu theo [hướng dẫn](../../docs/benckmark/BlackHole_B0_to_B3_Benchmark_Guide_Windows_MX230.md#replay),
 có thể chọn một phiên đã đóng có gate tương đương. Không chọn phiên `initial`.
 
 ```powershell
@@ -377,7 +377,7 @@ Fixture có nhãn là dữ liệu giả kiểm thử đường đọc, không ph
 | Nhãn R0 trong báo cáo mẫu và nhật ký | `blackhole-evaluation` cho báo cáo mới | Bằng chứng đã lưu được giữ nguyên byte |
 ### Kiểm công cụ Precision Trade-off (bước 4)
 
-Theo [quy trình Windows, mục 4](../../docs/benckmark/HUONG_DAN_DO_B0_B3_WINDOWS.md):
+Theo [quy trình Windows, mục 06](../../docs/benckmark/BlackHole_B0_to_B3_Benchmark_Guide_Windows_MX230.md#precision):
 đọc đủ bốn ô trong manifest trước khi gọi timing với khóa B2 của đúng phiên.
 
 Dùng tên phiên mới cho mỗi lần chạy. Cần desktop OpenGL 4.3; không cần build

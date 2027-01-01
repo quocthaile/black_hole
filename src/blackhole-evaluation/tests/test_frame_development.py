@@ -4,6 +4,7 @@ No input files or published reports. The tests write startup text in a temporary
 directory only. From src/blackhole-evaluation: python -m unittest tests.test_frame_development
 """
 from copy import deepcopy
+from math import prod
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -59,7 +60,7 @@ def startup(meta):
         window="800,600",
         framebuffer="800,600",
         viewport="0,0,800,600",
-        compute="200,150",
+        compute=",".join(map(str, controls["compute"])),
         local_size="16,16,1",
         steady=1,
         double_buffer=1,
@@ -108,18 +109,19 @@ def samples(meta):
     for i in range(360):
         coarse = controls["lodEnabled"] and (90 <= i < 150 or 210 <= i < 270)
         azimuth, elevation, radius = af_config.path_pose(i)
+        w, h = controls["lod_compute" if coarse else "compute"]
         row = dict(
             frame=i,
             warmup=int(i < 60),
             width=800, height=600,
             fb_width=800, fb_height=600,
-            compute_width=100 if coarse else 200,
-            compute_height=75 if coarse else 150,
+            compute_width=w,
+            compute_height=h,
             azimuth=azimuth, elevation=elevation, radius=radius,
             horizontal_moves=0, gravity=0, event_flags=0,
         )
         if meta["mode"] == "workload":
-            p = 7500 if coarse else 30000
+            p = w * h
             accepted = p * (2 if coarse else 1)
             rejected = p if controls["adaptiveEnabled"] else 0
             rhs = 7 * accepted + 3 * rejected if controls["adaptiveEnabled"] else 6 * accepted
@@ -183,7 +185,8 @@ class DevelopmentFrames(unittest.TestCase):
             self.assertTrue(all(rows[i]["lod_level"] == "full" for i in (0, 89, 150, 209, 270)))
             if label in ("E", "F"):
                 for i in (90, 149, 210, 269):
-                    self.assertEqual((rows[i]["groups_x"], rows[i]["groups_y"]), (7, 5))
+                    groups = tuple((n + 15) // 16 for n in meta["settings"]["lod_compute"])
+                    self.assertEqual((rows[i]["groups_x"], rows[i]["groups_y"]), groups)
             run, _ = frame.summarize(rows, meta, fields, 1, changed)
             self.assertEqual(run["coarse_frames"], 120 if label in ("E", "F") else 0)
             self.assertFalse(run["eligible"])  # No real driver evidence.
@@ -193,8 +196,9 @@ class DevelopmentFrames(unittest.TestCase):
 
     def test_altered_path_and_stale_grid_are_rejected(self):
         meta = fixture()
+        w, h = meta["settings"]["lod_compute"]
         for i, change in ((90, dict(azimuth=0)), (90, dict(horizontal_moves=1)),
-                          (150, dict(compute_width=100, compute_height=75)),
+                          (150, dict(compute_width=w, compute_height=h)),
                           (61, dict(event_flags=8)), (210, dict(compute_width=112))):
             rows = samples(meta)
             rows[i].update(change)
@@ -206,7 +210,8 @@ class DevelopmentFrames(unittest.TestCase):
         fields, rows = startup(meta), samples(meta)
         changed = frame.validate(rows, "workload", "path", fields, meta["settings"])
         run, _ = frame.summarize(rows, meta, fields, 1, changed)
-        full, coarse = 180 * 30000, 120 * 7500
+        full = 180 * prod(meta["settings"]["compute"])
+        coarse = 120 * prod(meta["settings"]["lod_compute"])
         self.assertAlmostEqual(run["steps_per_ray"], (full + 2 * coarse) / (full + coarse))
         self.assertAlmostEqual(run["rhs_per_ray"], (10 * full + 17 * coarse) / (full + coarse))
         self.assertNotIn("fps", run)
@@ -239,11 +244,12 @@ class DevelopmentFrames(unittest.TestCase):
         fields = dict(startup(meta), changed_frames=1)
         rows = samples(meta)
         for i, row in enumerate(rows):
+            w, h = meta["settings"]["lod_compute" if i == 100 else "compute"]
             row.update(
                 azimuth=0 if i < 100 else 0.125,
                 horizontal_moves=int(i >= 100),
-                compute_width=100 if i == 100 else 200,
-                compute_height=75 if i == 100 else 150,
+                compute_width=w,
+                compute_height=h,
             )
         frame.validate(rows, "timing", "camera", fields, meta["settings"])
         self.assertEqual(rows[101]["lod_level"], "full")
@@ -283,5 +289,6 @@ class DevelopmentFrames(unittest.TestCase):
             run = read_csv(out / "summary.csv")[0]
             self.assertEqual((run["flags"], run["f8_utc_ms"], run["f9_utc_ms"]), ("111", "1", "3"))
             self.assertEqual(run["eligible"], "False")
-            self.assertEqual(read_csv(out / "frames.csv")[90]["compute_width"], "100")
+            self.assertEqual(int(read_csv(out / "frames.csv")[90]["compute_width"]),
+                             meta["settings"]["lod_compute"][0])
             self.assertEqual(read_csv(out / "metrics.csv")[0]["configuration"], "F")

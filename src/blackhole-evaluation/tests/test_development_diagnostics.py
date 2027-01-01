@@ -193,20 +193,41 @@ class ImageReader(unittest.TestCase):
         self.assertIsNone(reduced["passed"])
         self.assertIsNone(reduced["rgba_pixels"])
 
+    def test_scalability_label_sampling(self):
+        for w, h in ((100, 75), (48, 36), (160, 120), (80, 60),
+                     (200, 150), (320, 240), (400, 300)):
+            with self.subTest(grid=(w, h)):
+                labels = np.arange(w*h, dtype=np.int32).reshape(h, w)
+                actual = af_images.nearest(labels, (800, 600))
+                self.assertEqual(actual.shape, (600, 800))
+                self.assertEqual(actual.dtype, labels.dtype)
+                if 800 % w == 0 and 600 % h == 0:
+                    expected = labels.repeat(600//h, axis=0).repeat(800//w, axis=1)
+                    np.testing.assert_array_equal(actual, expected)
+                else:
+                    self.assertEqual(np.unique(actual).size, w*h)
+                    for y in (0, 2, 99, 299, 300, 599):
+                        for x in (0, 2, 7, 399, 400, 799):
+                            self.assertEqual(actual[y, x], labels[int((y+.5)*h/600),
+                                                                   int((x+.5)*w/800)])
+        for shape in ((0, 1), (1, 0), (601, 1), (1, 801)):
+            with self.assertRaisesRegex(ValueError, "AF_DISPLAY_SIZE"):
+                af_images.nearest(np.empty(shape), (800, 600))
+
     def test_path_and_stale_writes(self):
         settings = af_config.settings("F")
         with TemporaryDirectory() as tmp:
             folder = Path(tmp)
             rows = []
             for frame in af_config.IMAGE_FRAMES:
-                width, height = (100, 75) if af_config.moving(frame) else (200, 150)
+                width, height = settings["lod_compute" if af_config.moving(frame) else "compute"]
                 values = [frame, *af_config.path_pose(frame), width, height]
                 rows.append(dict(zip(af_images.FRAME_COLUMNS, values, strict=True)))
                 (folder / f"{frame}.rgba").write_bytes(bytes(width * height * 4))
                 (folder / f"{frame}.map").write_bytes(bytes(width * height * 16))
             write_csv(folder / "frames.csv", rows)
             verified = af_images.frames(folder, settings)
-            self.assertEqual([r["width"] for r in verified].count("100"), 6)
+            self.assertEqual([r["width"] for r in verified].count(str(settings["lod_compute"][0])), 6)
             with self.assertRaisesRegex(ValueError, "IMAGE_OBJECT"):
                 af_images.read_frame(folder, rows[0], settings)
             with self.assertRaisesRegex(ValueError, "IMAGE_LOD"):
@@ -217,7 +238,7 @@ class ImageReader(unittest.TestCase):
                 af_images.frames(folder, settings)
             rows[1]["radius"] = af_config.path_pose(89)[2]
             write_csv(folder / "frames.csv", rows)
-            (folder / "90.map").write_bytes(bytes(200 * 150 * 16))
+            (folder / "90.map").write_bytes(bytes(settings["compute"][0] * settings["compute"][1] * 16))
             with self.assertRaisesRegex(ValueError, "IMAGE_LENGTH"):
                 af_images.frames(folder, settings)
 

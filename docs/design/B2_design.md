@@ -112,7 +112,7 @@ flowchart TD
 
 ### Ranh giới đo toàn khung
 
-[Quy trình F8/F9](../benckmark/HUONG_DAN_DO_TAY_B2_B3.md) dùng phiên độc lập với trace. A = 000: h = 1/32, 8.192 bước, biên bắt 1,0625 và thoát 40 theo rₛ; cửa sổ và framebuffer 800 × 600, compute 200 × 150, FOV 60°, Gravity tắt. Chỉ dùng 1/64 cho kiểm chứng số học.
+[Quy trình F8/F9](../benckmark/BlackHole_B0_to_B3_Benchmark_Guide_Windows_MX230.md#frame) dùng phiên độc lập với trace. A = 000: h = 1/32, 8.192 bước, biên bắt 1,0625 và thoát 40 theo rₛ; cửa sổ và framebuffer 800 × 600, compute 200 × 150, FOV 60°, Gravity tắt. Chỉ dùng 1/64 cho kiểm chứng số học.
 
 - Timing dùng đồng hồ CPU, gồm swap, từ trước clear đến sau poll. Workload riêng đếm tia và công việc qua GLSL/SSBO.
 - Profile dùng [ba cặp query](../../benchmarks/common/gpu.hpp) `gl_command_v1`, cùng ranh giới như mã sinh B0/B1. Sau setup, đặt mốc sát `glDrawElements`, `glDispatchCompute` toàn ảnh trước barrier, `glDrawArrays` trong ba hàm tương ứng. CPU đo cả hàm nên có thể gồm thao tác phát query. Không suy tốc độ từ các khoảng này hoặc cộng chúng với thời gian CPU.

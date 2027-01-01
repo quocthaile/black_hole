@@ -3,7 +3,7 @@
 **Phạm vi:** [H-01 đến H-06, E-01 và E-02](../architecture/AGENT_REQUIREMENTS.md), từ commit [36f4703](https://github.com/quocthaile/black_hole/commit/36f4703dfc7a236496a0fc7409a58ff375661a9e).
 Bản phát triển dùng **một** EXE `BlackHole3D`. B0/B1/B2 là đối chứng đã đóng băng; `BlackHole3D_fixed_step_dp5` không phải cấu hình A dùng để đo tốc độ.
 
-[Chạy trên Windows](../benckmark/HUONG_DAN_DO_TAY_B2_B3.md) · [Hợp đồng dữ liệu](../../src/blackhole-evaluation/DU_LIEU.md) · [Thiết kế B2](B2_design.md) · [Các phép chấm](../../src/blackhole-evaluation/THIET_KE.md)
+[Chạy trên Windows](../benckmark/BlackHole_B0_to_B3_Benchmark_Guide_Windows_MX230.md#frame) · [Hợp đồng dữ liệu](../../src/blackhole-evaluation/DU_LIEU.md) · [Thiết kế B2](B2_design.md) · [Các phép chấm](../../src/blackhole-evaluation/THIET_KE.md)
 
 ## 1. Thay đổi nào được phép so sánh?
 
@@ -123,7 +123,7 @@ Host cấp phát trước hai texture RGBA8, chọn trước khi ghi kích thư�
 
 Không cộng ba chế độ như thể chúng chạy cùng lúc. Timing và profile không ghi lịch sử từng tia, không đọc ảnh hay workload. Profile giữ phạm vi truy vấn GPU `gl_command_v1`; không cộng thời gian CPU với GPU. Với $S_i$ bước nhận, $R_i$ lần loại và $M$ cầu, khởi tạo tia tốn $O(P)$ ngoài kiểm chứa gốc $O(PM)$, tích phân $O(\sum_i(S_i+R_i))$, kiểm biên và đĩa $O(\sum_i S_i)$, kiểm cầu tối đa $O(M\sum_i S_i)$ với số đoạn con và số vòng chia đôi bị chặn. `sphere_tests` tính cả phép loại nhanh. Phân nhánh trên GPU, truy cập bộ nhớ, độ dài các tia khác nhau, swap và CPU có thể làm thời gian khác xa tỷ lệ giảm $P$ hay RHS.
 
-Khi $P$ thay đổi, tính số bước/tia và RHS/tia bằng tổng từng chỉ số chia **tổng số tia** trên các khung được chấm. Tách khảo sát thay $P$ hoặc $M$ khỏi so sánh A–F cùng cảnh. Dùng [quy trình đo tay](../benckmark/HUONG_DAN_DO_TAY_B2_B3.md) cho timing, profile và workload; đây không phải kết quả benchmark. **Tốc độ, FPS, P99, utilization, RAM, VRAM: CHƯA ĐO** nếu chưa có phiên đo tương ứng. Chỉ dùng tỷ số thời gian các cặp đủ điều kiện, không dùng tỷ số số tia thay speedup.
+Khi $P$ thay đổi, tính số bước/tia và RHS/tia bằng tổng từng chỉ số chia **tổng số tia** trên các khung được chấm. Tách khảo sát thay $P$ hoặc $M$ khỏi so sánh A–F cùng cảnh. Dùng [quy trình đo tay](../benckmark/BlackHole_B0_to_B3_Benchmark_Guide_Windows_MX230.md#frame) cho timing, profile và workload; đây không phải kết quả benchmark. **Tốc độ, FPS, P99, utilization, RAM, VRAM: CHƯA ĐO** nếu chưa có phiên đo tương ứng. Chỉ dùng tỷ số thời gian các cặp đủ điều kiện, không dùng tỷ số số tia thay speedup.
 
 [paper]: https://doi.org/10.1016/0771-050X%2880%2990013-3
 [tableau]: https://github.com/scipy/scipy/blob/v1.17.0/scipy/integrate/_ivp/rk.py#L377-L393

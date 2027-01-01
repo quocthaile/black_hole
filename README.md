@@ -1,9 +1,11 @@
 # black_hole
 
-[Quy trình đo B0–B3 trên Windows từ một checkout B3](docs/benckmark/HUONG_DAN_DO_B0_B3_WINDOWS.md).
+[Hướng dẫn đo B0–B3](docs/benckmark/BlackHole_B0_to_B3_Benchmark_Guide_Windows_MX230.md) · [Scalability Study P1–P5](docs/benckmark/BlackHole_B0_to_B3_Benchmark_Guide_Windows_MX230.md#scalability) · [Kết quả đo B0–B2](docs/benckmark/TONG_HOP_KET_QUA_DO_B0_B2.md)
 
 
-[Phiên bản](#versions) · [Kiểm chứng B2 và đo tay trên Windows](docs/benckmark/HUONG_DAN_DO_TAY_B2_B3.md) · [Đánh giá ngoại tuyến](#evaluation) · [Build](#build)
+[Phiên bản](#versions) · [Kiểm chứng B2 và đo tay trên Windows](docs/benckmark/BlackHole_B0_to_B3_Benchmark_Guide_Windows_MX230.md#frame) · [Đánh giá ngoại tuyến](#evaluation) · [Build](#build)
+
+Chạy `python tools/b3/select_scalability_level.py P4` để xem trước. Thêm `--apply` để chọn mức, rồi cấu hình và build lại `BlackHole3D` Release. Mặc định là P3.
 
 <a id="versions"></a>
 
@@ -45,12 +47,12 @@ try {
 CMake và bộ đọc dùng [cùng bảng cờ](src/blackhole-evaluation/configs/development.json).
 Cũng có thể thay `--config F` bằng `--adaptiveEnabled 1 --earlyTerminationEnabled 1 --lodEnabled 1`.
 Không trộn hai cách; không dùng `001` hoặc `101`. Với `--manual-frame` chỉ truyền đường dẫn
-phiên: chương trình đọc cờ từ ticket khớp plan. E/F đổi 200×150 → 100×75 khi camera
+phiên: chương trình đọc cờ từ ticket khớp plan. Ở P3, E/F đổi 200×150 → 100×75 khi camera
 thực sự di chuyển, phục hồi ngay khi đứng yên; hiển thị luôn 800×600.
 
 [Kiểm trace và so ảnh](src/blackhole-evaluation/README.md#af) ·
-[Đo tay từng lượt](docs/benckmark/HUONG_DAN_DO_TAY_B2_B3.md#af-manual) ·
-[Ghép khối theo ID](docs/benckmark/HUONG_DAN_DO_TAY_B2_B3.md#af-batch).
+[Đo tay từng lượt](docs/benckmark/BlackHole_B0_to_B3_Benchmark_Guide_Windows_MX230.md#frame) ·
+[Ghép khối theo ID](docs/benckmark/BlackHole_B0_to_B3_Benchmark_Guide_Windows_MX230.md#batch).
 Timing, FPS, P99, speedup, profile, workload toàn lượt và tài nguyên: **CHƯA ĐO**.
 Không dùng trace hoặc lượt đọc ảnh để tính tốc độ.
 
@@ -58,7 +60,7 @@ Không dùng trace hoặc lượt đọc ảnh để tính tốc độ.
 
 ## Kiến trúc B0–B3 và đánh giá
 
-[Chức năng CLI](src/blackhole-evaluation/README.md#commands) · [Thiết kế và công thức](src/blackhole-evaluation/THIET_KE.md) · [Hợp đồng dữ liệu](src/blackhole-evaluation/DU_LIEU.md) · [Quy trình B0/B1](docs/benckmark/HUONG_DAN_BENCHMARK_B1.md)
+[Chức năng CLI](src/blackhole-evaluation/README.md#commands) · [Thiết kế và công thức](src/blackhole-evaluation/THIET_KE.md) · [Hợp đồng dữ liệu](src/blackhole-evaluation/DU_LIEU.md) · [Quy trình B0/B1](docs/benckmark/BlackHole_B0_to_B3_Benchmark_Guide_Windows_MX230.md#replay)
 
 Sơ đồ tổng quan cho người chạy thí nghiệm: tách nguồn thu trước khi đối chiếu từng phiên với dữ liệu gốc.
 
@@ -113,7 +115,7 @@ Với `gpu_scope=gl_command_v1`, mỗi cặp chỉ bao một lệnh ở trên. �
 bọc **toàn hàm**, gồm cả chi phí phát query. GPU có thể phải đợi phụ thuộc và chịu ảnh hưởng
 của lịch thực thi. Không cộng CPU với GPU và không suy FPS từ profile. B0/B1 cũng dùng phạm vi
 này trong bản đo mới nhưng ghép cặp replay, không so trực tiếp tốc độ với B2 đo tay.
-Xem [cách kiểm từng timestamp](docs/benckmark/HUONG_DAN_DO_TAY_B2_B3.md#queries).
+Xem [cách kiểm từng timestamp](docs/benckmark/BlackHole_B0_to_B3_Benchmark_Guide_Windows_MX230.md#queries).
 
 <a id="checking-b0-and-b1"></a>
 
@@ -163,7 +165,7 @@ if ($LASTEXITCODE) { throw 'Build' }
 
 Mặc định `BLACK_HOLE_B1_BENCHMARK=OFF` có đủ bốn target. Bật `ON` để thêm chín bản đo
 B0/B1 và hai probe `B0_initial`, `B0_euler` trong cây build. Đây không phải điều kiện thu B2.
-[Xem hướng dẫn Windows](docs/benckmark/HUONG_DAN_DO_TAY_B2_B3.md) để build từng target và kiểm mã sinh
+[Xem hướng dẫn Windows](docs/benckmark/BlackHole_B0_to_B3_Benchmark_Guide_Windows_MX230.md#build) để build từng target và kiểm mã sinh
 mà không chạy replay.
 
 Với Ninja trong shell có compiler và vcpkg:
