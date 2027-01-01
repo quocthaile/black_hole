@@ -1,5 +1,8 @@
 # blackhole-evaluation — Chương trình kiểm thử và đánh giá mô phỏng Black Hole
 
+[Quy trình đo B0–B3 trên Windows từ một checkout B3](../../docs/benckmark/HUONG_DAN_DO_B0_B3_WINDOWS.md).
+
+
 Chọn phép thử theo **câu hỏi và dữ liệu**, không theo thứ tự các [mốc mô phỏng](../../README.md#versions).
 CLI đọc hồ sơ đã đóng hoặc tự tạo nghiệm trên CPU. Không cần renderer để phân tích lại.
 Xem [kiến trúc, công thức](THIET_KE.md), [schema, đơn vị, ví dụ](DU_LIEU.md) và [hướng dẫn Collector](../../docs/benckmark/HUONG_DAN_BENCHMARK_B1.md).
@@ -63,7 +66,7 @@ Phân tích dữ liệu đo yêu cầu Git có cả commit checkout và snapshot
 **Chỉ thu mới cần desktop OpenGL 4.3**, Windows x64, VS 2026 C++, Git có commit snapshot, CMake ≥ 4.2 và vcpkg.
 Từ gốc repo, sau khi kích hoạt môi trường trên, kiểm tra `VCPKG_ROOT`. Dùng CMake Tools chọn
 `msvc-vs2026` với `BLACK_HOLE_B1_BENCHMARK=ON`, build preset `MSVC-Release`, target `B0_initial`
-hoặc toàn bộ. [§9.1 có chuỗi PowerShell cấu hình và build OFF/ON](../../docs/benckmark/B1_performance_validation.md#91-kiểm-tra-nguồn-build-và-test).
+hoặc toàn bộ. Với phiên mới dùng [cùng build Release bật benchmark](../../docs/benckmark/HUONG_DAN_DO_B0_B3_WINDOWS.md).
 Không dùng `prepare` hay lịch B1 trong phiên này.
 
 ```powershell
@@ -106,7 +109,7 @@ if ($LASTEXITCODE -notin 0,1) { throw 'Kiểm tra experiment.json và dữ liệ
 
 ## Trace Euler B0 trên Windows
 
-Dùng bước build Release ở trên. Có thể thu `euler` độc lập với `initial`. Mỗi lần thu dùng một phiên mới và bỏ qua `prepare`. Nếu dùng `cmake --preset msvc-vs2026 -B build/b0-evaluation -DBLACK_HOLE_B1_BENCHMARK=ON`, build bằng `cmake --build build/b0-evaluation --config Release --target B0_initial B0_euler` và thêm `--build build/b0-evaluation` cho hai lệnh thu.
+Dùng bước build Release ở trên. Có thể thu `euler` độc lập với `initial`. Mỗi lần thu dùng một phiên mới và bỏ qua `prepare`.
 
 ```powershell
 $eulerId = 'euler-' + [guid]::NewGuid().ToString('N')
@@ -134,8 +137,8 @@ Từ gốc checkout có B2, dùng MSVC x64, OpenGL 4.3 và môi trường Python
 ```powershell
 python benchmarks/b2/check_snapshot.py --check
 if ($LASTEXITCODE) { throw 'Snapshot B2' }
-$build = 'build/b2-release'
-cmake --preset msvc-vs2026 -B $build
+$build = 'build/msvc-vs2026'
+cmake --preset msvc-vs2026 -DBLACK_HOLE_B1_BENCHMARK=ON
 if ($LASTEXITCODE) { throw 'Configure' }
 cmake --build $build --config Release --target BlackHole3D_fixed_step_dp5
 if ($LASTEXITCODE) { throw 'Build' }
@@ -156,7 +159,7 @@ if (Test-Path -LiteralPath "$report/b2_lock.json") { Get-Content -LiteralPath "$
 
 Mở `$report/dashboard.html`. [Data Protocol B2](DU_LIEU.md#b2) mô tả quy tắc chọn h và giới hạn kết luận. Để chấm lại bản sao đã xác minh, dùng `python src/blackhole-evaluation/blackhole_evaluation.py b2 --variant B2 --experiment "inputs/$b2Id/$b2Analysis/b2/experiment.json"`. Để tạo bản sao mới từ raw, chạy lại `b2-analyze` với ID phân tích mới.
 
-Có thể kiểm tra một khung hình bằng `.\BlackHole3D_fixed_step_dp5.exe --snapshot frame.ppm` trong thư mục EXE. Để chạy cả kiểm thử GPU từ gốc repo, đặt `$env:B2_GL_TESTS='1'`, `$env:B2_TEST_BUILD='build/b2-release'` rồi chạy bộ kiểm thử công cụ mà không đặt lại biến này về 0. Các ca kiểm thử dùng thư mục tạm riêng.
+Có thể kiểm tra một khung hình bằng `.\BlackHole3D_fixed_step_dp5.exe --snapshot frame.ppm` trong thư mục EXE. Để chạy cả kiểm thử GPU từ gốc repo, đặt `$env:B2_GL_TESTS='1'`, `$env:B2_TEST_BUILD='build/msvc-vs2026'` rồi chạy bộ kiểm thử công cụ mà không đặt lại biến này về 0. Các ca kiểm thử dùng thư mục tạm riêng.
 
 <a id="af"></a>
 
@@ -374,12 +377,8 @@ Fixture có nhãn là dữ liệu giả kiểm thử đường đọc, không ph
 | Nhãn R0 trong báo cáo mẫu và nhật ký | `blackhole-evaluation` cho báo cáo mới | Bằng chứng đã lưu được giữ nguyên byte |
 ### Kiểm công cụ Precision Trade-off (bước 4)
 
-Từ gốc repo, trong môi trường Python của evaluator:
-
-```powershell
-python -m pip install -r benchmarks/b2/precision/requirements.txt
-python benchmarks/run.py precision-check --session benchmarks/results/precision-preflight-01
-```
+Theo [quy trình Windows, mục 4](../../docs/benckmark/HUONG_DAN_DO_B0_B3_WINDOWS.md):
+đọc đủ bốn ô trong manifest trước khi gọi timing với khóa B2 của đúng phiên.
 
 Dùng tên phiên mới cho mỗi lần chạy. Cần desktop OpenGL 4.3; không cần build
 renderer. Hai chương trình dùng [cùng shader](../../benchmarks/b2/precision/geodesic.comp).
@@ -392,7 +391,7 @@ Manifest ở gốc phiên ghi thiết bị OpenGL thực, mã băm và kết qu�
 thể. Trong `raw/precision`, mỗi biến thể lưu shader đã nạp, input/output NumPy
 nguyên kiểu, bộ đếm (bước nhận, RHS, lỗi, stage) và bảng sai số tại h và h/2.
 Dòng λ = 0 tách sai số biểu diễn đầu vào. Xem riêng `numerical_gates` cho
-ngưỡng vật lý; `status` kiểm công cụ, không chứng nhận snapshot B2.
+ngưỡng vật lý. PASS tổng cần cả hai biến thể và timestamp đạt cùng 4/4 ô boolean true; không chứng nhận snapshot B2.
 Timestamp chỉ kiểm khả năng đọc hai timestamp tăng dần quanh dispatch; nếu
 không khả dụng, giữ kết quả accuracy và đánh dấu timestamp bị chặn. Không có
 mẫu timing chính thức, khóa B2 hoặc kết luận hiệu năng từ phép thử này.

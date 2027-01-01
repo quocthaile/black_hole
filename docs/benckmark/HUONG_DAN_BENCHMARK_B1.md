@@ -1,5 +1,8 @@
 # Hướng dẫn benchmark B1 từ profiling đến đánh giá sai số
 
+[Quy trình đo B0–B3 trên Windows từ một checkout B3](HUONG_DAN_DO_B0_B3_WINDOWS.md).
+
+
 Dùng **PowerShell trên Windows**, chạy từ thư mục gốc `black_hole`. Các khối lệnh dùng chung biến trong một cửa sổ PowerShell. Mỗi phiên có thư mục riêng, không cần sửa CSV.
 
 | Mục tiêu | Cách chạy |
@@ -16,8 +19,9 @@ Dùng **PowerShell trên Windows**, chạy từ thư mục gốc `black_hole`. C
 Ba câu hỏi cần trả lời riêng là **đầu ra có khớp không**, **mỗi lần gọi `generateGrid()` tốn bao lâu** và **thời gian toàn khung thay đổi bao nhiêu**. Profiling giúp giải thích nguyên nhân. Chỉ các lượt timing chính đủ điều kiện mới dùng để công bố tăng tốc.
 
 Xem [hai mốc B0/B1 trong tổng quan](../../README.md#versions) và [bảng chức năng](../../src/blackhole-evaluation/README.md#commands).
-Chín target dưới đây chỉ phục vụ B1. Target đo `B0_initial` dùng cùng tùy chọn build nhưng
-[thu và phân tích λ = 0 trong phiên riêng](../../src/blackhole-evaluation/README.md#initial).
+Chín target replay không bao gồm hai probe B0. Dùng cùng build cho
+[`B0_initial` kiểm λ = 0](../../src/blackhole-evaluation/README.md#initial) và
+[`B0_euler` kiểm trace](../../src/blackhole-evaluation/README.md#euler), mỗi probe một phiên riêng.
 Không thêm target này vào hồ sơ driver, replay, lịch AB/BA hay gate tốc độ B1.
 
 ## 1. Chuẩn bị máy và kiểm tra nguồn
@@ -29,7 +33,10 @@ Cần Windows x64, Visual Studio 2026 với công cụ C++, CMake từ 4.2, vcpk
 - Sau `prepare`, giữ nguyên checkout, binary, thư viện, shader, input và cấu hình máy đến hết phiên. Nếu thay đổi, tạo phiên mới.
 
 ```powershell
-Set-Location 'D:\projects\black_hole'  # Sửa đường dẫn nếu dùng máy khác
+$repoRoot = git rev-parse --show-toplevel
+if ($LASTEXITCODE -or !$repoRoot) { throw 'Không ở trong repo' }
+Set-Location -LiteralPath $repoRoot
+if ((git branch --show-current) -cne 'research/blackhole-b3-adaptive') { throw 'Cần checkout B3' }
 $ErrorActionPreference = 'Stop'
 
 function Invoke-B1Checked {
@@ -38,7 +45,6 @@ function Invoke-B1Checked {
     if ($LASTEXITCODE -ne 0) { throw "$Program exited with $LASTEXITCODE" }
 }
 
-# Nếu biến chưa có, đặt theo nơi cài thật, ví dụ $env:VCPKG_ROOT = 'C:\vcpkg'
 if (-not $env:VCPKG_ROOT -or
     -not (Test-Path (Join-Path $env:VCPKG_ROOT 'scripts/buildsystems/vcpkg.cmake'))) {
     throw 'Check VCPKG_ROOT'
@@ -55,7 +61,7 @@ Invoke-B1Checked python @('benchmarks/b0_b1/generate.py','--check')
 $before = Get-ChildItem src/baseline,src/cpu_hotpath -Recurse -File -Force | Get-FileHash
 ```
 
-Kiểm tra nhánh là `research/bottleneck-corrected`. SHA checkout có thể khác mốc khóa. Generator đối chiếu cả 7 tệp B0 và 4 tệp B1 với Git, kể cả tệp lạ bị ignore. Nếu lỗi, kiểm tra đúng checkout và lịch sử Git trước khi tiếp tục. Giữ nguyên hai snapshot.
+Dùng `research/blackhole-b3-adaptive` cho phiên mới; replay vẫn nhận `research/bottleneck-corrected`. SHA checkout có thể khác mốc khóa. Generator đối chiếu cả 7 tệp B0 và 4 tệp B1 với Git, kể cả tệp lạ bị ignore. Nếu lỗi, kiểm tra đúng checkout và lịch sử Git trước khi tiếp tục. Giữ nguyên hai snapshot.
 
 ## 2. Bật benchmark, build Release và chạy test
 
@@ -73,7 +79,7 @@ finally {
 }
 ```
 
-`-D` là tham số dòng lệnh CMake. Tên option là `BLACK_HOLE_B1_BENCHMARK`. Không cần sửa `CMakeLists.txt`. Khi bật, CMake sinh mã dưới `build/msvc-vs2026/generated/b1/` và tạo 9 executable của thí nghiệm B1 dưới đây, cùng `B0_initial` cho phiên vật lý riêng.
+`-D` là tham số dòng lệnh CMake. Tên option là `BLACK_HOLE_B1_BENCHMARK`. Không cần sửa `CMakeLists.txt`. Khi bật, CMake sinh mã dưới `build/msvc-vs2026/generated/b1/` và tạo 9 executable của thí nghiệm B1 dưới đây, cùng hai probe `B0_initial`, `B0_euler` cho phiên vật lý riêng.
 
 | Target | Vai trò |
 |---|---|
@@ -422,7 +428,7 @@ Mã thoát 0 của EXE xác nhận hoàn thành thu. Quyết định sử dụng
 
 ## 11. Kết thúc và ghi kết luận
 
-Sau khi thu xong, trả option về OFF. Nếu chỉ đọc báo cáo cũ và chưa bật benchmark thì bỏ qua khối này.
+Tùy chọn: chỉ trả option về OFF sau khi hoàn thành mọi phiên cần build benchmark. Nếu chỉ đọc báo cáo cũ và chưa bật benchmark thì bỏ qua khối này.
 
 ```powershell
 Invoke-B1Checked cmake @('--preset','msvc-vs2026','-DBLACK_HOLE_B1_BENCHMARK=OFF')

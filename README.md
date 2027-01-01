@@ -1,5 +1,8 @@
 # black_hole
 
+[Quy trình đo B0–B3 trên Windows từ một checkout B3](docs/benckmark/HUONG_DAN_DO_B0_B3_WINDOWS.md).
+
+
 [Phiên bản](#versions) · [Kiểm chứng B2 và đo tay trên Windows](docs/benckmark/HUONG_DAN_DO_TAY_B2_B3.md) · [Đánh giá ngoại tuyến](#evaluation) · [Build](#build)
 
 <a id="versions"></a>

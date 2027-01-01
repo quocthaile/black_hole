@@ -21,7 +21,7 @@ from b0_b1 import replay
 # The same command-level query file is emitted by replay and manual profiles.
 QUERY_COLUMNS = "frame stage start_ns stop_ns elapsed_ns available read_frame reason".split()
 QUERY_DELAY = 8
-REPLAY_BRANCH = "research/bottleneck-corrected"
+REPLAY_BRANCHES = ("research/blackhole-b3-adaptive", "research/bottleneck-corrected")
 
 
 def check_identity(meta):
@@ -132,7 +132,7 @@ def collector():
 
 def fingerprint(build, targets):
     branch = git("branch", "--show-current").decode().strip()
-    require(branch == REPLAY_BRANCH, f"Unexpected branch {branch}")
+    require(branch in REPLAY_BRANCHES, f"Unexpected branch {branch}")
     hashes = generate.verify()
     sources = {}
     for variant in SOURCES:
@@ -273,7 +273,7 @@ def load_plan(session, live=False):
         if item["mode"] == "profile":
             require(item.get("gpu_scope") == GPU_SCOPE, "GPU_SCOPE: analyze legacy data at its original checkout")
     require(plan["session_id"] == session.name and plan["schema_version"] == "b1-v1"
-            and plan["branch"] == REPLAY_BRANCH and plan["preset"] == "MSVC-Release"
+            and plan["branch"] in REPLAY_BRANCHES and plan["preset"] == "MSVC-Release"
             and plan["archived_runtime"] is True and set(plan["sources"]) == set(SOURCES)
             and set(plan["binaries"]) == {j["target"] for j in plan["schedule"]}
             and plan["protocol_sha256"] == identity([B1, P])

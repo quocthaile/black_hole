@@ -110,12 +110,12 @@ def cli(argv):
     require(1 <= args.chunk_rays <= 30000, "PRECISION_CHUNK")
     pre, baseline = args.precision_session, args.b2_session
     meta = read_json(pre / "manifest.json", strict=True)
+    require(isinstance(meta, dict), "PRECISION_PREFLIGHT: expected manifest object")
+    errors = capture.preflight_errors(meta.get("variants"))
+    require(not errors, "PRECISION_PREFLIGHT: " + "; ".join(errors))
     require(meta["experiment"] == "b2-precision-preflight-v1" and meta["status"] == "PASS"
-            and meta["levels"] == capture.b2.LEVELS and "MX230" in meta["RENDERER"]
-            and all(meta["variants"][label]["status"] == "PASS"
-                    and meta["variants"][label]["timestamp"] == "PASS"
-                    and all(meta["variants"][label]["numerical_gates"][k] for k in meta["levels"])
-                    for label, _ in capture.VARIANTS), "PRECISION_PREFLIGHT")
+            and meta["levels"] == capture.b2.LEVELS and "MX230" in meta["RENDERER"],
+            "PRECISION_PREFLIGHT")
     require(inventory(pre / "raw/precision") == meta["artifacts"], "PRECISION_PREFLIGHT_FILES")
     for file in (capture.SHADER, capture.b2.SPEC_FILE, RAYS, PROTOCOL):
         require(meta["inputs"][file.relative_to(ROOT).as_posix()] == digest(file),

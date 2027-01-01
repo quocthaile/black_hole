@@ -181,8 +181,8 @@ def main():
             from b2.precision import timing
             return timing.cli(sys.argv[2:])
         if sys.argv[1] == "precision-check":
-            from b2.precision import capture
-            return capture.cli(sys.argv[2:])
+            from b2.precision import capture as precision_capture
+            return precision_capture.cli(sys.argv[2:])
         if sys.argv[1] in ("af", "af-analyze"):
             from development import capture as af_capture
             return af_capture.cli(sys.argv[1:])

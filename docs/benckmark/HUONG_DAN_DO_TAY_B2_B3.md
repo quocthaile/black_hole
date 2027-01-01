@@ -1,5 +1,8 @@
 # Đo tay toàn khung hình trên Windows x64: snapshot B2 và bản phát triển A–F
 
+[Quy trình đo B0–B3 trên Windows từ một checkout B3](HUONG_DAN_DO_B0_B3_WINDOWS.md).
+
+
 **CHƯA ĐO – chờ người dùng thực hiện trên Windows**
 
 **Mỗi lần đo do bạn điều khiển.** Bạn tạo phiên, mở đúng EXE, nhấn F8, thao tác trên cửa sổ, nhấn F9 rồi tự chạy lệnh phân tích. Chương trình ghi thời gian từng khung giữa các thao tác đó. Không cần bấm đồng hồ bằng tay. Không có lệnh chạy cả loạt hay tự chọn dữ liệu.
@@ -39,13 +42,13 @@ $ErrorActionPreference = 'Stop'
 $env:PYTHONUTF8 = '1'
 $env:B1_GL_TESTS = '0'
 $env:B2_GL_TESTS = '0'
-$build = 'build/b2-frame'
+$build = 'build/msvc-vs2026'
 $ev = 'src/blackhole-evaluation'
 $run = 'benchmarks/run.py'
 $target = 'BlackHole3D_fixed_step_dp5'
 $exe = "$target.exe"
 $driver = $null
-git branch --show-current
+if ((git branch --show-current) -cne 'research/blackhole-b3-adaptive') { throw 'Cần checkout B3' }
 $sha = git rev-parse HEAD
 if ($LASTEXITCODE) { throw 'Git HEAD' }
 $sha
@@ -57,11 +60,11 @@ cmake --version
 if (-not $env:VCPKG_ROOT -or -not (Test-Path "$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake")) {
     throw 'Dat VCPKG_ROOT tro toi ban cai vcpkg'
 }
-if (!(Test-Path 'build/eval/Scripts/python.exe')) {
-    py -3.12 -m venv build/eval
+if (!(Test-Path 'build/evaluation/Scripts/python.exe')) {
+    py -3.12 -m venv build/evaluation
     if ($LASTEXITCODE) { throw 'Tao venv' }
 }
-$py = (Resolve-Path 'build/eval/Scripts/python.exe').Path
+$py = (Resolve-Path 'build/evaluation/Scripts/python.exe').Path
 & $py --version
 & $py -m pip install -r "$ev/requirements.txt"
 if ($LASTEXITCODE) { throw 'Kiem tra Python va dependencies' }
@@ -77,14 +80,14 @@ if ($LASTEXITCODE) { throw 'Snapshot B2' }
 & $py "$ev/blackhole_evaluation.py" batch --help
 ```
 
-Đối chiếu nhánh `research/blackhole-b2-dp5`, SHA thực và **mọi** thay đổi chưa commit. [21fb040](https://github.com/quocthaile/black_hole/tree/21fb040a204ef1fa14001efab0985b4d469171ee) là **đầu vào** trước khi tách target, không mặc định là SHA bản mới. Nếu thiếu lịch sử, dùng bản clone đủ lịch sử. Hai lệnh kiểm phải trả 0: 11 tệp B0/B1, đúng 4 tệp B2 với CRLF chuẩn hóa về LF. Lệch hash, thừa tệp hoặc thiếu lệnh trong trợ giúp: dừng, đối chiếu lại checkout, không sửa manifest chuẩn để vượt kiểm tra.
+Đối chiếu nhánh `research/blackhole-b3-adaptive`, SHA thực và **mọi** thay đổi chưa commit. [21fb040](https://github.com/quocthaile/black_hole/tree/21fb040a204ef1fa14001efab0985b4d469171ee) là **đầu vào** trước khi tách target, không mặc định là SHA bản mới. Nếu thiếu lịch sử, dùng bản clone đủ lịch sử. Hai lệnh kiểm phải trả 0: 11 tệp B0/B1, đúng 4 tệp B2 với CRLF chuẩn hóa về LF. Lệch hash, thừa tệp hoặc thiếu lệnh trong trợ giúp: dừng, đối chiếu lại checkout, không sửa manifest chuẩn để vượt kiểm tra.
 
 ### 2.2. Build riêng B2 và đối chiếu runtime
 
 ```powershell
-cmake --preset msvc-vs2026 -B build/b2-frame
+cmake --preset msvc-vs2026 -DBLACK_HOLE_B1_BENCHMARK=ON
 if ($LASTEXITCODE) { throw 'Configure B2' }
-cmake --build build/b2-frame --config Release --target BlackHole3D_fixed_step_dp5
+cmake --build build/msvc-vs2026 --config Release --target BlackHole3D_fixed_step_dp5
 if ($LASTEXITCODE) { throw 'Build B2' }
 $bin = (Resolve-Path "$build/bin/Release/BlackHole3D_fixed_step_dp5").Path
 Get-Item "$build/$target.vcxproj","$bin/$exe","$bin/glew32.dll","$bin/glfw3.dll"
@@ -97,29 +100,25 @@ foreach ($name in $assets) {
 }
 ```
 
-Mong đợi EXE, hai DLL và ba shader khớp từng byte ở `build/b2-frame/bin/Release/BlackHole3D_fixed_step_dp5/`. Sai hoặc thiếu: kiểm vcpkg x64, cấu hình, đường dẫn và build lại target, không chép tệp thủ công. Trong Visual Studio chọn thủ công **BlackHole3D_fixed_step_dp5** làm Startup Project khi kiểm B2. Mặc định của repo vẫn là **BlackHole3D**.
+Mong đợi EXE, hai DLL và ba shader khớp từng byte ở `build/msvc-vs2026/bin/Release/BlackHole3D_fixed_step_dp5/`. Sai hoặc thiếu: kiểm vcpkg x64, cấu hình, đường dẫn và build lại target, không chép tệp thủ công. Trong Visual Studio chọn thủ công **BlackHole3D_fixed_step_dp5** làm Startup Project khi kiểm B2. Mặc định của repo vẫn là **BlackHole3D**.
 
 ### 2.3. Kiểm độc lập và mã sinh (không chạy replay)
 
 ```powershell
-cmake --build build/b2-frame --config Release --target BlackHole3D
+cmake --build build/msvc-vs2026 --config Release --target BlackHole3D
 if ($LASTEXITCODE) { throw 'Build phat trien' }
 cmake --build $build --config Release --target BlackHole3D_baseline BlackHole3D_cpu_hotpath
 if ($LASTEXITCODE) { throw 'Build B0/B1' }
 cmake --build $build --config Release
 if ($LASTEXITCODE) { throw 'Build chung' }
-$bench = 'build/b2-profile-check'
-cmake --preset msvc-vs2026 -B $bench -DBLACK_HOLE_B1_BENCHMARK=ON
-if ($LASTEXITCODE) { throw 'Configure ON' }
-cmake --build $bench --config Release --target B0_profile B1_profile
-if ($LASTEXITCODE) { throw 'Build profile' }
+$bench = $build
 & $py benchmarks/tests/test_gpu_scope.py --generated "$bench/generated/b1"
 if ($LASTEXITCODE) { throw 'Kiem tra moc GPU' }
 Select-String -Path "$bench/generated/b1/B0/measured.cpp","$bench/generated/b1/B1/measured.cpp",`
     "src/fixed_step_dp5/black_hole.cpp" -Pattern 'glDrawElements\(|glDispatchCompute\(|glDrawArrays\(' -Context 4,4
 ```
 
-Với `BLACK_HOLE_B1_BENCHMARK=OFF` (mặc định khi cấu hình mới) có bốn target; nếu tái dùng cache, kiểm cờ trong `CMakeCache.txt`. Mỗi EXE nằm trong `bin/Release/<target>/` riêng. Với ON, đối chiếu **cả hai** tệp sinh và host B2 với [bảng ba lệnh](#queries): đúng cặp mốc trong hàm vẽ, không bọc helper cũ hoặc dispatch một nhóm của trace. Sai vị trí thì dừng trước khi đo. Trên nhánh B2 chỉ kiểm tĩnh bản sinh B0/B1. Các lệnh replay `prepare`, `validate`, `timing`, `profile` của [quy trình khác](HUONG_DAN_BENCHMARK_B1.md) vẫn ràng buộc nhánh `research/bottleneck-corrected`, không dùng để thu B2.
+Với `BLACK_HOLE_B1_BENCHMARK=OFF` (mặc định khi cấu hình mới) có bốn target; nếu tái dùng cache, kiểm cờ trong `CMakeCache.txt`. Mỗi EXE nằm trong `bin/Release/<target>/` riêng. Với ON, đối chiếu **cả hai** tệp sinh và host B2 với [bảng ba lệnh](#queries): đúng cặp mốc trong hàm vẽ, không bọc helper cũ hoặc dispatch một nhóm của trace. Sai vị trí thì dừng trước khi đo. Replay B0/B1 chạy ngay trên B3 theo [quy trình replay](HUONG_DAN_BENCHMARK_B1.md), độc lập với đo tay.
 
 Kiểm riêng khả năng build sạch và cách ly shader (tùy chọn, cần thêm thời gian và dung lượng). Target sau dùng bản sao tạm, không mở ứng dụng. Nếu sai, xem log của bước build và kiểm từng thư mục runtime; không chỉnh snapshot để thử:
 
@@ -272,7 +271,7 @@ Chạy duy nhất lệnh mở cửa sổ dưới đây. Chờ EXE đóng rồi m
 
 ```powershell
 $bin = (Resolve-Path "$build/bin/Release/BlackHole3D_fixed_step_dp5").Path
-$fullSession = (Resolve-Path $session).Path
+$fullSession = (Resolve-Path -LiteralPath $session).Path
 Push-Location $bin
 try {
     & .\BlackHole3D_fixed_step_dp5.exe --manual-frame "$fullSession"
@@ -496,12 +495,14 @@ Khi cần CPU/GPU utilization, RAM, VRAM, dùng lượt riêng với công cụ 
 
 ### 11.1. Chọn bản dựng và kiểm tra driver
 
-Dùng CMake Tools với configure preset `msvc-vs2026`, build preset `MSVC-Release`, target `BlackHole3D`, thư mục `build/msvc-vs2026`. Nếu đã dựng ở nơi khác thì chỉ thay `$afBuild` bằng thư mục build tương ứng. Python 3.12 đã kích hoạt và có các gói trong [requirements.txt](../../src/blackhole-evaluation/requirements.txt); nếu chưa có, xem cách tạo môi trường ở §2.1. Có thể dùng `$py` đã chọn ở đó thay dòng `Get-Command`.
+Dùng lại cây build `build/msvc-vs2026` ở §2.2, preset `MSVC-Release` và target
+`BlackHole3D`. Giữ cùng môi trường Python 3.12 ở §2.1 với các gói trong
+[requirements.txt](../../src/blackhole-evaluation/requirements.txt).
 
 ```powershell
 $ErrorActionPreference = 'Stop'
 $env:PYTHONUTF8 = '1'
-$py = (Get-Command python -CommandType Application | Select-Object -First 1).Source
+$py = (Resolve-Path -LiteralPath './build/evaluation/Scripts/python.exe').Path
 $run = 'benchmarks/run.py'
 $ev = 'src/blackhole-evaluation'
 $afBuild = 'build/msvc-vs2026'
@@ -567,7 +568,7 @@ if ($planA.schema -cne 'manual-frame-v3' -or $planA.target -cne 'BlackHole3D' -o
 **Mở EXE**. Không truyền thêm `--config`, cờ hoặc tolerance cho `--manual-frame`; ứng dụng đọc cấu hình từ ticket gắn với plan đã xác minh. Đường dẫn phiên phải tuyệt đối, thư mục làm việc phải chứa EXE và shader tương ứng.
 
 ```powershell
-$absoluteA = (Resolve-Path $sessionA).Path
+$absoluteA = (Resolve-Path -LiteralPath $sessionA).Path
 Push-Location $afBin
 try {
     & .\BlackHole3D.exe --manual-frame $absoluteA
@@ -613,7 +614,7 @@ if ($planF.schema -cne 'manual-frame-v3' -or $planF.target -cne 'BlackHole3D' -o
 Tại **READY**, kiểm tiêu đề `F 111`, nhấn **F8**, để ứng dụng tự chạy đường camera như với A. Nhấn **F9** chỉ khi **READY TO SAVE**.
 
 ```powershell
-$absoluteF = (Resolve-Path $sessionF).Path
+$absoluteF = (Resolve-Path -LiteralPath $sessionF).Path
 Push-Location $afBin
 try {
     & .\BlackHole3D.exe --manual-frame $absoluteF
@@ -664,7 +665,7 @@ if ($plan.target -cne 'BlackHole3D' -or $plan.settings.configuration -cne $confi
 ```
 
 ```powershell
-$fullSession = (Resolve-Path $session).Path
+$fullSession = (Resolve-Path -LiteralPath $session).Path
 Push-Location $afBin
 try {
     & .\BlackHole3D.exe --manual-frame $fullSession

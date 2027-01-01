@@ -154,6 +154,27 @@ def exercise(folder, label, dtype, rays, points, protocol, timer_bits):
         GL.glDeleteProgram(program)
 
 
+def preflight_errors(variants):
+    """Check every expected cell, including cells absent after a failed exercise."""
+    errors = []
+    for label, _ in VARIANTS:
+        result = variants.get(label) if isinstance(variants, dict) else None
+        if not isinstance(result, dict):
+            result = {}
+        for field in ("status", "timestamp"):
+            if result.get(field) != "PASS":
+                errors.append(f"{label}/{field}: {result.get(field)!r}")
+        gates = result.get("numerical_gates")
+        for level in b2.LEVELS:
+            if not isinstance(gates, dict):
+                errors.append(f"{label}/{level}: missing or invalid numerical_gates object")
+            elif level not in gates:
+                errors.append(f"{label}/{level}: missing gate")
+            elif gates[level] is not True:
+                errors.append(f"{label}/{level}: expected true, got {gates[level]!r}")
+    return errors
+
+
 def cli(argv):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--session", required=True, type=session_path)
@@ -215,13 +236,16 @@ def cli(argv):
                 fp32, mixed = (np.load(folder / name / f"{level}-states.npy")
                                for name, _ in VARIANTS)
                 write_csv(folder / f"{level}-paired.csv", precision.paired(labels, fp32, mixed))
-        manifest["status"] = "PASS" if all(
-            v["status"] == v["timestamp"] == "PASS" for v in manifest["variants"].values()
-        ) else "BLOCKED"
+        errors = preflight_errors(manifest["variants"])
+        manifest["status"] = "BLOCKED" if errors else "PASS"
+        if errors:
+            manifest["reason"] = "; ".join(errors)
+            print("PRECISION_PREFLIGHT", manifest["reason"])
         return 0 if manifest["status"] == "PASS" else 2
     except Exception as error:
         manifest.update(status="BLOCKED", reason=str(error))
-        raise
+        print("PRECISION_PREFLIGHT", error)
+        return 2
     finally:
         glfw.terminate()
         manifest["artifacts"] = inventory(folder)
