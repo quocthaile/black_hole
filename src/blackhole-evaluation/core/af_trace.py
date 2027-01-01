@@ -3,7 +3,7 @@
 Read steps.csv, attempts.csv and checked ray and solver settings.
 Write checkpoint, error, solver, event and convergence CSVs without
 creating a B2 lock. Example via the adapter:
-python benchmarks/b1/run.py af-analyze --session benchmarks/results/b --analysis-id check
+python benchmarks/run.py af-analyze --session benchmarks/results/b --analysis-id check
 """
 from itertools import groupby
 import math

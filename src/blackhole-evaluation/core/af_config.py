@@ -2,7 +2,7 @@
 
 Read configs/af.json and configs/b2.json and return settings and
 dispatch poses without writing files.
-Example: python benchmarks/b1/run.py af --help
+Example: python benchmarks/run.py af --help
 """
 import math
 import struct

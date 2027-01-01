@@ -2,7 +2,7 @@
 
 Read frames.csv and the numbered .rgba/.map files from --images.
 Return per-frame metrics for images.csv. Example:
-python benchmarks/b1/run.py af-analyze --session benchmarks/results/f --analysis-id check --against benchmarks/results/d
+python benchmarks/run.py af-analyze --session benchmarks/results/f --analysis-id check --against benchmarks/results/d
 """
 import numpy as np
 

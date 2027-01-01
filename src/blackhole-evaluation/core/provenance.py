@@ -11,7 +11,7 @@ from .initial_protocol import seal
 from .targets import AF_TARGET, AF_VARIANT, B2_TARGET
 
 REPO = ROOT.parents[1]
-COLLECTOR = REPO / "benchmarks/b1"
+COLLECTOR = REPO / "benchmarks"
 RAW = REPO / "benchmarks/results"
 VARIANTS = {
     "initial": ("B0",),
@@ -168,15 +168,15 @@ def collector():
     # Resolve sibling imports from the collector, not archived code.
     if str(COLLECTOR) not in sys.path:
         sys.path.insert(0, str(COLLECTOR))
-    import analyze
-    import initial_capture
+    from b0_b1 import analyze
+    from b0 import capture as initial_capture
     return analyze, initial_capture
 
 
 def frame_adapter():
     if str(COLLECTOR) not in sys.path:
         sys.path.insert(0, str(COLLECTOR))
-    import frame_capture
+    from common.frame import capture as frame_capture
     return frame_capture
 
 
@@ -266,7 +266,7 @@ def b2_trace(config, rays, track, manifest, batch):
     from . import b2
     if str(COLLECTOR) not in sys.path:
         sys.path.insert(0, str(COLLECTOR))
-    import b2_capture
+    from b2 import capture as b2_capture
     exp = read_json(config, strict=True)
     require(exp.pop("experiment_sha256") == seal(exp), "EXPERIMENT_HASH")
     session = session_path(exp["raw"]["session_id"])

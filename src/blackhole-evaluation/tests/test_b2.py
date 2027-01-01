@@ -91,7 +91,7 @@ class B2Protocol(unittest.TestCase):
 
     def test_reject_changed_raw_and_fixture(self):
         provenance.collector()
-        import b2_capture
+        from b2 import capture as b2_capture
         with TemporaryDirectory() as d:
             session = Path(d).resolve() / "sample"
             folder = session / "raw/B2"
@@ -107,7 +107,7 @@ class B2Protocol(unittest.TestCase):
 
     def test_reject_replaced_copy(self):
         provenance.collector()
-        import b2_capture
+        from b2 import capture as b2_capture
         with TemporaryDirectory(dir=ROOT / "inputs") as d:
             base = Path(d).resolve()
             session = provenance.RAW / base.name

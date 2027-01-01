@@ -59,7 +59,7 @@ indent_style = space
 indent_size = 4
 tab_width = 4
 
-[benchmarks/b1/targets.cmake]
+[benchmarks/targets.cmake]
 indent_style = space
 indent_size = 4
 tab_width = 4
@@ -85,7 +85,7 @@ indent_style = space
 indent_size = 4
 tab_width = 4
 
-[benchmarks/b1/protocol.json]
+[benchmarks/b0_b1/protocol.json]
 indent_style = space
 indent_size = 4
 tab_width = 4

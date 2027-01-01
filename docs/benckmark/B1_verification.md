@@ -64,7 +64,7 @@ Chạy lại profile trong phiên mới trên desktop không bị gián đoạn 
 
 | Tệp | Trách nhiệm |
 |---|---|
-| CMakeLists.txt, benchmarks/b1/targets.cmake | Option mặc định OFF, add_b1_variant và dependency dùng chung |
+| CMakeLists.txt, benchmarks/targets.cmake | Option mặc định OFF, add_b1_variant và dependency dùng chung |
 | common.py, protocol.json, generate.py | verify, transform, products khóa snapshot và sinh mã có thể gỡ ngược |
 | replay.py, replay.hpp | records, decode, load, encode, apply theo B1V1 |
 | startup.hpp, capture.hpp | compiled, linked, preflight, inspectBlocks, calibrate, afterFrame, flush |
@@ -72,7 +72,7 @@ Chạy lại profile trong phiên mới trên desktop không bị gián đoạn 
 | evidence.py, run.py | fingerprint, schedule, prepare, launch, inspect_run, validate, checked_gate, capture |
 | validation.py, analyze.py, report.py | compare, verify_controls, evaluate, convert_run, invoke, analyze, render, svg |
 | src/r0/core/timing.py, core/report.py, r0.py | validate_collector, clock_floor, measured_run, paired_analysis, html, execute |
-| benchmarks/b1/tests/test_protocol.py | Test tạm có nhãn fixture và round-trip OpenGL tùy chọn |
+| benchmarks/tests/test_protocol.py | Test tạm có nhãn fixture và round-trip OpenGL tùy chọn |
 | README.md, docs/B1_performance_validation.md, src/r0/{README,DU_LIEU,THIET_KE}.md, examples/collector.template.json, .gitignore | Quy trình, hợp đồng, truy vết và tách dữ liệu sinh ra |
 
 Các số dòng sau được đọc từ `build/msvc-vs2026/generated/b1/<variant>/measured.cpp`
@@ -103,12 +103,12 @@ của phiên. Xem biên gốc và các khoảng CPU lồng nhau ở [§6.1](B1_p
   `cmake --build --preset MSVC-Release --parallel 4` thành công, sinh đúng một lần mỗi bản.
   Build lặp không sinh hoặc compile lại. OFF build thành công trước và sau, solution cuối
   chỉ có ba executable gốc, startup BlackHole3D.
-- `$env:B1_GL_TESTS='1'` và `python -m unittest discover -s benchmarks/b1/tests -v`
+- `$env:B1_GL_TESTS='1'` và `python -m unittest discover -s benchmarks/tests -v`
   đạt 23/23, gồm round-trip C++ thực, từ chối record hỏng và CLI bằng fixture tạm.
-- `python benchmarks/b1/run.py prepare --session benchmarks/results/intel-b1-03 --with-profile`
+- `python benchmarks/run.py prepare --session benchmarks/results/intel-b1-03 --with-profile`
   trả 0. `validate` và `timing` cùng phiên trả 2 như giải thích ở trên.
-- `python benchmarks/b1/analyze.py --session benchmarks/results/intel-b1-03 --analysis-id main`
-  và `python benchmarks/b1/report.py --session benchmarks/results/intel-b1-03 --analysis-id main`
+- `python benchmarks/b0_b1/analyze.py --session benchmarks/results/intel-b1-03 --analysis-id main`
+  và `python benchmarks/b0_b1/report.py --session benchmarks/results/intel-b1-03 --analysis-id main`
   trả 0. Cả 5 lần gọi R0 chỉ có validation đều trả 0. Sau khi OFF, chạy lại bằng ID
   `review` cho `validation.csv`, `cases.json` và hai SVG trùng byte. Hình không có điểm đo timing.
 - `python src/r0/r0.py benchmark --experiment inputs/intel-b1-03/main/static/experiment.json`

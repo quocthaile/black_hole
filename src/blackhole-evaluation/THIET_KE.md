@@ -21,7 +21,7 @@ Tại `f5fef575`, ba tệp `geodesic.comp` trên bản tải về có cùng SHA-
 
 ### B2 hiện hành trong BlackHole3D_fixed_step_dp5
 
-[Snapshot B2](../fixed_step_dp5/) là bản sao độc lập của host và ba shader, không liên kết với nguồn phát triển. [Bộ kiểm](../../benchmarks/b1/check_b2.py) chỉ đọc [manifest nguồn](../../benchmarks/b1/b2_snapshot.json); mỗi bản dựng còn có hash theo target, đường dẫn đầu vào, CMake, header, giao thức và nội dung thực trên đĩa. Đó là hai kiểm tra khác nhau: cùng thuật toán không biến EXE này thành EXE kia.
+[Snapshot B2](../fixed_step_dp5/) là bản sao độc lập của host và ba shader, không liên kết với nguồn phát triển. [Bộ kiểm](../../benchmarks/b2/check_snapshot.py) chỉ đọc [manifest nguồn](../../benchmarks/b2/b2_snapshot.json); mỗi bản dựng còn có hash theo target, đường dẫn đầu vào, CMake, header, giao thức và nội dung thực trên đĩa. Đó là hai kiểm tra khác nhau: cùng thuật toán không biến EXE này thành EXE kia.
 
 Từ [metric Schwarzschild, David Tong, §6.1, phương trình (6.256)](https://www.damtp.cam.ac.uk/user/tong/gr/grhtml/S6.html), lấy $f=(r-1)/r$, $r_s=1$. [initRay](../fixed_step_dp5/geodesic.comp#L83) chiếu hướng đơn vị của quan sát viên tĩnh lên cơ sở cầu và chia phần ngang cho $\sqrt f$. Khi đó $S_0=1/f$, nên $\dot T_0=\sqrt{S_0/f}=1/f$ và $E_0=1$. [geodesicRHS](../fixed_step_dp5/geodesic.comp#L123) tính lại bốn gia tốc tại từng stage, bao gồm $(r-1)A=rfA$ trong $\ddot r$. [dp5Step](../fixed_step_dp5/geodesic.comp#L171) tích phân cả tám biến theo [bảng hệ số §3](../../docs/design/B1_design.md#3-phương-trình-và-bước-dp5) với trọng số bậc 5 của [Dormand và Prince (1980), tr. 19–26](https://doi.org/10.1016/0771-050X%2880%2990013-3). Không tính ước lượng nhúng. Cấu hình A và cách khóa h được ghi trong [Data Protocol B2](DU_LIEU.md#b2).
 
@@ -63,7 +63,7 @@ flowchart TD
   W --> M
 ```
 
-Bộ thu trong `benchmarks/b1/` sinh mã vào cây build bằng các điểm neo của từng hàm.
+Bộ thu trong `benchmarks/` sinh mã vào cây build bằng các điểm neo của từng hàm.
 `run.py` khóa nguồn, trạng thái máy, plan, input và từng binary. Sau khi mỗi process đóng,
 `evidence.py` lập manifest cho raw `b1-v1`. `validation.py` kiểm tra artifact và đối chứng âm.
 `analyze.py` kiểm lại hash, ghép đúng lượt của một phiên và gọi CLI cho từng cảnh.
@@ -73,11 +73,11 @@ Bộ thu trong `benchmarks/b1/` sinh mã vào cây build bằng các điểm neo
 
 ### Phạm vi đo chung và riêng
 
-Một lần thu thủ công có một chế độ, không có phát lại hay tự thu bù. Khi chờ F8 có thể đã cấp phát query nhưng chưa có mẫu; sau khung 359 chỉ chờ xác nhận F9. [Máy trạng thái](../../benchmarks/b1/frame/state.hpp) không khởi động lại khi giữ phím. [Collector](../../benchmarks/b1/frame/capture.hpp) giữ dữ liệu trong RAM và ghi sau khi kết thúc, kể cả lý do khi hủy. [Bộ đọc](core/frame.py) kiểm lại cả warmup trước khi chấm.
+Một lần thu thủ công có một chế độ, không có phát lại hay tự thu bù. Khi chờ F8 có thể đã cấp phát query nhưng chưa có mẫu; sau khung 359 chỉ chờ xác nhận F9. [Máy trạng thái](../../benchmarks/common/frame/state.hpp) không khởi động lại khi giữ phím. [Collector](../../benchmarks/common/frame/capture.hpp) giữ dữ liệu trong RAM và ghi sau khi kết thúc, kể cả lý do khi hủy. [Bộ đọc](core/frame.py) kiểm lại cả warmup trước khi chấm.
 
 - **Timing**: thời gian CPU của vòng render từ trước `glClearColor` tới ngay sau `glfwPollEvents`, gồm cả swap; không phải độ trễ tới màn hình. Dùng lại `frame_stats` và `clock_floor`. Không trừ sàn và không loại khung chậm hợp lệ. Chỉ timing xác minh được mới vào nhóm cùng điều kiện; tổng hợp trung vị và min–max giữa các lượt, không gộp khung.
-- **Profile**: `grid_ns` đo `generateGrid` riêng. CPU đo trọn `drawGrid`, `dispatchCompute` và `drawFullScreenQuad`, kể cả chi phí phát query. [Cặp GL_TIMESTAMP](../../benchmarks/b1/gpu.hpp) chỉ bao một lệnh tương ứng: `glDrawElements`, `glDispatchCompute` toàn ảnh sau UBO/bind và trước barrier, `glDrawArrays`. Không đo dispatch trace. Phạm vi `gl_command_v1` giống mã sinh B0/B1, không gồm thiết lập GL. Mỗi khoảng đo trên dòng lệnh GPU vẫn có thể chịu ảnh hưởng của phụ thuộc và lịch thực thi. Không cộng CPU với GPU. [Chi tiết đọc trễ và trường thiếu](DU_LIEU.md#frame).
-- **Workload**: [SSBO](../../benchmarks/b1/frame/workload.hpp) chỉ phục vụ đếm công việc GLSL. Không dùng thời gian lượt này để tính FPS. Đối chiếu P, M, số bước và RHS thực thay vì suy từ số invocation.
+- **Profile**: `grid_ns` đo `generateGrid` riêng. CPU đo trọn `drawGrid`, `dispatchCompute` và `drawFullScreenQuad`, kể cả chi phí phát query. [Cặp GL_TIMESTAMP](../../benchmarks/common/gpu.hpp) chỉ bao một lệnh tương ứng: `glDrawElements`, `glDispatchCompute` toàn ảnh sau UBO/bind và trước barrier, `glDrawArrays`. Không đo dispatch trace. Phạm vi `gl_command_v1` giống mã sinh B0/B1, không gồm thiết lập GL. Mỗi khoảng đo trên dòng lệnh GPU vẫn có thể chịu ảnh hưởng của phụ thuộc và lịch thực thi. Không cộng CPU với GPU. [Chi tiết đọc trễ và trường thiếu](DU_LIEU.md#frame).
+- **Workload**: [SSBO](../../benchmarks/common/frame/workload.hpp) chỉ phục vụ đếm công việc GLSL. Không dùng thời gian lượt này để tính FPS. Đối chiếu P, M, số bước và RHS thực thay vì suy từ số invocation.
 
 Replay B0/B1 theo cặp và B2/A đo tay khác cách cấp đầu vào và khác công việc. UBO thiếu, mất focus, VSync hoặc cảnh khác có thể làm mất khả năng so sánh. Phải đọc điều kiện của từng chỉ số. Giao thức `manual-frame-v1` bọc toàn hàm trên GPU không tương đương v2; giữ công cụ gốc để phân tích riêng. Xem [sơ đồ](../../README.md#evaluation) và [hướng dẫn Windows](../../docs/benckmark/HUONG_DAN_DO_TAY_B2_B3.md).
 
@@ -93,7 +93,7 @@ Replay B0/B1 theo cặp và B2/A đo tay khác cách cấp đầu vào và khác
 
 `dispatchCompute()` của B1 cấp lại texture bằng `glTexImage2D` và gửi lệnh cho GPU. Thời gian CPU bao quanh hàm này có thể gồm chi phí gửi lệnh và chờ. Khi cần thời gian thực thi GPU, phải dùng đồng hồ GPU. [Mã ở dòng 577–610](https://github.com/quocthaile/black_hole/blob/f5fef575128729595c6e8fa7d01d06db9240570c/src/cpu_hotpath/black_hole.cpp#L577-L610) cũng ghi chú cần kiểm tra lại đồng bộ trước khi lấy mẫu texture. Không chụp ảnh, đọc buffer, ghi log từng khung hoặc thêm `glFinish()` vào lượt đo.
 
-**Giới hạn của phương án Python độc lập.** Một chương trình bên ngoài chỉ nhìn thấy thời gian khởi chạy và kết thúc tiến trình nếu không được cung cấp dữ liệu nội bộ. blackhole-evaluation không thể tự suy ra thời gian `generateGrid()`, giá trị uniform hoặc quỹ đạo từng tia từ một file EXE. Nếu giữ nguyên tuyệt đối hai cây mã mốc, có thể tạo bản đo trong thư mục build bằng cách sinh bản sao tạm có điểm đo từ đúng SHA, kiểm tra mã băm và lưu bản vá thu thập. Xem generator trong `benchmarks/b1/generate.py` và bảng điểm đo ở §6.1 tài liệu B1.
+**Giới hạn của phương án Python độc lập.** Một chương trình bên ngoài chỉ nhìn thấy thời gian khởi chạy và kết thúc tiến trình nếu không được cung cấp dữ liệu nội bộ. blackhole-evaluation không thể tự suy ra thời gian `generateGrid()`, giá trị uniform hoặc quỹ đạo từng tia từ một file EXE. Nếu giữ nguyên tuyệt đối hai cây mã mốc, có thể tạo bản đo trong thư mục build bằng cách sinh bản sao tạm có điểm đo từ đúng SHA, kiểm tra mã băm và lưu bản vá thu thập. Xem generator trong `benchmarks/b0_b1/generate.py` và bảng điểm đo ở §6.1 tài liệu B1.
 
 ## 3. Nghiệm chuẩn và bộ đọc checkpoint B2/B3
 
@@ -157,10 +157,10 @@ dùng quan sát viên tĩnh bên ngoài chân trời. Mục này chỉ chẩn đ
 ### Nguồn và đồng bộ
 
 B0 bình thường cấp UBO từ CPU, gọi compute, ghi RGBA8 và hiển thị quad. Ảnh không chứa các biến cục bộ.
-[Generator](../../benchmarks/b1/initial_generate.py) kiểm snapshot, chèn đúng một lần tại từng điểm neo và lưu bản vá C++/GLSL ở cây build. Target `B0_initial` có runtime riêng, không đi qua nhánh timing.
+[Generator](../../benchmarks/b0/generate.py) kiểm snapshot, chèn đúng một lần tại từng điểm neo và lưu bản vá C++/GLSL ở cây build. Target `B0_initial` có runtime riêng, không đi qua nhánh timing.
 Giữ nguyên phép tính của `initRay`; sao chép `dt_dL` cục bộ sau phép gán `ray.E`. Ghi `Ray` ngay sau khi hàm trả về, trước `rk4Step` (thực chất Euler). Bước 0 là định nghĩa của hook, không đọc biến `lambda` khai báo sau đó.
 
-[Collector](../../benchmarks/b1/initial/capture.hpp) cấp SSBO riêng cho mỗi dispatch, kiểm binding, dung lượng, nhóm 16 × 16, chỉ số và sentinel. Đệm `std430` gồm năm `vec4` liên tiếp/tia, stride 80 byte; bốn vector đầu theo `fp32` trong schema, vector cuối chứa ID + 1 để phát hiện thiếu ghi. Đệm nội bộ không phải file raw.
+[Collector](../../benchmarks/b0/initial/capture.hpp) cấp SSBO riêng cho mỗi dispatch, kiểm binding, dung lượng, nhóm 16 × 16, chỉ số và sentinel. Đệm `std430` gồm năm `vec4` liên tiếp/tia, stride 80 byte; bốn vector đầu theo `fp32` trong schema, vector cuối chứa ID + 1 để phát hiện thiếu ghi. Đệm nội bộ không phải file raw.
 [Gọi memory barrier](https://registry.khronos.org/OpenGL-Refpages/gl4/html/glMemoryBarrier.xhtml) với `GL_BUFFER_UPDATE_BARRIER_BIT` trước `glGetBufferSubData` đồng bộ, giải phóng SSBO sau đọc, dùng `GL_TEXTURE_UPDATE_BARRIER_BIT` trước đọc texture. Không thêm thao tác nào vào chín target cũ.
 
 Camera dùng công thức gốc và loại invocation ngoài 200 × 150. Python dựng độc lập hướng đơn vị từ UBO, với
@@ -231,7 +231,7 @@ lựa chọn thuật toán trong `BlackHole3D`, không phải hai bản dựng k
    0–255. Nhãn và ID dùng điểm gần nhất; tỷ lệ sai tính riêng trên 480.000 pixel.
    Phân biệt bắt đầu chuyển động, chuyển động, phục hồi và đứng yên. Phục hồi phải khớp
    chính xác; ảnh mức thấp chỉ báo sai số. Dữ liệu đếm trong lượt ảnh không thay workload.
-3. **Công việc.** [Collector](../../benchmarks/b1/frame/workload.hpp) đếm P bằng số slot
+3. **Công việc.** [Collector](../../benchmarks/common/frame/workload.hpp) đếm P bằng số slot
    GPU đã ghi, không lấy số invocation kể cả padding. [Bộ đọc](core/frame.py) kiểm chéo
    với lưới và tổng histogram. Mỗi bước nhận tốn 6 RHS ở B2, 7 ở B3; bước loại hoặc lỗi
    có thể dừng ở một stage trung gian. Dùng ΣRHS/ΣP và Σaccepted/ΣP trên khung 60–359.

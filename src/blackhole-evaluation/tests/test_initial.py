@@ -284,10 +284,10 @@ class Protocol(unittest.TestCase):
 
     def test_offline_round_trip(self):
         # Exercise the same adapter and subprocess as GPU data, with a fixture-only manifest.
-        sys.path.insert(0, str(ROOT.parents[1] / "benchmarks/b1"))
+        sys.path.insert(0, str(ROOT.parents[1] / "benchmarks"))
         self.addCleanup(sys.path.pop, 0)
-        import initial_capture as adapter
-        from common import inventory
+        from b0 import capture as adapter
+        from common.session import inventory
         with (
             TemporaryDirectory(dir=ROOT / "inputs", prefix="fixture_") as inputs,
             TemporaryDirectory() as tmp,

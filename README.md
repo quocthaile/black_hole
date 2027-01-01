@@ -125,15 +125,15 @@ và [kiểm toán số học](docs/design/baseline_numerical_audit.md).
 
 Từ gốc repo với Python 3.12 đã [cài thư viện](src/blackhole-evaluation/README.md),
 chạy riêng từng kiểm tra sau. Hai lệnh đầu chỉ kiểm tra, không cập nhật giá trị chuẩn.
-B0/B1 cần Git có [commit snapshot](benchmarks/b1/protocol.json).
+B0/B1 cần Git có [commit snapshot](benchmarks/b0_b1/protocol.json).
 B2 lấy nguồn từ [21fb040](https://github.com/quocthaile/black_hole/tree/21fb040a204ef1fa14001efab0985b4d469171ee)
-rồi tách target và đổi vị trí timestamp. [Bộ kiểm B2](benchmarks/b1/check_b2.py) yêu cầu
-đúng tên và SHA-256 của bốn tệp sau chuẩn hóa CRLF thành LF theo [manifest](benchmarks/b1/b2_snapshot.json).
+rồi tách target và đổi vị trí timestamp. [Bộ kiểm B2](benchmarks/b2/check_snapshot.py) yêu cầu
+đúng tên và SHA-256 của bốn tệp sau chuẩn hóa CRLF thành LF theo [manifest](benchmarks/b2/b2_snapshot.json).
 
 ```powershell
-python benchmarks/b1/generate.py --check
+python benchmarks/b0_b1/generate.py --check
 if ($LASTEXITCODE) { throw 'B0/B1' }
-python benchmarks/b1/check_b2.py --check
+python benchmarks/b2/check_snapshot.py --check
 if ($LASTEXITCODE) { throw 'B2' }
 python src/blackhole-evaluation/blackhole_evaluation.py cpu
 if ($LASTEXITCODE) { throw 'cpu' }

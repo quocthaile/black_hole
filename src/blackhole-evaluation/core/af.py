@@ -16,7 +16,7 @@ from .initial_protocol import seal
 def adapter():
     if str(provenance.COLLECTOR) not in sys.path:
         sys.path.insert(0, str(provenance.COLLECTOR))
-    import af_capture
+    from development import capture as af_capture
     return af_capture
 
 

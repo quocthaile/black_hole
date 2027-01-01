@@ -96,19 +96,19 @@ Vòng cặp vật thể nằm trước lưới (B0 dòng 657–684, B1 dòng 799
 ### 3.1. Cấu trúc và ranh giới thay đổi
 
 ```text
-benchmarks/b1/
+benchmarks/
   targets.cmake              # khai báo riêng các target đo
-  protocol.json              # phiên bản, SHA mốc, cảnh, số khung, thứ tự, tiêu chí
-  generate.py                # kiểm tra nguồn, sinh C++ và diff cho từng variant
-  initial_generate.py        # sinh mã cho B0_initial, ngoài chín target của thí nghiệm B1
-  initial/capture.hpp        # đọc trạng thái tại λ = 0, không có trong timing
-  initial_capture.py         # thu hoặc phân tích lại phiên λ = 0 độc lập
-  replay.py                  # tạo bảng trạng thái đầy đủ theo frame
-  startup.hpp                # dữ liệu trước main, điểm chèn lúc link chương trình
-  capture.hpp                # replay, đồng hồ, bộ đếm, đọc ngược và xuất raw
+  b0_b1/protocol.json              # phiên bản, SHA mốc, cảnh, số khung, thứ tự, tiêu chí
+  b0_b1/generate.py                # kiểm tra nguồn, sinh C++ và diff cho từng variant
+  b0/generate.py        # sinh mã cho B0_initial, ngoài chín target của thí nghiệm B1
+  b0/initial/capture.hpp        # đọc trạng thái tại λ = 0, không có trong timing
+  b0/capture.py         # thu hoặc phân tích lại phiên λ = 0 độc lập
+  b0_b1/replay.py                  # tạo bảng trạng thái đầy đủ theo frame
+  common/startup.hpp                # dữ liệu trước main, điểm chèn lúc link chương trình
+  b0_b1/capture.hpp                # replay, đồng hồ, bộ đếm, đọc ngược và xuất raw
   run.py                     # preflight, khởi chạy tuần tự, lưu manifest và log
-  analyze.py                 # adapter B1 gọi blackhole-evaluation, xử lý ngoại tuyến
-  report.py                  # bảng Markdown, CSV và hai hình SVG
+  b0_b1/analyze.py                 # adapter B1 gọi blackhole-evaluation, xử lý ngoại tuyến
+  b0_b1/report.py                  # bảng Markdown, CSV và hai hình SVG
   tests/test_protocol.py     # kiểm thử schema, ca âm, ghép cặp, thống kê
 build/msvc-vs2026/generated/b1/<variant>/
   measured.cpp  changes.diff  source.json
@@ -116,7 +116,7 @@ benchmarks/results/<session_id>/
   plan.json  inputs/  build/  raw/  controls/  derived/
 ```
 
-1. Thêm `option(BLACK_HOLE_B1_BENCHMARK ... OFF)` và `include(benchmarks/b1/targets.cmake)` có điều kiện ở **CMakeLists.txt gốc**, sau các hàm hiện có. Gọi helper ngay tại thư mục gốc vì đường dẫn shader dùng `CMAKE_CURRENT_SOURCE_DIR`. Khi OFF, không tìm Python và không thêm target. Không đổi preset, `vcpkg.json`, startup project hay đường chạy mặc định.
+1. Thêm `option(BLACK_HOLE_B1_BENCHMARK ... OFF)` và `include(benchmarks/targets.cmake)` có điều kiện ở **CMakeLists.txt gốc**, sau các hàm hiện có. Gọi helper ngay tại thư mục gốc vì đường dẫn shader dùng `CMAKE_CURRENT_SOURCE_DIR`. Khi OFF, không tìm Python và không thêm target. Không đổi preset, `vcpkg.json`, startup project hay đường chạy mặc định.
 2. Khi ON, tìm Python 3.10+ với thư viện chuẩn. Dùng `add_custom_command(OUTPUT ... DEPENDS ... VERBATIM)` theo từng variant, phụ thuộc source thật, script và protocol. Sinh đúng **một** `measured.cpp` cho mỗi snapshot. Để tránh nhiều project MSBuild ghi cùng đầu ra, dùng một `add_custom_target` cho mỗi variant với `DEPENDS` trỏ tới tệp sinh. Nối từng executable dùng tệp này với target sinh mã bằng `add_dependencies` theo [CMake 4.2, ví dụ `generate_table_csv`][cmakegen]. Dùng lại `add_black_hole_executable` và `add_black_hole_shaders` cho từng target đo. Chỉ trỏ về `src/baseline` hoặc `src/cpu_hotpath` theo bảng ở mục 1.
 3. Tạo `B0_validation`, `B1_validation`, `B0_timing`, `B1_timing` và sau đó `B0_profile`, `B1_profile`. Dùng compile definitions riêng theo mode để loại hoàn toàn mã đọc ngược và profiling khỏi timing. Hai target phụ `B0_frame_only`, `B1_frame_only` là đối chứng của timing. `B1_negative_x` là đối chứng của validation. Dùng chung tệp sinh với các khối điều kiện tại điểm chèn, không có solver thứ hai trong bộ thu.
 4. `generate.py` đọc blob ở SHA mốc bằng `git cat-file blob <sha>:<path>`, kiểm tra danh sách 7 tệp B0 và 4 tệp B1, từ chối tệp lạ, thiếu, symlink hoặc khác ngoài CRLF → LF. Khóa blob `black_hole.cpp` lần lượt là `926ac7c0cf6a9eb628ec27f29e000cec289a5c82` và `18c4127aff811c9a687dad456a9fcdf8ce00102b`. Dùng đoạn văn bản bao quanh lệnh làm điểm neo, yêu cầu đúng một khớp ở từng hàm, không chèn theo số dòng đơn thuần.
@@ -549,7 +549,7 @@ function Test-B1Snapshot {
     Invoke-B1Checked git @('diff','--exit-code',$base,'--','src/baseline','src/cpu_hotpath')
     Invoke-B1Checked git @('diff','--cached','--exit-code',$base,'--','src/baseline','src/cpu_hotpath')
     Invoke-B1Checked git @('ls-files','--others','--exclude-standard','--','src/baseline','src/cpu_hotpath')
-    Invoke-B1Checked python @('benchmarks/b1/generate.py','--check')
+    Invoke-B1Checked python @('benchmarks/b0_b1/generate.py','--check')
 }
 Test-B1Snapshot
 $before = Get-ChildItem src/baseline,src/cpu_hotpath -Recurse -File -Force | Get-FileHash
@@ -562,7 +562,7 @@ Invoke-B1Checked cmake @('--build','--preset','MSVC-Release','--parallel','4') |
 Invoke-B1Checked cmake @('--build','--preset','MSVC-Release','--parallel','4') |
     Tee-Object -FilePath build/b1-incremental.log
 $env:B1_GL_TESTS = '1'
-Invoke-B1Checked python @('-m','unittest','discover','-s','benchmarks/b1/tests','-v')
+Invoke-B1Checked python @('-m','unittest','discover','-s','benchmarks/tests','-v')
 Remove-Item Env:B1_GL_TESTS
 ```
 
@@ -602,9 +602,9 @@ Runner kiểm tra khai báo, lưu file, khóa hash và kiểm tra getter WGL. Ng
 ```powershell
 $id = [guid]::NewGuid().ToString('N')
 $session = Join-Path $PWD "benchmarks/results/$id"
-$runner = 'benchmarks/b1/run.py'
+$runner = 'benchmarks/run.py'
 $prepare = @($runner,'prepare','--session',$session,'--build','build/msvc-vs2026',
-             '--protocol','benchmarks/b1/protocol.json','--with-profile')
+             '--protocol','benchmarks/b0_b1/protocol.json','--with-profile')
 if (Test-Path -LiteralPath 'build/driver.json') { $prepare += @('--driver','build/driver.json') }
 Invoke-B1Checked python $prepare
 Invoke-B1Checked python @($runner,'validate','--session',$session)
@@ -636,7 +636,7 @@ Invoke-B1Checked python @($runner,'profile','--session',$session,'--gpu','if-sup
 function New-B1Analysis {
     param([string]$AnalysisId)
     $common = @('--session',$session,'--analysis-id',$AnalysisId)
-    & python benchmarks/b1/analyze.py @common
+    & python benchmarks/b0_b1/analyze.py @common
     $analysisExit = $LASTEXITCODE
     $derived = Join-Path $session "derived/$AnalysisId"
     if ($analysisExit -ne 0) {
@@ -644,7 +644,7 @@ function New-B1Analysis {
         if (-not (Test-Path -LiteralPath "$derived/analysis.json")) { throw 'Analysis blocked' }
         Write-Warning "Incomplete data, analysis exit $analysisExit"
     }
-    Invoke-B1Checked python (@('benchmarks/b1/report.py') + $common)
+    Invoke-B1Checked python (@('benchmarks/b0_b1/report.py') + $common)
     Start-Process "$derived/dashboard.html"
 }
 $analysis = 'main'
@@ -714,7 +714,7 @@ Nếu $S_{\rm grid}>1$ nhưng $S_{\rm frame}$ gần 1, so độ lớn tuyệt đ
 
 ### 11.2. Thứ tự triển khai theo tệp
 
-1. **`benchmarks/b1/protocol.json`, `replay.py`, `tests/test_protocol.py`** — khóa mốc, schema, chuỗi 19 + 3, năm scene, lịch và kiểm thử chuyển tiếp, hash, thống kê.
+1. **`benchmarks/b0_b1/protocol.json`, `replay.py`, `tests/test_protocol.py`** — khóa mốc, schema, chuỗi 19 + 3, năm scene, lịch và kiểm thử chuyển tiếp, hash, thống kê.
 2. **`generate.py`, `startup.hpp`, `targets.cmake`, `CMakeLists.txt`** — thêm option mặc định OFF, kiểm tra danh tính nguồn, sinh diff và build hai target validation từ đúng snapshot. Xác nhận đường chạy thường.
 3. **`capture.hpp`, `run.py`, `analyze.py`** — hoàn thành validation, bộ đếm trước `main()`, đọc ngược, đối chiếu và `B1_negative_x`. Chưa mở timing khi bộ phát hiện lỗi chưa đạt.
 4. **`capture.hpp`, `targets.cmake`, `run.py`** — thêm hai target timing và hai đối chứng `frame_only`, hiệu chuẩn, bộ nhớ mẫu, manifest, thu 360 khung và lịch ghép cặp.

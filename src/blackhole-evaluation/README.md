@@ -13,11 +13,11 @@ Xem [kiến trúc, công thức](THIET_KE.md), [schema, đơn vị, ví dụ](DU
 | `demo` | Mesa lịch sử và ba tia mẫu | Minh họa hồi quy, nghiệm và hội tụ | [Báo cáo lưu trữ](examples/report/dashboard.html) giữ nguyên nhãn cũ |
 | `cpu` | [Hồ sơ B0/B1](examples/cpu-archive.csv) | Đọc lại lưới, bộ đếm và ảnh 19 + 3 ca; không đo lại CPU | Đã kiểm [grid](core/grid.py) và [test hồ sơ](tests/test_evaluation.py) |
 | `reference` | [Ba tia](configs/rays.json) và [dung sai](configs/protocol.json) | Tự kiểm tra DOP853 FP64, hai nghiệm giải tích, quét DP5 CPU; không cần capture | Đã kiểm 33 + 33 + 17 mốc; [reference](core/reference.py), [convergence](core/convergence.py) |
-| `initial --variant B0` | Phiên riêng của B0 tại λ = 0 | Giá trị đo có null không? Có đúng cùng tia của quan sát viên tĩnh sau chuẩn hóa affine không? Không suy sai số ảnh/quỹ đạo | Đã thu 3 tia và 30.000 pixel, phát hiện sai lệch; [Collector](../../benchmarks/b1/initial/capture.hpp), [phân tích](core/initial.py), [test](tests/test_initial.py) |
-| `benchmark` | Một cảnh, hồ sơ B0/B1 cùng cấu hình | So lưới, ma trận, ảnh; kiểm ghép cặp; chỉ tổng hợp FPS, frame time, P99 và speedup khi phạm vi hợp lệ | Đã kiểm validation và tái đọc phiên cũ; [timing](core/timing.py), [test adapter](../../benchmarks/b1/tests/test_protocol.py). Không công bố timing mới |
-| `euler --variant B0` | Phiên riêng của `B0_euler` | Sai lệch tích phân theo RHS lịch sử và sai lệch toàn mô hình theo R0 | [Collector](../../benchmarks/b1/euler/capture.hpp), [phân tích](core/euler.py), [test](tests/test_euler.py) |
+| `initial --variant B0` | Phiên riêng của B0 tại λ = 0 | Giá trị đo có null không? Có đúng cùng tia của quan sát viên tĩnh sau chuẩn hóa affine không? Không suy sai số ảnh/quỹ đạo | Đã thu 3 tia và 30.000 pixel, phát hiện sai lệch; [Collector](../../benchmarks/b0/initial/capture.hpp), [phân tích](core/initial.py), [test](tests/test_initial.py) |
+| `benchmark` | Một cảnh, hồ sơ B0/B1 cùng cấu hình | So lưới, ma trận, ảnh; kiểm ghép cặp; chỉ tổng hợp FPS, frame time, P99 và speedup khi phạm vi hợp lệ | Đã kiểm validation và tái đọc phiên cũ; [timing](core/timing.py), [test adapter](../../benchmarks/tests/test_protocol.py). Không công bố timing mới |
+| `euler --variant B0` | Phiên riêng của `B0_euler` | Sai lệch tích phân theo RHS lịch sử và sai lệch toàn mô hình theo R0 | [Collector](../../benchmarks/b0/euler/capture.hpp), [phân tích](core/euler.py), [test](tests/test_euler.py) |
 | `batch --batch` | Danh sách phiên chỉ định, ID phân tích, SHA checkout và hash index | Kiểm lại raw và tổng hợp từng phép đo một lần | [Kiểm nguồn](core/provenance.py) |
-| `b2 --variant B2` | `BlackHole3D_fixed_step_dp5` cấu hình A, trace theo bước ở h và h/2 | Sai số tại 83 mốc, giao đầu trên năm ca riêng và điều kiện khóa h | [Collector](../../benchmarks/b1/b2_capture.py), [bộ đọc](core/b2.py), [kiểm thử](tests/test_b2.py) |
+| `b2 --variant B2` | `BlackHole3D_fixed_step_dp5` cấu hình A, trace theo bước ở h và h/2 | Sai số tại 83 mốc, giao đầu trên năm ca riêng và điều kiện khóa h | [Collector](../../benchmarks/b2/capture.py), [bộ đọc](core/b2.py), [kiểm thử](tests/test_b2.py) |
 | `frame --variant B2` | Phiên đo tay F8/F9 trên `BlackHole3D_fixed_step_dp5` Release | Timing toàn khung, profile CPU/GPU hoặc workload theo lượt riêng | [Hướng dẫn đo tay và batch](../../docs/benckmark/HUONG_DAN_DO_TAY_B2_B3.md) · [bộ đọc](core/frame.py) |
 | `frame --variant development` | Một lượt A–F, ticket `manual-frame-v3` | Timing / profile / workload, camera tĩnh, đường lặp hoặc chuột | [Đo tay](../../docs/benckmark/HUONG_DAN_DO_TAY_B2_B3.md#af-manual) · [ghép khối](../../docs/benckmark/HUONG_DAN_DO_TAY_B2_B3.md#af-batch) |
 | `af --variant development` | Trace hoặc ảnh của `BlackHole3D` A–F, một cấu hình mỗi phiên | Sai số so với R0, kiểm bước thử, hồi quy A, ảnh và giao đầu | [Cách thu](#af) · [giao thức](DU_LIEU.md#af) · [test](tests/test_af_diagnostics.py) |
@@ -70,7 +70,7 @@ Không dùng `prepare` hay lịch B1 trong phiên này.
 if (-not $env:VCPKG_ROOT -or -not (Test-Path "$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake")) {
     throw 'VCPKG_ROOT phải trỏ tới bản cài vcpkg'
 }
-python benchmarks/b1/generate.py --check
+python benchmarks/b0_b1/generate.py --check
 if ($LASTEXITCODE) { throw 'Snapshot không hợp lệ' }
 cmake --preset msvc-vs2026 -DBLACK_HOLE_B1_BENCHMARK=ON
 if ($LASTEXITCODE) { throw 'Configure' }
@@ -79,9 +79,9 @@ if ($LASTEXITCODE) { throw 'Build B0' }
 $id = 'initial-' + [guid]::NewGuid().ToString('N')
 $session = "benchmarks/results/$id"
 $analysis = 'first'
-python benchmarks/b1/run.py initial --session $session
+python benchmarks/run.py initial --session $session
 if ($LASTEXITCODE) { throw "Xem log trong $session/raw/B0_initial" }
-python benchmarks/b1/run.py initial-analyze --session $session --analysis-id $analysis
+python benchmarks/run.py initial-analyze --session $session --analysis-id $analysis
 if ($LASTEXITCODE -notin 0,1) { throw 'Hồ sơ hoặc tham chiếu không hợp lệ' }
 $report = "src/blackhole-evaluation/results/$id/$analysis/initial"
 Get-Content "$report/initial_summary.csv"
@@ -95,7 +95,7 @@ hash, shader đã nạp, ảnh, build lưu trữ và CSV; không cần EXE hiệ
 
 ```powershell
 $analysis = 'review-' + [guid]::NewGuid().ToString('N')
-python benchmarks/b1/run.py initial-analyze --session $session --analysis-id $analysis
+python benchmarks/run.py initial-analyze --session $session --analysis-id $analysis
 if ($LASTEXITCODE -notin 0,1) { throw 'Không thể kết luận' }
 # Gọi riêng CLI trên hồ sơ adapter vừa tạo; báo cáo mới tự nhận tên UTC.
 python src/blackhole-evaluation/blackhole_evaluation.py initial --variant B0 --experiment "inputs/$id/$analysis/initial/experiment.json"
@@ -112,9 +112,9 @@ Dùng bước build Release ở trên. Có thể thu `euler` độc lập với 
 $eulerId = 'euler-' + [guid]::NewGuid().ToString('N')
 $eulerAnalysis = 'first'
 $trace = "benchmarks/results/$eulerId"
-python benchmarks/b1/run.py euler --session $trace
+python benchmarks/run.py euler --session $trace
 if ($LASTEXITCODE) { throw "Xem $trace/raw/B0_euler/stderr.log" }
-python benchmarks/b1/run.py euler-analyze --session $trace --analysis-id $eulerAnalysis
+python benchmarks/run.py euler-analyze --session $trace --analysis-id $eulerAnalysis
 if ($LASTEXITCODE -notin 0,1) { throw "Xem $trace/derived/$eulerAnalysis" }
 $report = "src/blackhole-evaluation/results/$eulerId/$eulerAnalysis/euler"
 Import-Csv -LiteralPath "$report/euler_summary.csv"
@@ -127,26 +127,26 @@ Xem [quy ước Euler](DU_LIEU.md#euler). `euler-analyze` gọi CLI `euler --var
 
 ## B2 · Corrected Fixed-step DP5 trên Windows
 
-**Chốt nguồn không phải nghiệm thu số đo.** [Bốn tệp B2](../fixed_step_dp5/) tách khỏi `BlackHole3D` phát triển. Không hoán đổi EXE, shader, dự án hoặc hồ sơ driver giữa hai target. [Manifest nguồn](../../benchmarks/b1/b2_snapshot.json) kiểm tên tệp và SHA-256 sau chuẩn hóa CRLF → LF, không phải `b2_lock.json` do kiểm định h sinh ra.
+**Chốt nguồn không phải nghiệm thu số đo.** [Bốn tệp B2](../fixed_step_dp5/) tách khỏi `BlackHole3D` phát triển. Không hoán đổi EXE, shader, dự án hoặc hồ sơ driver giữa hai target. [Manifest nguồn](../../benchmarks/b2/b2_snapshot.json) kiểm tên tệp và SHA-256 sau chuẩn hóa CRLF → LF, không phải `b2_lock.json` do kiểm định h sinh ra.
 
 Từ gốc checkout có B2, dùng MSVC x64, OpenGL 4.3 và môi trường Python ở trên. Target `BlackHole3D_fixed_step_dp5` mặc định chạy cấu hình A. `--adaptiveEnabled 0 --earlyTerminationEnabled 0 --lodEnabled 0` chọn tường minh cùng cấu hình. EXE snapshot không có B–F. Dùng [target phát triển](#af) để so A–F. Lệnh thu độc lập với `prepare` và tùy chọn build B1.
 
 ```powershell
-python benchmarks/b1/check_b2.py --check
+python benchmarks/b2/check_snapshot.py --check
 if ($LASTEXITCODE) { throw 'Snapshot B2' }
 $build = 'build/b2-release'
 cmake --preset msvc-vs2026 -B $build
 if ($LASTEXITCODE) { throw 'Configure' }
 cmake --build $build --config Release --target BlackHole3D_fixed_step_dp5
 if ($LASTEXITCODE) { throw 'Build' }
-python benchmarks/b1/generate.py --check
+python benchmarks/b0_b1/generate.py --check
 if ($LASTEXITCODE) { throw 'Snapshot B0/B1' }
 $b2Id = 'b2-' + [guid]::NewGuid().ToString('N')
 $b2Analysis = 'first'
 $session = "benchmarks/results/$b2Id"
-python benchmarks/b1/run.py b2 --session $session --build $build
+python benchmarks/run.py b2 --session $session --build $build
 if ($LASTEXITCODE) { throw "Xem $session/raw/B2" }
-python benchmarks/b1/run.py b2-analyze --session $session --analysis-id $b2Analysis
+python benchmarks/run.py b2-analyze --session $session --analysis-id $b2Analysis
 if ($LASTEXITCODE -notin 0,1) { throw "Hồ sơ không hợp lệ. Xem $session/derived/$b2Analysis" }
 $report = "src/blackhole-evaluation/results/$b2Id/$b2Analysis/b2"
 Import-Csv -LiteralPath "$report/convergence.csv"
@@ -162,7 +162,7 @@ Có thể kiểm tra một khung hình bằng `.\BlackHole3D_fixed_step_dp5.exe 
 
 ## Chẩn đoán A–F trên cùng bản phát triển
 
-[Adapter](../../benchmarks/b1/af_capture.py) chạy EXE tự động **chỉ để kiểm trace hoặc ảnh**.
+[Adapter](../../benchmarks/development/capture.py) chạy EXE tự động **chỉ để kiểm trace hoặc ảnh**.
 Các lệnh này không nhấn phím, không thu timing, không xác nhận FPS hay speedup.
 Chạy từ gốc repo với môi trường Python 3.12 ở trên, Windows x64, OpenGL 4.3.
 Trong CMake Tools chọn `msvc-vs2026`, `MSVC-Release`, build cả `BlackHole3D` và
@@ -186,7 +186,7 @@ luôn do `BlackHole3D` thu; không đổi nhãn B2 thành A.
 
 ```powershell
 $tool = 'src/blackhole-evaluation'
-$runner = 'benchmarks/b1/run.py'
+$runner = 'benchmarks/run.py'
 $build = 'build/msvc-vs2026'
 $tag = 'af-' + [guid]::NewGuid().ToString('N')
 $raw = "benchmarks/results/$tag"
@@ -332,7 +332,7 @@ $id = Read-Host 'ID phiên B0/B1 đã chọn'
 $gate = Get-Content -LiteralPath "benchmarks/results/$id/validation_gate.json" -Raw | ConvertFrom-Json
 if ($gate.equivalent -ne $true) { throw 'Chưa có phiên validation hợp lệ' }
 $analysis = 'review-' + [guid]::NewGuid().ToString('N')
-python benchmarks/b1/analyze.py --session "benchmarks/results/$id" --analysis-id $analysis
+python benchmarks/b0_b1/analyze.py --session "benchmarks/results/$id" --analysis-id $analysis
 if ($LASTEXITCODE) { throw 'Xem issues.json của phiên' }
 python src/blackhole-evaluation/blackhole_evaluation.py benchmark --experiment "inputs/$id/$analysis/static/experiment.json"
 if ($LASTEXITCODE) { throw 'Xem dashboard của cảnh static' }
@@ -361,7 +361,7 @@ try {
     python -m unittest discover -s tests -v
     if ($LASTEXITCODE) { throw 'Test công cụ' }
 } finally { Pop-Location }
-python -m unittest discover -s benchmarks/b1/tests -v
+python -m unittest discover -s benchmarks/tests -v
 if ($LASTEXITCODE) { throw 'Test giao thức' }
 ```
 

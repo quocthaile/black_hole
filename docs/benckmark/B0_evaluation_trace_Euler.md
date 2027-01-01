@@ -16,9 +16,9 @@ Phạm vi theo `.vs/Doi_chieu_Black_Hole_B0-B3_1dff779.md`, §1, §2 và gói 1 
 
 | Thành phần | Thay đổi và ý nghĩa |
 |---|---|
-| [CMake](../../benchmarks/b1/targets.cmake#L10-L72) | Thêm `targets.cmake` vào `DEPENDS` của lệnh sinh `measured.cpp` và `source.json` cho B0/B1 vì [`generate.products()`](../../benchmarks/b1/generate.py#L225-L240) dùng tệp này để tính `build_id`. Thêm `B0_euler` với thư mục runtime riêng. Ba target sản phẩm và hai cây `src/baseline/`, `src/cpu_hotpath/` giữ nguyên. |
-| [Generator](../../benchmarks/b1/initial_generate.py#L71-L101) và [Collector](../../benchmarks/b1/euler/capture.hpp#L1-L38) | Sinh C++ và GLSL trong cây build. Giữ nguyên `initRay`, `geodesicRHS` và `rk4Step`. Ghi bước 0 và từng bước GPU của `radial`, `circle`, `inclined` vào SSBO. Phép đo này bỏ qua giao với đĩa và vật thể. |
-| [Kiểm tra phiên](../../benchmarks/b1/initial_capture.py#L132-L186) và [kiểm nguồn](../../src/blackhole-evaluation/core/provenance.py#L26-L139) | Đối chiếu `capture_id`, cấu hình Release, máy, driver, SHA, EXE, shader thực nạp, manifest và hash của raw. `batch` chỉ nhận các phiên được chọn và phát hiện một lần thu bị nhập lại qua nhiều ID phân tích. |
+| [CMake](../../benchmarks/targets.cmake#L10-L72) | Thêm `targets.cmake` vào `DEPENDS` của lệnh sinh `measured.cpp` và `source.json` cho B0/B1 vì [`generate.products()`](../../benchmarks/b0_b1/generate.py#L225-L240) dùng tệp này để tính `build_id`. Thêm `B0_euler` với thư mục runtime riêng. Ba target sản phẩm và hai cây `src/baseline/`, `src/cpu_hotpath/` giữ nguyên. |
+| [Generator](../../benchmarks/b0/generate.py#L71-L101) và [Collector](../../benchmarks/b0/euler/capture.hpp#L1-L38) | Sinh C++ và GLSL trong cây build. Giữ nguyên `initRay`, `geodesicRHS` và `rk4Step`. Ghi bước 0 và từng bước GPU của `radial`, `circle`, `inclined` vào SSBO. Phép đo này bỏ qua giao với đĩa và vật thể. |
+| [Kiểm tra phiên](../../benchmarks/b0/capture.py#L132-L186) và [kiểm nguồn](../../src/blackhole-evaluation/core/provenance.py#L26-L139) | Đối chiếu `capture_id`, cấu hình Release, máy, driver, SHA, EXE, shader thực nạp, manifest và hash của raw. `batch` chỉ nhận các phiên được chọn và phát hiện một lần thu bị nhập lại qua nhiều ID phân tích. |
 | [CLI](../../src/blackhole-evaluation/blackhole_evaluation.py#L24-L55) | Không có đối số chỉ in trợ giúp. `demo` phải được gọi rõ ràng. `compare` với CSV rời và `benchmark` với hồ sơ cũ chỉ dùng cho `--test-only` trong `results/fixtures/`. |
 | [Bộ đọc Euler](../../src/blackhole-evaluation/core/euler_protocol.py#L27) và [phân tích](../../src/blackhole-evaluation/core/euler.py#L62-L119) | Kiểm thứ tự, bước, miền giá trị, nhãn kết thúc và độ phủ. Xuất sai lệch từng mốc trong `euler_errors.csv` và cực đại theo tia trong `euler_summary.csv`. |
 
@@ -42,7 +42,7 @@ Hai phiên độc lập. Nghiệm lịch sử lấy trạng thái đầu từ ch
 
 [Danh sách phiên cục bộ](../../src/blackhole-evaluation/inputs/b0-verified.json) chọn `initial-b0-check-02/verified`, `euler-b0-check-02/verified` và `eval-b1-check-01/first`. Sau dấu `/` là `analysis_id`. [Dashboard](../../src/blackhole-evaluation/results/b0-verified/dashboard.html) và [batch.csv](../../src/blackhole-evaluation/results/b0-verified/batch.csv) tổng hợp kết quả. Các đường dẫn này nằm trong thư mục Git bỏ qua.
 
-**Nguồn đo.** [Manifest Euler](../../benchmarks/results/euler-b0-check-02/raw/B0_euler/manifest.json) ghi `checkout_sha=1dff7794eec4beda2f477fbae6bf4e4f27d59e0a` với các thay đổi chưa commit trong `dirty_paths`. Chỉ checkout SHA này sẽ thiếu mã đo mới. [Snapshot B0/B1](../../benchmarks/b1/protocol.json#L1-L7) dùng `f5fef575128729595c6e8fa7d01d06db9240570c`. [Nguồn gốc B0](../../README.md#versions) là `dc263bb5a1b72f5a24190d2e38b84b5c8fe9a317`.
+**Nguồn đo.** [Manifest Euler](../../benchmarks/results/euler-b0-check-02/raw/B0_euler/manifest.json) ghi `checkout_sha=1dff7794eec4beda2f477fbae6bf4e4f27d59e0a` với các thay đổi chưa commit trong `dirty_paths`. Chỉ checkout SHA này sẽ thiếu mã đo mới. [Snapshot B0/B1](../../benchmarks/b0_b1/protocol.json#L1-L7) dùng `f5fef575128729595c6e8fa7d01d06db9240570c`. [Nguồn gốc B0](../../README.md#versions) là `dc263bb5a1b72f5a24190d2e38b84b5c8fe9a317`.
 
 **Thiết bị và cấu hình.** [`startup.txt`](../../benchmarks/results/euler-b0-check-02/raw/B0_euler/startup.txt) ghi Release, Intel(R) UHD Graphics 770, OpenGL 4.3.0 và driver 32.0.101.7092. [Cấu hình Euler](../../src/blackhole-evaluation/configs/euler.json) dùng `D_LAMBDA = 1e7` m. [Trace gốc](../../benchmarks/results/euler-b0-check-02/raw/B0_euler/euler.csv) có 17.012 dòng dữ liệu, gồm 17.009 bước và ba trạng thái đầu.
 
@@ -105,7 +105,7 @@ Write-Output "Exit $code | $tool/results/$review/dashboard.html"
 | `1` · FAIL | Đọc từng phép kiểm trong `dashboard.json`. Giữ số đo hợp lệ dù vượt ngưỡng. |
 | `2` · INVALID | Kiểm tra `issues`, đường dẫn, SHA, manifest, raw và cấu hình. Không dùng kết quả này để kết luận về vật lý. |
 
-Nếu chỉ cần chấm lại một trace, chạy `python benchmarks/b1/run.py euler-analyze --session benchmarks/results/euler-b0-check-02 --analysis-id $review` sau khối trên. Lệnh này ghi vào `results/euler-b0-check-02/<analysis_id>/euler/` của công cụ. Khi chạy lần nữa, chọn ID mới.
+Nếu chỉ cần chấm lại một trace, chạy `python benchmarks/run.py euler-analyze --session benchmarks/results/euler-b0-check-02 --analysis-id $review` sau khối trên. Lệnh này ghi vào `results/euler-b0-check-02/<analysis_id>/euler/` của công cụ. Khi chạy lần nữa, chọn ID mới.
 
 <a id="tests"></a>
 
@@ -114,11 +114,11 @@ Nếu chỉ cần chấm lại một trace, chạy `python benchmarks/b1/run.py 
 Dùng [hướng dẫn môi trường Python](../../src/blackhole-evaluation/README.md#cài-đặt-và-chạy-độc-lập) nếu máy chưa có NumPy và SciPy. Các lệnh sau kiểm tra snapshot và phần mềm, bao gồm các ca sai hash, sai biến thể, ngoài đợt, trùng lần thu và thiếu bước trong [`test_euler.py`](../../src/blackhole-evaluation/tests/test_euler.py).
 
 ```powershell
-python benchmarks/b1/generate.py --check
+python benchmarks/b0_b1/generate.py --check
 if ($LASTEXITCODE) { throw 'Kiểm tra 11 tệp snapshot thất bại' }
 python -m unittest discover -s src/blackhole-evaluation -v
 if ($LASTEXITCODE) { throw 'Kiểm thử evaluation thất bại' }
-python -m unittest discover -s benchmarks/b1/tests -v
+python -m unittest discover -s benchmarks/tests -v
 if ($LASTEXITCODE) { throw 'Kiểm thử benchmark thất bại' }
 ```
 
@@ -129,7 +129,7 @@ cmake --build build/b0-evaluation --config Release --target B1_validation
 if ($LASTEXITCODE) { throw 'Build B1_validation thất bại' }
 $env:B1_TEST_BUILD = 'build/b0-evaluation'
 $env:B1_GL_TESTS = '1'
-python -m unittest discover -s benchmarks/b1/tests -v
+python -m unittest discover -s benchmarks/tests -v
 if ($LASTEXITCODE) { throw 'Kiểm thử benchmark với OpenGL thất bại' }
 ```
 
@@ -153,9 +153,9 @@ $tag = [guid]::NewGuid().ToString('N')
 foreach ($kind in 'initial','euler') {
     $id = "$kind-$tag"
     $session = "benchmarks/results/$id"
-    python benchmarks/b1/run.py $kind --build $build --session $session
+    python benchmarks/run.py $kind --build $build --session $session
     if ($LASTEXITCODE) { throw "Thu thất bại. Xem $session/raw/B0_$kind/stderr.log" }
-    python benchmarks/b1/run.py "$kind-analyze" --session $session --analysis-id first
+    python benchmarks/run.py "$kind-analyze" --session $session --analysis-id first
     if ($LASTEXITCODE -notin 0,1) { throw "Phân tích thất bại. Xem $session/derived/first" }
     $report = "src/blackhole-evaluation/results/$id/first/$kind"
     Import-Csv -LiteralPath "$report/$($kind)_summary.csv"

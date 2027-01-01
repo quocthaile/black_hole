@@ -89,7 +89,7 @@ function(add_dp5_target target host shader_dir)
         target_compile_definitions(${target} PRIVATE BLACK_HOLE_AF)
     endif()
 
-    target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/b1")
+    target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/common")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${host}")
     file(SHA256 "${CMAKE_CURRENT_SOURCE_DIR}/${host}" host_hash)
     target_compile_definitions(${target}
@@ -107,16 +107,16 @@ function(add_dp5_target target host shader_dir)
     file(GLOB frame_headers
         CONFIGURE_DEPENDS
         RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}"
-        "benchmarks/b1/frame/*.hpp"
+        "benchmarks/common/frame/*.hpp"
     )
     set(frame_inputs
         ${frame_headers}
         ${host}
         CMakeLists.txt
-        benchmarks/b1/startup.hpp
-        benchmarks/b1/preflight.hpp
-        benchmarks/b1/gpu.hpp
-        benchmarks/b1/protocol.json
+        benchmarks/common/startup.hpp
+        benchmarks/common/preflight.hpp
+        benchmarks/common/gpu.hpp
+        benchmarks/b0_b1/protocol.json
         src/blackhole-evaluation/configs/protocol.json
         src/blackhole-evaluation/configs/b2.json
         ${shader_dir}/geodesic.comp
@@ -144,7 +144,7 @@ function(add_dp5_target target host shader_dir)
     endforeach()
     string(SHA256 frame_id "${frame_hashes}")
 
-    file(READ "benchmarks/b1/protocol.json" protocol)
+    file(READ "benchmarks/b0_b1/protocol.json" protocol)
     string(JSON calibration GET "${protocol}" calibration_samples)
     target_compile_definitions(${target}
         PRIVATE
@@ -166,7 +166,7 @@ target_compile_definitions(BlackHole3D PRIVATE BLACK_HOLE_VARIANT="development")
 option(BLACK_HOLE_B1_BENCHMARK "Build instrumented copies of the frozen snapshots" OFF)
 if(BLACK_HOLE_B1_BENCHMARK)
     find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
-    include(benchmarks/b1/targets.cmake)
+    include(benchmarks/targets.cmake)
 endif()
 
 if(CMAKE_GENERATOR MATCHES "^Visual Studio")

@@ -51,7 +51,7 @@ Invoke-B1Checked git @('status','--short')
 $base = 'f5fef575128729595c6e8fa7d01d06db9240570c'
 Invoke-B1Checked git @('diff','--exit-code',$base,'--','src/baseline','src/cpu_hotpath')
 Invoke-B1Checked git @('diff','--cached','--exit-code',$base,'--','src/baseline','src/cpu_hotpath')
-Invoke-B1Checked python @('benchmarks/b1/generate.py','--check')
+Invoke-B1Checked python @('benchmarks/b0_b1/generate.py','--check')
 $before = Get-ChildItem src/baseline,src/cpu_hotpath -Recurse -File -Force | Get-FileHash
 ```
 
@@ -66,7 +66,7 @@ Invoke-B1Checked cmake @('--build','--preset','MSVC-Release','--parallel','4') |
 
 $env:B1_GL_TESTS = '1'
 try {
-    Invoke-B1Checked python @('-m','unittest','discover','-s','benchmarks/b1/tests','-v')
+    Invoke-B1Checked python @('-m','unittest','discover','-s','benchmarks/tests','-v')
 }
 finally {
     Remove-Item Env:B1_GL_TESTS -ErrorAction SilentlyContinue
@@ -133,7 +133,7 @@ finally { Pop-Location }
 $useDriverEvidence = $false  # Đổi thành $true khi đã hoàn thành mục 3.1
 $id = Get-Date -Format 'yyyyMMdd-HHmmss'
 $session = Join-Path $PWD "benchmarks/results/$id"
-$runner = 'benchmarks/b1/run.py'
+$runner = 'benchmarks/run.py'
 $prepare = @($runner,'prepare','--session',$session,'--with-profile')
 if ($useDriverEvidence) { $prepare += @('--driver','build/driver.json') }
 Invoke-B1Checked python $prepare
@@ -263,7 +263,7 @@ $derived = Join-Path $session "derived/$analysis"
 $analysisArgs = @('--session',$session,'--analysis-id',$analysis)
 if (Test-Path $derived) { throw 'Choose a new analysis ID' }
 
-python benchmarks/b1/analyze.py @analysisArgs
+python benchmarks/b0_b1/analyze.py @analysisArgs
 $analysisExit = $LASTEXITCODE
 if ($analysisExit -ne 0) {
     if (Test-Path "$derived/issues.json") {
@@ -273,7 +273,7 @@ if ($analysisExit -ne 0) {
     Write-Warning 'Partial results. Check excluded runs before drawing conclusions.'
 }
 
-python benchmarks/b1/report.py @analysisArgs
+python benchmarks/b0_b1/report.py @analysisArgs
 if ($LASTEXITCODE -ne 0) { throw 'Report failed' }
 Start-Process "$derived/dashboard.html"
 ```
@@ -427,7 +427,7 @@ Sau khi thu xong, trả option về OFF. Nếu chỉ đọc báo cáo cũ và ch
 ```powershell
 Invoke-B1Checked cmake @('--preset','msvc-vs2026','-DBLACK_HOLE_B1_BENCHMARK=OFF')
 Invoke-B1Checked cmake @('--build','--preset','MSVC-Release','--parallel','4')
-Invoke-B1Checked python @('benchmarks/b1/generate.py','--check')
+Invoke-B1Checked python @('benchmarks/b0_b1/generate.py','--check')
 $after = Get-ChildItem src/baseline,src/cpu_hotpath -Recurse -File -Force | Get-FileHash
 if (Compare-Object $before $after -Property Path,Hash) { throw 'Snapshot bytes changed' }
 ```
@@ -444,5 +444,5 @@ Lưu cả thư mục phiên khi cần bàn giao. Git bỏ qua dữ liệu sinh r
 - [Thiết kế và bảng điểm đo B1](B1_performance_validation.md)
 - [Nhật ký thực nghiệm Windows và giới hạn đã gặp](B1_verification.md)
 - [Hợp đồng dữ liệu blackhole-evaluation](../../src/blackhole-evaluation/DU_LIEU.md)
-- [Cấu hình chung của blackhole-evaluation](../../src/blackhole-evaluation/configs/protocol.json) và [lịch B1](../../benchmarks/b1/protocol.json)
+- [Cấu hình chung của blackhole-evaluation](../../src/blackhole-evaluation/configs/protocol.json) và [lịch B1](../../benchmarks/b0_b1/protocol.json)
 - [Yêu cầu B-01, B-03, P-01, P-02, E-01, E-02](../architecture/AGENT_REQUIREMENTS.md) cho phạm vi đề cương trang 1–2 và 4–7

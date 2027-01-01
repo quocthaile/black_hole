@@ -10,7 +10,7 @@
 
 ## 1. Phạm vi và thay đổi từ B1
 
-Sau [21fb040](https://github.com/quocthaile/black_hole/tree/21fb040a204ef1fa14001efab0985b4d469171ee), [host B2](../../src/fixed_step_dp5/black_hole.cpp) và ba shader ngoài cùng thư mục được chốt thành snapshot riêng. Hai shader quad vẫn nhúng trong C++. [Manifest nguồn](../../benchmarks/b1/b2_snapshot.json) khóa bốn tệp bằng SHA-256 sau chuẩn hóa CRLF → LF, khác `b2_lock.json` xác nhận h trên một bộ ca. Thay đổi của host khi chốt chỉ phục vụ tách target, include, nhận diện bản dựng và đo đạc; không thay phương trình, camera, ánh xạ pixel, màu, giao đầu hay chính sách dừng. `BlackHole3D` và `shaders/` dành cho phát triển; không ghi nhận là B3.
+Sau [21fb040](https://github.com/quocthaile/black_hole/tree/21fb040a204ef1fa14001efab0985b4d469171ee), [host B2](../../src/fixed_step_dp5/black_hole.cpp) và ba shader ngoài cùng thư mục được chốt thành snapshot riêng. Hai shader quad vẫn nhúng trong C++. [Manifest nguồn](../../benchmarks/b2/b2_snapshot.json) khóa bốn tệp bằng SHA-256 sau chuẩn hóa CRLF → LF, khác `b2_lock.json` xác nhận h trên một bộ ca. Thay đổi của host khi chốt chỉ phục vụ tách target, include, nhận diện bản dựng và đo đạc; không thay phương trình, camera, ánh xạ pixel, màu, giao đầu hay chính sách dừng. `BlackHole3D` và `shaders/` dành cho phát triển; không ghi nhận là B3.
 
 Tại [commit `d0bbeef`][revision], `BlackHole3D` chạy B2. Hai target `BlackHole3D_baseline` và `BlackHole3D_cpu_hotpath` vẫn là các snapshot B0 và B1. B2 giữ [cache lưới và `gridViewProjLocation`][grid] của B1. Các thay đổi chính nằm ở điều kiện đầu, phương trình geodesic, tích phân và cách xác định giao đầu.
 
@@ -115,7 +115,7 @@ flowchart TD
 [Quy trình F8/F9](../benckmark/HUONG_DAN_DO_TAY_B2_B3.md) dùng phiên độc lập với trace. A = 000: h = 1/32, 8.192 bước, biên bắt 1,0625 và thoát 40 theo rₛ; cửa sổ và framebuffer 800 × 600, compute 200 × 150, FOV 60°, Gravity tắt. Chỉ dùng 1/64 cho kiểm chứng số học.
 
 - Timing dùng đồng hồ CPU, gồm swap, từ trước clear đến sau poll. Workload riêng đếm tia và công việc qua GLSL/SSBO.
-- Profile dùng [ba cặp query](../../benchmarks/b1/gpu.hpp) `gl_command_v1`, cùng ranh giới như mã sinh B0/B1. Sau setup, đặt mốc sát `glDrawElements`, `glDispatchCompute` toàn ảnh trước barrier, `glDrawArrays` trong ba hàm tương ứng. CPU đo cả hàm nên có thể gồm thao tác phát query. Không suy tốc độ từ các khoảng này hoặc cộng chúng với thời gian CPU.
+- Profile dùng [ba cặp query](../../benchmarks/common/gpu.hpp) `gl_command_v1`, cùng ranh giới như mã sinh B0/B1. Sau setup, đặt mốc sát `glDrawElements`, `glDispatchCompute` toàn ảnh trước barrier, `glDrawArrays` trong ba hàm tương ứng. CPU đo cả hàm nên có thể gồm thao tác phát query. Không suy tốc độ từ các khoảng này hoặc cộng chúng với thời gian CPU.
 - Bản phát triển kế thừa cách đo. Để cô lập điều khiển bước sau này, thu lại A và B trên cùng build phát triển có hỗ trợ hai cấu hình. Không tái dùng lượt A cũ; ghi target, build và cờ của từng lượt. DP5(4) thích nghi, dừng sớm và LOD vẫn chưa triển khai.
 
 <a id="protocol"></a>
@@ -264,13 +264,13 @@ cmake --preset msvc-vs2026 -B $build
 if ($LASTEXITCODE) { throw 'Configure' }
 cmake --build $build --config Release --target BlackHole3D_fixed_step_dp5
 if ($LASTEXITCODE) { throw 'Build BlackHole3D_fixed_step_dp5' }
-python benchmarks/b1/generate.py --check
+python benchmarks/b0_b1/generate.py --check
 if ($LASTEXITCODE) { throw 'Snapshot B0/B1' }
-python benchmarks/b1/check_b2.py --check
+python benchmarks/b2/check_snapshot.py --check
 if ($LASTEXITCODE) { throw 'Snapshot B2' }
-python benchmarks/b1/run.py b2 --session $session --build $build
+python benchmarks/run.py b2 --session $session --build $build
 if ($LASTEXITCODE) { throw "Xem $session/raw/B2" }
-python benchmarks/b1/run.py b2-analyze --session $session --analysis-id first
+python benchmarks/run.py b2-analyze --session $session --analysis-id first
 if ($LASTEXITCODE -notin 0,1) { throw "Xem $session/derived/first" }
 $report = "src/blackhole-evaluation/results/$id/first/b2"
 Import-Csv -LiteralPath "$report/convergence.csv"
@@ -306,7 +306,7 @@ Import-Csv -LiteralPath "$report/events.csv"
 [checkpoints]: ../../src/blackhole-evaluation/core/b2.py#L39-L96
 [eventref]: ../../src/blackhole-evaluation/core/b2.py#L99-L140
 [evaluate]: ../../src/blackhole-evaluation/core/b2.py#L143-L186
-[capture]: ../../benchmarks/b1/b2_capture.py
+[capture]: ../../benchmarks/b2/capture.py
 [provenance]: ../../src/blackhole-evaluation/core/provenance.py
 [ignore]: ../../.gitignore
 [deps]: ../../src/blackhole-evaluation/requirements.txt

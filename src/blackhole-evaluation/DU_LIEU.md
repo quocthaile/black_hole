@@ -40,7 +40,7 @@ if ($LASTEXITCODE) { throw 'blackhole-evaluation benchmark' }
 
 ### Manifest cũ khi thiếu phần mở rộng
 
-Chỉ thử đường đọc cũ với `benchmark --test-only`. Đánh giá phiên thật yêu cầu `b1-v1`, archive runtime, gate và raw. CLI tái tạo các bảng từ cùng [adapter](../../benchmarks/b1/analyze.py) và kiểm tra từng hàng, kể cả khi hash trong `experiment.json` đã được tính lại.
+Chỉ thử đường đọc cũ với `benchmark --test-only`. Đánh giá phiên thật yêu cầu `b1-v1`, archive runtime, gate và raw. CLI tái tạo các bảng từ cùng [adapter](../../benchmarks/b0_b1/analyze.py) và kiểm tra từng hàng, kể cả khi hash trong `experiment.json` đã được tính lại.
 
 - `protocol` bằng `R0-sketch-1`. Ghi `scene`, `os`, `cpu`, `gpu`, `driver`, `build`, quy tắc `replay`, `clock` và ranh giới `frame_scope`. Giữ `compute` bằng [200,150] và `vsync` bằng false. Lưu thêm FOV, cửa sổ, camera, Gravity, số vật thể, chế độ nguồn, trình biên dịch và cách đồng bộ trong log hoặc khóa bổ sung.
 - `B0` và `B1` mỗi bên có `target` đúng tên executable, `commit` đủ 40 ký tự hex thường và `config` riêng cho đúng bản đo. Gắn mã này với cấu hình và bộ shader thực nạp. `grid_floor_ns` là mức sàn đo dương, xác định từ kiểm tra đồng hồ trên máy, dùng để loại phép chia không đáng tin. Bản thử dùng cùng manifest cho lượt validation và timing.
@@ -121,9 +121,9 @@ flowchart LR
     J -->|Có| K["b2_lock.json"]
 ```
 
-**Lượt thu.** Chỉ dùng `BlackHole3D_fixed_step_dp5`; mã và ba shader trong archive ở `build/source/src/fixed_step_dp5/`. `BlackHole3D` là bản phát triển, không thay thế khi thiếu EXE B2. [Adapter](../../benchmarks/b1/b2_capture.py) sao lưu bản MSVC Release, DLL, nguồn C++, shader và cấu hình trong `benchmarks/results/<session>/build/`. EXE chạy từ bản sao với working directory riêng. `raw/B2/` giữ `cases.txt`, `startup.txt`, `loaded.comp`, log, `steps.csv` và `manifest.json`. Kiểm SHA-256 của C++ nhúng trong EXE, shader đã stage so với nguồn và chuỗi GLSL thực nạp sau chuẩn hóa CRLF sang LF. `index.json` khóa manifest, gồm máy, driver, checkout, trạng thái worktree, cấu hình và hash. [provenance.b2_trace](core/provenance.py) kiểm lại cả bản sao trong `inputs/<session>/<analysis>/b2/`. Các tia chỉ định đã chuẩn hóa, không dùng FOV hay camera tương tác.
+**Lượt thu.** Chỉ dùng `BlackHole3D_fixed_step_dp5`; mã và ba shader trong archive ở `build/source/src/fixed_step_dp5/`. `BlackHole3D` là bản phát triển, không thay thế khi thiếu EXE B2. [Adapter](../../benchmarks/b2/capture.py) sao lưu bản MSVC Release, DLL, nguồn C++, shader và cấu hình trong `benchmarks/results/<session>/build/`. EXE chạy từ bản sao với working directory riêng. `raw/B2/` giữ `cases.txt`, `startup.txt`, `loaded.comp`, log, `steps.csv` và `manifest.json`. Kiểm SHA-256 của C++ nhúng trong EXE, shader đã stage so với nguồn và chuỗi GLSL thực nạp sau chuẩn hóa CRLF sang LF. `index.json` khóa manifest, gồm máy, driver, checkout, trạng thái worktree, cấu hình và hash. [provenance.b2_trace](core/provenance.py) kiểm lại cả bản sao trong `inputs/<session>/<analysis>/b2/`. Các tia chỉ định đã chuẩn hóa, không dùng FOV hay camera tương tác.
 
-**Định danh.** `b2_origin_sha` là mốc trước khi tách, `b2_snapshot_sha256` kiểm manifest bốn tệp, `checkout_sha` là HEAD thực. Trong manifest trace, `frame_id` khớp `build_id` của startup C++ và được [tính lại từ các đầu vào CMake](../../benchmarks/b1/b2_build.py); trường `build_id` của **manifest trace** khóa cả danh mục tệp lưu trữ. Với đo tay, `build_id` của plan và manifest chính là ID nhúng trong EXE. Không so hai loại hash khác nhau để kết luận hai lần thu dùng cùng bản dựng.
+**Định danh.** `b2_origin_sha` là mốc trước khi tách, `b2_snapshot_sha256` kiểm manifest bốn tệp, `checkout_sha` là HEAD thực. Trong manifest trace, `frame_id` khớp `build_id` của startup C++ và được [tính lại từ các đầu vào CMake](../../benchmarks/b2/build.py); trường `build_id` của **manifest trace** khóa cả danh mục tệp lưu trữ. Với đo tay, `build_id` của plan và manifest chính là ID nhúng trong EXE. Không so hai loại hash khác nhau để kết luận hai lần thu dùng cùng bản dựng.
 
 **Dòng dữ liệu.** Mỗi dòng `cases.txt` chứa tên ca, h, λ cuối, gốc xyz, hướng xyz, hai bán kính đĩa, M và M bộ (x,y,z,radius). Hai số 0 tắt đĩa. [Engine::trace](../fixed_step_dp5/black_hole.cpp#L932) dispatch một work group mỗi ca. Một invocation ghi bước 0 và từng bước tiếp theo. [read_steps](core/b2.py#L39) kiểm thứ tự ca, λ, tính hữu hạn, trạng thái, bộ đếm và giao đầu.
 
@@ -160,8 +160,8 @@ A/B/C/D/E/F lần lượt là `000/100/010/110/011/111`. Không có `001` hay `1
 Mỗi phiên có đúng một chế độ `trace` hoặc `images` và một cấu hình.
 Không dùng dữ liệu chẩn đoán này làm thời gian render hay thay cho phiên F8/F9.
 
-**Danh tính và truy vết.** [Adapter](../../benchmarks/b1/af_capture.py) tạo
-`benchmarks/results/<session>/` mới, kiểm [bản dựng](../../benchmarks/b1/af_build.py)
+**Danh tính và truy vết.** [Adapter](../../benchmarks/development/capture.py) tạo
+`benchmarks/results/<session>/` mới, kiểm [bản dựng](../../benchmarks/development/build.py)
 MSVC Release x64, đối chiếu project, SHA-256 host, dấu nhúng EXE, shader stage,
 header và các tệp cấu hình. `build_id` là ID nhúng của **target phát triển**;
 `runtime_hash` và `build_files` ràng buộc byte thực trong `build/runtime/` và
@@ -263,7 +263,7 @@ A–D luôn 200 × 150. FOV 60°, Gravity tắt, hai cầu, lưới hiển thị
 ## 3. blackhole-evaluation.initial.v1 — B0 tại λ = 0
 
 [Đặc tả dùng chung](configs/initial.json) là nguồn thứ tự cột, đơn vị, miền compute và ngưỡng.
-[Generator](../../benchmarks/b1/initial_generate.py) sinh header và thứ tự ghi FP32, [adapter](../../benchmarks/b1/initial_capture.py) và CLI dùng [cùng bộ đọc](core/initial_protocol.py).
+[Generator](../../benchmarks/b0/generate.py) sinh header và thứ tự ghi FP32, [adapter](../../benchmarks/b0/capture.py) và CLI dùng [cùng bộ đọc](core/initial_protocol.py).
 [Hướng dẫn thu](README.md#initial) tạo dữ liệu đầy đủ. Không nhập thủ công, không thay thế `b1-v1` hay `R0-sketch-1`.
 
 | Tầng | Tệp và kiểm tra |
@@ -311,7 +311,7 @@ Ngưỡng không thứ nguyên hoặc tính bằng radian với góc; so **≤**
 
 ## 4. blackhole-evaluation.euler.v1 — Forward Euler B0
 
-[Đặc tả](configs/euler.json) và [bộ đọc](core/euler_protocol.py) dùng cùng thứ tự cột. [Generator](../../benchmarks/b1/initial_generate.py) giữ nguyên `initRay`, `geodesicRHS` và `rk4Step` từ [shader B0, dòng 44–110](../baseline/geodesic.comp#L44-L110). Phần `main` của bản đo chỉ chạy ba tia [radial, circle, inclined](configs/rays.json), không xử lý giao với đĩa và vật thể. Camera và FOV không tham gia phép đo này.
+[Đặc tả](configs/euler.json) và [bộ đọc](core/euler_protocol.py) dùng cùng thứ tự cột. [Generator](../../benchmarks/b0/generate.py) giữ nguyên `initRay`, `geodesicRHS` và `rk4Step` từ [shader B0, dòng 44–110](../baseline/geodesic.comp#L44-L110). Phần `main` của bản đo chỉ chạy ba tia [radial, circle, inclined](configs/rays.json), không xử lý giao với đĩa và vật thể. Camera và FOV không tham gia phép đo này.
 
 | Tệp | Hợp đồng |
 |---|---|
@@ -322,7 +322,7 @@ Ngưỡng không thứ nguyên hoặc tính bằng radian với góc; so **≤**
 
 Các cột đầu là `case_id,ray_id,step,lambda_raw`. Tiếp theo là 16 trường `fp32` theo đặc tả và cuối cùng là `cpu_rs,reason`. Vị trí `x,y,z` cập nhật theo bước. `dx,dy,dz` là hướng đầu vào. `E,L` là hai trường gốc của `Ray`. `h` và `SagA_rs` lấy trực tiếp từ shader. CPU tính `lambda_raw = step * h` bằng FP64 để tránh tích lũy làm tròn khi cộng λ. Trần 60.000 bước mỗi tia. Dòng đầu tiên phủ mốc cuối phải ghi `end`, trước đó luôn là `running`. Thiếu bước, trùng, đảo thứ tự, lệch λ, sai miền hoặc hết ngân sách trước mốc cuối đều làm phiên không hợp lệ.
 
-[Collector](../../benchmarks/b1/euler/capture.hpp) dùng một work group 16 × 16 với ba invocation hữu ích. Mỗi invocation có 60.001 bản ghi riêng, mỗi bản ghi gồm năm `vec4` trong SSBO `std430`. Tổng dung lượng là 14.400.240 byte. Vector cuối giữ ID + 1, chỉ số bước, cờ kết thúc và một trường dự phòng. [Mã đọc chung](../../benchmarks/b1/initial/probe.hpp) kiểm tra kích thước và binding, gọi `glMemoryBarrier(GL_BUFFER_UPDATE_BARRIER_BIT)` trước `glGetBufferSubData`. Xem [Khronos, glMemoryBarrier, mục GL_BUFFER_UPDATE_BARRIER_BIT](https://wikis.khronos.org/opengl/GLAPI/glMemoryBarrier).
+[Collector](../../benchmarks/b0/euler/capture.hpp) dùng một work group 16 × 16 với ba invocation hữu ích. Mỗi invocation có 60.001 bản ghi riêng, mỗi bản ghi gồm năm `vec4` trong SSBO `std430`. Tổng dung lượng là 14.400.240 byte. Vector cuối giữ ID + 1, chỉ số bước, cờ kết thúc và một trường dự phòng. [Mã đọc chung](../../benchmarks/b0/initial/probe.hpp) kiểm tra kích thước và binding, gọi `glMemoryBarrier(GL_BUFFER_UPDATE_BARRIER_BIT)` trước `glGetBufferSubData`. Xem [Khronos, glMemoryBarrier, mục GL_BUFFER_UPDATE_BARRIER_BIT](https://wikis.khronos.org/opengl/GLAPI/glMemoryBarrier).
 
 ### Đổi thang và hai nghiệm đối chiếu
 
@@ -342,7 +342,7 @@ Nội suy tuyến tính sáu biến giữa hai bước bao mốc λ, lưu `step_
 
 ## 5. Kiểm nguồn và phạm vi báo cáo
 
-[Quy trình Windows](README.md#batch) khóa danh sách `sessions` của từng `batch_id`. Mỗi phần tử ghi `command,variant,session_id,analysis_id,checkout_sha,index_sha256`. [Bộ kiểm](core/provenance.py) ghép index với manifest, archive, hash từng tệp và CSV thực đọc. Cả hai probe ghi `capture_id` và cấu hình thực vào `startup.txt`. Chỉ nhận Release. Phiên cũ thiếu bằng chứng cần thu mới. SHA checkout khác vai trò với [snapshot_sha](../../benchmarks/b1/protocol.json) và [nguồn gốc B0](../../README.md#versions). Xem `dirty_paths` và các tệp mã đã lưu khi checkout có thay đổi.
+[Quy trình Windows](README.md#batch) khóa danh sách `sessions` của từng `batch_id`. Mỗi phần tử ghi `command,variant,session_id,analysis_id,checkout_sha,index_sha256`. [Bộ kiểm](core/provenance.py) ghép index với manifest, archive, hash từng tệp và CSV thực đọc. Cả hai probe ghi `capture_id` và cấu hình thực vào `startup.txt`. Chỉ nhận Release. Phiên cũ thiếu bằng chứng cần thu mới. SHA checkout khác vai trò với [snapshot_sha](../../benchmarks/b0_b1/protocol.json) và [nguồn gốc B0](../../README.md#versions). Xem `dirty_paths` và các tệp mã đã lưu khi checkout có thay đổi.
 
 Không nhập hai ID phân tích của cùng phiên, cùng `capture_id`, cùng index hoặc một bản sao có cùng lượt, thời điểm và dấu vết raw. Các giá trị đo trùng nhau ở hai lần thu độc lập vẫn có thể hợp lệ. Hash phát hiện sai khác so với hồ sơ đã khóa. Người tổng hợp cần bảo quản bản chọn đợt và raw gốc.
 
@@ -356,7 +356,7 @@ Không nhập hai ID phân tích của cùng phiên, cùng `capture_id`, cùng i
 
 ## 6. manual-frame-v2 · B2/A, một chế độ mỗi phiên
 
-[Hướng dẫn Windows](../../docs/benckmark/HUONG_DAN_DO_TAY_B2_B3.md) · [adapter](../../benchmarks/b1/frame_capture.py) · [kiểm chữ ký](../../benchmarks/b1/frame_seal.py) · [bộ đọc](core/frame.py).
+[Hướng dẫn Windows](../../docs/benckmark/HUONG_DAN_DO_TAY_B2_B3.md) · [adapter](../../benchmarks/common/frame/capture.py) · [kiểm chữ ký](../../benchmarks/common/frame/seal.py) · [bộ đọc](core/frame.py).
 
 | Đường dẫn trong `benchmarks/results/<session>/` | Điều kiện cần xác minh |
 |---|---|
@@ -368,7 +368,7 @@ Không nhập hai ID phân tích của cùng phiên, cùng `capture_id`, cùng i
 | `raw/frame/frames.csv` | Đúng thứ tự 0–359, warmup 0–59; không thiếu, không trùng. Kiểm kích thước, Gravity, camera và sự kiện cửa sổ. Chỉ chấm 60–359. |
 | `raw/frame/queries.csv` | Chỉ profile. Ba dòng theo thứ tự grid, compute, quad cho mỗi khung phát, kể cả khi thiếu kết quả. |
 
-**Hợp đồng GPU chung với profile B0/B1.** `gpu_scope=gl_command_v1` trong bằng chứng khởi động, metadata và báo cáo; manual ngoài profile dùng `none`. Kiểm theo [bộ đọc](../../benchmarks/b1/evidence.py), không đoán từ tên thư mục. Header:
+**Hợp đồng GPU chung với profile B0/B1.** `gpu_scope=gl_command_v1` trong bằng chứng khởi động, metadata và báo cáo; manual ngoài profile dùng `none`. Kiểm theo [bộ đọc](../../benchmarks/common/evidence.py), không đoán từ tên thư mục. Header:
 `frame,stage,start_ns,stop_ns,elapsed_ns,available,read_frame,reason`.
 
 - Khóa là `(frame, stage)` lúc phát, không phải thời điểm GPU hoàn thành. Với kết quả đã đọc: `read_frame` từ `frame + 8` đến 359, hoặc 360 cho đuôi. Cả hai đầu phải sẵn sàng trước khi lấy kết quả 64-bit.
@@ -384,14 +384,14 @@ Không nhập hai ID phân tích của cùng phiên, cùng `capture_id`, cùng i
 ## 7. manual-frame-v3 · BlackHole3D phát triển
 
 [Đo tay](../../docs/benckmark/HUONG_DAN_DO_TAY_B2_B3.md#af-manual) ·
-[Chuẩn bị và xác minh](../../benchmarks/b1/frame_capture.py) · [Đọc dữ liệu](core/frame.py).
+[Chuẩn bị và xác minh](../../benchmarks/common/frame/capture.py) · [Đọc dữ liệu](core/frame.py).
 Giữ nguyên cách ký, khóa một lần, nhật ký F8/F9, thời gian, kiểm cửa sổ, swap và
 `gl_command_v1` của §6. **Không** đổi nhãn phiên v2. Mỗi phiên có đúng một cấu hình.
 Chỉ mục ký băm plan và manifest; cả bản sao phân tích và raw được đọc lại trước khi chấm.
 
 | Thành phần | Khác biệt bắt buộc ở v3 |
 |---|---|
-| Plan, ticket và manifest | `variant=development`, `target=BlackHole3D`, EXE Release x64. Ticket khóa thêm mã, chuỗi ba bit và `camera_path`; đối chiếu bản dựng với [af_build.py](../../benchmarks/b1/af_build.py). Các giá trị thuộc `settings` của plan phải trùng [af.json](configs/af.json) và [b2.json](configs/b2.json) cho bộ điều khiển mặc định. |
+| Plan, ticket và manifest | `variant=development`, `target=BlackHole3D`, EXE Release x64. Ticket khóa thêm mã, chuỗi ba bit và `camera_path`; đối chiếu bản dựng với [af_build.py](../../benchmarks/development/build.py). Các giá trị thuộc `settings` của plan phải trùng [af.json](configs/af.json) và [b2.json](configs/b2.json) cho bộ điều khiển mặc định. |
 | Startup và nguồn thực nạp | `af_configuration`, `flags`, `camera_path`, UBO Camera 144 byte; `shader_camera` đọc cờ từ UBO, `shader_controller` ghi trần lần thử, atol, rtol, h_min, h_max, safety, minFactor, maxFactor, khoảng mốc bằng 0. Tham số lưu cả khi solver cố định không dùng chúng. Kiểm năm shader; chỉ workload thêm `FRAME_WORKLOAD`. |
 | Từng khung | `static` giữ nguyên camera; `camera` là kéo tay, chỉ mô tả; `path` dùng `path-v1` theo chỉ số, không có sự kiện kéo giả. Đọc 360 hàng theo thứ tự. Từ vị trí thật, tính lại chuyển động và lưới; chỉ E/F được giảm xuống 100×75. Bản phân tích bổ sung mức LOD và số nhóm dispatch. |
 | Workload | Thêm `stop_*` theo mã kết thúc, tổng bằng P từng khung. `distribution.csv` chứa `counter,value,rays` cho accepted và rhs trên 300 khung chính; kiểm tổng tia và tổng có trọng số. Không suy số RHS từ bước nhận nếu có lỗi hoặc lần thử bị loại. |

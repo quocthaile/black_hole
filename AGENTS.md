@@ -82,7 +82,7 @@ Never adjust an acceptance criterion or fixture to make a style edit pass.
 
 ## CMake coding style
 
-Scope these rules to the root CMakeLists.txt and benchmarks/b1/targets.cmake.
+Scope these rules to the root CMakeLists.txt and benchmarks/targets.cmake.
 
 - Preserve the existing target-based Modern CMake design. Use four spaces,
   lowercase command names and a practical target of 100 columns.
@@ -105,7 +105,7 @@ Apply these rules only to the hand-maintained configuration files listed here.
 - src/blackhole-evaluation/configs/b2.json
 - src/blackhole-evaluation/configs/protocol.json
 - src/blackhole-evaluation/configs/rays.json
-- benchmarks/b1/protocol.json
+- benchmarks/b0_b1/protocol.json
 - CMakePresets.json
 - vcpkg.json
 

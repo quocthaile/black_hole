@@ -41,7 +41,7 @@ $env:B1_GL_TESTS = '0'
 $env:B2_GL_TESTS = '0'
 $build = 'build/b2-frame'
 $ev = 'src/blackhole-evaluation'
-$run = 'benchmarks/b1/run.py'
+$run = 'benchmarks/run.py'
 $target = 'BlackHole3D_fixed_step_dp5'
 $exe = "$target.exe"
 $driver = $null
@@ -65,9 +65,9 @@ $py = (Resolve-Path 'build/eval/Scripts/python.exe').Path
 & $py --version
 & $py -m pip install -r "$ev/requirements.txt"
 if ($LASTEXITCODE) { throw 'Kiem tra Python va dependencies' }
-& $py benchmarks/b1/generate.py --check
+& $py benchmarks/b0_b1/generate.py --check
 if ($LASTEXITCODE) { throw 'Snapshot B0/B1' }
-& $py benchmarks/b1/check_b2.py --check
+& $py benchmarks/b2/check_snapshot.py --check
 if ($LASTEXITCODE) { throw 'Snapshot B2' }
 & $py $run --help
 & $py $run b2 --help
@@ -113,7 +113,7 @@ cmake --preset msvc-vs2026 -B $bench -DBLACK_HOLE_B1_BENCHMARK=ON
 if ($LASTEXITCODE) { throw 'Configure ON' }
 cmake --build $bench --config Release --target B0_profile B1_profile
 if ($LASTEXITCODE) { throw 'Build profile' }
-& $py benchmarks/b1/tests/test_gpu_scope.py --generated "$bench/generated/b1"
+& $py benchmarks/tests/test_gpu_scope.py --generated "$bench/generated/b1"
 if ($LASTEXITCODE) { throw 'Kiem tra moc GPU' }
 Select-String -Path "$bench/generated/b1/B0/measured.cpp","$bench/generated/b1/B1/measured.cpp",`
     "src/fixed_step_dp5/black_hole.cpp" -Pattern 'glDrawElements\(|glDispatchCompute\(|glDrawArrays\(' -Context 4,4
@@ -131,7 +131,7 @@ if ($LASTEXITCODE) { throw 'Build hoac cach ly shader that bai' }
 ### 2.4. Hồi quy phần mềm không có OpenGL
 
 ```powershell
-& $py -m unittest discover -s benchmarks/b1/tests -v
+& $py -m unittest discover -s benchmarks/tests -v
 if ($LASTEXITCODE) { throw 'Collector' }
 Push-Location $ev
 try {
@@ -139,17 +139,17 @@ try {
     if ($LASTEXITCODE) { throw 'Evaluation' }
 } finally { Pop-Location }
 $tmp = (New-Item -ItemType Directory -Path (Join-Path $env:TEMP ([guid]::NewGuid().ToString('N')))).FullName
-cl /nologo /EHsc /std:c++20 /utf-8 /UNDEBUG benchmarks/b1/tests/frame_state.cpp "/Fo$tmp/state.obj" "/Fe$tmp/state.exe"
+cl /nologo /EHsc /std:c++20 /utf-8 /UNDEBUG benchmarks/tests/frame_state.cpp "/Fo$tmp/state.obj" "/Fe$tmp/state.exe"
 if ($LASTEXITCODE) { throw 'Compile state' }
 & "$tmp/state.exe"
 if ($LASTEXITCODE) { throw 'State' }
-cl /nologo /EHsc /std:c++20 /utf-8 /UNDEBUG benchmarks/b1/tests/gpu_queries.cpp "/Fo$tmp/gpu.obj" "/Fe$tmp/gpu.exe"
+cl /nologo /EHsc /std:c++20 /utf-8 /UNDEBUG benchmarks/tests/gpu_queries.cpp "/Fo$tmp/gpu.obj" "/Fe$tmp/gpu.exe"
 if ($LASTEXITCODE) { throw 'Compile fake GL' }
 & "$tmp/gpu.exe" "$tmp/queries.csv"
 if ($LASTEXITCODE) { throw 'Fake GL' }
-& $py benchmarks/b1/tests/test_gpu_reader.py "$tmp/queries.csv"
+& $py benchmarks/tests/test_gpu_reader.py "$tmp/queries.csv"
 if ($LASTEXITCODE) { throw 'Doc query gia lap' }
-cl /nologo /EHsc /std:c++20 /utf-8 /UNDEBUG benchmarks/b1/tests/af_workload.cpp "/Fo$tmp/af.obj" "/Fe$tmp/af.exe"
+cl /nologo /EHsc /std:c++20 /utf-8 /UNDEBUG benchmarks/tests/development_workload.cpp "/Fo$tmp/af.obj" "/Fe$tmp/af.exe"
 if ($LASTEXITCODE) { throw 'Compile fake SSBO' }
 & "$tmp/af.exe"
 if ($LASTEXITCODE) { throw 'Kiem tra SSBO A-F' }
@@ -250,7 +250,7 @@ if ($LASTEXITCODE) { throw "Kiem tra $session va thong bao loi" }
 $plan = Get-Content -LiteralPath "$session/plan.json" -Raw -Encoding UTF8 | ConvertFrom-Json
 $plan | Format-List session_id,capture_id,variant,target,schema,mode,scene,gpu_scope,runtime,build_id,branch,checkout_sha,dirty_paths
 $scope = if ($mode -ceq 'profile') { 'gl_command_v1' } else { 'none' }
-$snapshotHash = (Get-FileHash 'benchmarks/b1/b2_snapshot.json' -Algorithm SHA256).Hash
+$snapshotHash = (Get-FileHash 'benchmarks/b2/b2_snapshot.json' -Algorithm SHA256).Hash
 if ($plan.gpu_scope -cne $scope -or $plan.b2_snapshot_sha256 -ne $snapshotHash) { throw 'Sai scope hoac snapshot' }
 $plan.settings
 $plan.machine
@@ -329,7 +329,7 @@ Mong đợi `READY → F8 → READY_TO_SAVE → F9 → END` tại số khung 0, 
 | 1 · `compute` / `gpu_compute_ns` | `dispatchCompute` | `glDispatchCompute(groupsX, groupsY, 1)` của toàn ảnh | `dispatch_cpu_ns` |
 | 2 · `quad` / `gpu_quad_ns` | `drawFullScreenQuad` | `glDrawArrays(...)` | `quad_cpu_ns` |
 
-Kiểm cặp `gpuBegin`/`gpuEnd` trong mã ở §2.3 và [Collector](../../benchmarks/b1/gpu.hpp). Setup program, VAO, texture, uniform, blend, depth nằm ngoài cặp mốc. Cặp compute nằm **sau** upload UBO và bind image, **trước** barrier. Không đo `renderScene`, trace, snapshot, tương tác, trước F8, lúc chờ F9, timing hay workload. Khi GPU hỗ trợ, mỗi khung profile phát 6 timestamp. C++ chỉ đọc kết quả 64-bit khi cả hai đầu đã sẵn sàng, thăm dò từ khung phát + 8, thử lại nếu cần. Đuôi đọc sau cùng có `read_frame=360`, giới hạn chờ 2 giây. Đây không phải khung render thứ 361.
+Kiểm cặp `gpuBegin`/`gpuEnd` trong mã ở §2.3 và [Collector](../../benchmarks/common/gpu.hpp). Setup program, VAO, texture, uniform, blend, depth nằm ngoài cặp mốc. Cặp compute nằm **sau** upload UBO và bind image, **trước** barrier. Không đo `renderScene`, trace, snapshot, tương tác, trước F8, lúc chờ F9, timing hay workload. Khi GPU hỗ trợ, mỗi khung profile phát 6 timestamp. C++ chỉ đọc kết quả 64-bit khi cả hai đầu đã sẵn sàng, thăm dò từ khung phát + 8, thử lại nếu cần. Đuôi đọc sau cùng có `read_frame=360`, giới hạn chờ 2 giây. Đây không phải khung render thứ 361.
 
 ```powershell
 if ($mode -cne 'profile') { throw 'Chi kiem khoi nay voi profile' }
@@ -502,7 +502,7 @@ Dùng CMake Tools với configure preset `msvc-vs2026`, build preset `MSVC-Relea
 $ErrorActionPreference = 'Stop'
 $env:PYTHONUTF8 = '1'
 $py = (Get-Command python -CommandType Application | Select-Object -First 1).Source
-$run = 'benchmarks/b1/run.py'
+$run = 'benchmarks/run.py'
 $ev = 'src/blackhole-evaluation'
 $afBuild = 'build/msvc-vs2026'
 $afBin = (Resolve-Path "$afBuild/bin/Release/BlackHole3D").Path
