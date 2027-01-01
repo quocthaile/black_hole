@@ -84,7 +84,7 @@ def select(path):
             )
             captures = [("capture", meta["capture_id"]), ("frame", seal(meta["artifacts"]))]
         elif kind == "af":
-            from . import af
+            from .development import evaluate as af
             meta, _ = af.adapter().verify(session)
             require(meta["source"] == "gpu" and meta["variant"] == AF_VARIANT, "BATCH_SOURCE")
             captures = [("capture", meta["capture_id"]), ("af", seal(meta["artifacts"]))]

@@ -1,7 +1,7 @@
 """FIXTURE: verify the A–F frame reader, not renderer timing or GPU correctness.
 
 No input files or published reports. The tests write startup text in a temporary
-directory only. From src/blackhole-evaluation: python -m unittest tests.test_frame_af
+directory only. From src/blackhole-evaluation: python -m unittest tests.test_frame_development
 """
 from copy import deepcopy
 from pathlib import Path
@@ -9,7 +9,8 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from core import af_config, frame, provenance
+from core import frame, provenance
+from core.development import config as af_config
 from core.files import read_csv, write_csv
 from core.targets import B2_TARGET, FRAME_SCHEMA
 

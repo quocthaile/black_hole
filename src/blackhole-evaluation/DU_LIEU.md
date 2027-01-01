@@ -152,7 +152,7 @@ flowchart LR
 
 ### blackhole-evaluation.af.v1 · Trace và ảnh của bản phát triển
 
-[Các lệnh thu và phân tích](README.md#af) dùng chung [bảng cấu hình](configs/af.json).
+[Các lệnh thu và phân tích](README.md#af) dùng chung [bảng cấu hình](configs/development.json).
 `variant=development`, `target=BlackHole3D`, `executable=BlackHole3D.exe`, `run_id=AF`.
 `solver` là `B2` hoặc `B3`, độc lập với tên target. `config` là nhãn A–F;
 `flags` là **chuỗi** ba bit theo thứ tự `adaptiveEnabled,earlyTerminationEnabled,lodEnabled`.
@@ -176,7 +176,7 @@ archive, gồm các DLL. Không nhầm với `build_id` của manifest trace B2.
 | `raw/AF/frames.csv`, `<frame>.rgba`, `<frame>.map` | Chỉ ảnh. Dùng kích thước thật của từng khung, không đọc vùng đệm workgroup hoặc phần SSBO dư. |
 
 `af-analyze` khóa bản sao đã kiểm trong `inputs/<session>/<analysis>/af/` cùng
-`experiment.json`; [bộ đọc](core/af.py) đối chiếu lại raw, index, archive, hash adapter
+`experiment.json`; [bộ đọc](core/development/evaluate.py) đối chiếu lại raw, index, archive, hash adapter
 và mọi tệp bản sao. `--against` lưu cả ID, hash manifest và index phía đối chứng;
 kiểm trùng máy, GPU, driver, build, mode và tolerance, không tự chọn phiên gần nhất.
 Kết quả ở `results/<session>/<analysis>/af/`: `manifest.json`, `dashboard.json`,
@@ -202,7 +202,7 @@ mức cố định h và h/2. B/D/F có một mức `adaptive` mỗi phiên, bư
   hàng 0. Số thứ tự bắt đầu từ 1 mỗi ca và mức. `accepted` ở **đây** bằng 0/1,
   `rhs` là số lần gọi thật trong lần thử này. `error` trống khi không tính được
   hoặc khi dùng B2. Lần nhận có `reason=running`, kể cả bước cuối.
-* [Bộ đọc](core/af_trace.py) kiểm chéo hai CSV. B2 có 6 RHS/bước nhận và không
+* [Bộ đọc](core/development/trace.py) kiểm chéo hai CSV. B2 có 6 RHS/bước nhận và không
   loại bước. B3 không tái dùng stage: bước nhận có 7 RHS, sai số RMS ≤ 1;
   `error_too_large` có 7 RHS và sai số > 1. Lỗi stage có thể dùng ít RHS hơn.
   Bước loại tăng `rejected`, cộng RHS thực, không đổi λ, trạng thái, giao,
@@ -235,7 +235,7 @@ liệt kê từng trường, `difference.ppm` lưu độ lệch tuyệt đối R
 #### Ảnh · dừng sớm và chuyển mức
 
 `frames.csv` dùng `frame,azimuth,elevation,radius,width,height`; hai góc tính bằng
-radian, bán kính camera bằng mét. Quỹ đạo lập trình [path_pose](core/af_config.py)
+radian, bán kính camera bằng mét. Quỹ đạo lập trình [path_pose](core/development/config.py)
 dùng cùng khung 0–359 cho mọi cấu hình: chuyển động ở 90–149 và 210–269, còn lại
 đứng yên. Lưu 0, 89, 90, 120, 149, 150, 209, 210, 240, 269, 270, 359. Xác định
 chuyển mức theo khung liền trước, không theo ảnh lưu gần nhất. E/F giảm xuống
@@ -246,7 +246,7 @@ A–D luôn 200 × 150. FOV 60°, Gravity tắt, hai cầu, lưới hiển thị
   RGBA8 trong `.rgba` và 4 số nguyên int32 little-endian trong `.map`:
   `event,object,accepted,rhs`. Nhãn 1/2/3/4 là capture/disk/object/escape,
   0 là không có giao; ID cầu 0 hoặc 1, ngoài cầu là −1.
-* [Bộ đọc ảnh](core/af_images.py) xuất `images.csv`. Cặp A/C và B/D kiểm bằng
+* [Bộ đọc ảnh](core/development/images.py) xuất `images.csv`. Cặp A/C và B/D kiểm bằng
   nhau từng byte RGBA, nhãn và ID ở cùng khung. `rgba_pixels,max_delta,first_x,first_y`
   tính trên lưới compute khi cùng kích thước; `fewer_steps` đếm tia thực hiện ít
   bước hơn, delta bằng thử trừ đối chứng. Không ghép hai lưới khác kích thước theo chỉ số tia.
@@ -391,7 +391,7 @@ Chỉ mục ký băm plan và manifest; cả bản sao phân tích và raw đư�
 
 | Thành phần | Khác biệt bắt buộc ở v3 |
 |---|---|
-| Plan, ticket và manifest | `variant=development`, `target=BlackHole3D`, EXE Release x64. Ticket khóa thêm mã, chuỗi ba bit và `camera_path`; đối chiếu bản dựng với [af_build.py](../../benchmarks/development/build.py). Các giá trị thuộc `settings` của plan phải trùng [af.json](configs/af.json) và [b2.json](configs/b2.json) cho bộ điều khiển mặc định. |
+| Plan, ticket và manifest | `variant=development`, `target=BlackHole3D`, EXE Release x64. Ticket khóa thêm mã, chuỗi ba bit và `camera_path`; đối chiếu bản dựng với [build.py](../../benchmarks/development/build.py). Các giá trị thuộc `settings` của plan phải trùng [development.json](configs/development.json); [b2.json](configs/b2.json) chỉ cung cấp ca sự kiện và thông số đối chứng B2. |
 | Startup và nguồn thực nạp | `af_configuration`, `flags`, `camera_path`, UBO Camera 144 byte; `shader_camera` đọc cờ từ UBO, `shader_controller` ghi trần lần thử, atol, rtol, h_min, h_max, safety, minFactor, maxFactor, khoảng mốc bằng 0. Tham số lưu cả khi solver cố định không dùng chúng. Kiểm năm shader; chỉ workload thêm `FRAME_WORKLOAD`. |
 | Từng khung | `static` giữ nguyên camera; `camera` là kéo tay, chỉ mô tả; `path` dùng `path-v1` theo chỉ số, không có sự kiện kéo giả. Đọc 360 hàng theo thứ tự. Từ vị trí thật, tính lại chuyển động và lưới; chỉ E/F được giảm xuống 100×75. Bản phân tích bổ sung mức LOD và số nhóm dispatch. |
 | Workload | Thêm `stop_*` theo mã kết thúc, tổng bằng P từng khung. `distribution.csv` chứa `counter,value,rays` cho accepted và rhs trên 300 khung chính; kiểm tổng tia và tổng có trọng số. Không suy số RHS từ bước nhận nếu có lỗi hoặc lần thử bị loại. |

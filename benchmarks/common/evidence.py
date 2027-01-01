@@ -512,14 +512,15 @@ def query_interval(row, frame, bits):
     require(row["elapsed_ns"] == expected, "GPU_ELAPSED")
 
 
-def query_intervals(folder, fields, *, requested=True):
+def query_intervals(folder, fields, *, requested=True, frames=None):
     """Validate raw rows in issue order, not GPU completion order."""
     require(fields.get("gpu_scope") == GPU_SCOPE, "GPU_SCOPE")
     bits = int(fields["counter_bits"])
     require(0 <= bits <= 64, "GPU_COUNTER_BITS")
     queries = read_csv(folder/"queries.csv", QUERY_COLUMNS)
     require(list(queries[0]) == QUERY_COLUMNS, "GPU_COLUMNS")
-    require(len(queries) == P["frames"] * len(GPU_STAGES), "GPU_COUNT")
+    frame_count = P["frames"] if frames is None else frames
+    require(len(queries) == frame_count * len(GPU_STAGES), "GPU_COUNT")
 
     # Disabled, unsupported and allocation failure describe the entire run.
     reasons = {row["reason"] for row in queries}

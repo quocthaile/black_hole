@@ -7,6 +7,7 @@ python benchmarks/run.py af --config F --mode images --build build/af-release --
 python benchmarks/run.py af-analyze --session benchmarks/results/f --analysis-id check --against benchmarks/results/d
 """
 import argparse
+import math
 from datetime import datetime, timezone
 from pathlib import Path
 import re
@@ -23,7 +24,7 @@ from b2 import build as b2_build
 from b2 import capture as b2_capture
 from common import evidence
 from b0_b1 import generate
-from core import af_config, af_trace
+from core.development import config as af_config, trace as af_trace
 from core.files import RAYS, number
 from core.initial_protocol import fp32
 
@@ -52,10 +53,18 @@ def startup(folder, build, meta):
     require(re.fullmatch("[0-9a-f]{32}", fields["capture_id"]) and number(fields["rs_m"]) > 0
             and all(fields[key] for key in ("gl_renderer", "gl_version", "gl_vendor")), "AF_GPU")
     for key in ("adaptiveEnabled", "earlyTerminationEnabled", "lodEnabled", "h", "maxSteps",
-                "captureRadius", "escapeRadius", "maxAttempts", "atol", "rtol", "h_min",
+                "captureRadius", "escapeRadius", "maxObjects", "maxAttempts", "atol", "rtol", "h_min",
                 "h_max", "safety", "minFactor", "maxFactor"):
         require(number(fields[key]) == fp32(settings[key]), "AF_SETTING "+key)
-    for key, size in dict(Camera=144, Disk=16, Objects=528, History_stride=96, maxObjects=16).items():
+    require(fields["preset"] == meta["tolerance"], "AF_SETTING preset")
+    require(fields["camera_path"] == settings["path_version"], "AF_SETTING camera_path")
+    for key in ("window", "compute", "lod_compute"):
+        require(fields[key] == ",".join(map(str, settings[key])), "AF_SETTING " + key)
+    for key in ("fov_deg", "frames", "camera_radius", "camera_azimuth", "camera_elevation"):
+        require(number(fields[key]) == fp32(settings[key]), "AF_SETTING " + key)
+    require(number(fields["half_h"]) == fp32(settings["h"] / 2), "AF_SETTING half_h")
+    require(fields["glsl_version"], "AF_GLSL")
+    for key, size in dict(Camera=144, Disk=16, Objects=528, History_stride=96).items():
         require(int(fields[key]) == size, "AF_LAYOUT "+key)
     shader = lf((build/"runtime/geodesic.comp").read_bytes())
     if meta["mode"] == "images":
@@ -69,6 +78,13 @@ def snapshot_reference(session, machine):
     meta, path = b2_capture.verify(session)
     for key in ("machine_id", "adapter_id", "gpu", "driver", "windows_build"):
         require(meta["machine"][key] == machine[key], "AF_SNAPSHOT_MACHINE "+key)
+    controls = af_config.settings("A")
+    for key in ("h", "maxSteps", "escapeRadius", "captureRadius", "maxObjects"):
+        require(controls[key] == number(meta["startup"][key]), "AF_SNAPSHOT_SETTING " + key)
+    for key, value in (("window", [800, 600]), ("compute", [200, 150]), ("fov_deg", 60),
+                       ("camera_azimuth", 0), ("camera_elevation", math.pi / 2),
+                       ("camera_radius", 6.34194e10)):
+        require(controls[key] == value, "AF_SNAPSHOT_SETTING " + key)
     pin = dict(session_id=session.name, capture_id=meta["capture_id"], index_sha256=digest(session/"index.json"),
                manifest_sha256=digest(path), frame_id=meta["frame_id"], binary=meta["binary"])
     return pin, meta
@@ -90,7 +106,7 @@ def inspect(folder, archive, meta):
         require((folder/"cases.txt").read_bytes() == af_trace.inputs(rays, settings), "AF_CASES")
         af_trace.read_traces(folder, rays, settings)
     else:
-        from core import af_images
+        from core.development import images as af_images
         af_images.frames(folder, settings)
     if meta["snapshot"] is not None:
         require(meta["config"] == "A" and meta["mode"] == "trace", "AF_SNAPSHOT_SCOPE")

@@ -8,9 +8,9 @@ python benchmarks/run.py af-analyze --session benchmarks/results/b --analysis-id
 from itertools import groupby
 import math
 
-from . import b2
-from .files import number, read_csv, require, write_csv
-from .initial_protocol import fp32
+from .. import b2
+from ..files import number, read_csv, require, write_csv
+from ..initial_protocol import fp32
 
 ATTEMPTS = "case attempt h error accepted rhs reason".split()
 COUNTERS = "accepted rejected rhs sphere_tests".split()
@@ -19,14 +19,12 @@ COUNTERS = "accepted rejected rhs sphere_tests".split()
 def levels(settings):
     if settings["adaptiveEnabled"]:
         return {"adaptive": settings["h"]}
-    return b2.LEVELS
+    return {"h": settings["h"], "half": settings["h"] / 2}
 
 
 def inputs(rays, settings):
     """Input order is also the order in both GPU output streams."""
-    lines = b2.inputs(rays).splitlines(keepends=True)
-    count = len(levels(settings)) * len(b2.cases(rays))
-    return b"".join(lines[:count])
+    return b2.inputs(rays, levels=levels(settings), settings=settings)
 
 
 def proposal(h, error, retry, settings):
@@ -291,7 +289,7 @@ def read_traces(folder, rays, settings):
 
 def checkpoints(traces, level, rays):
     """Select the origin and accepted endpoints at the exact R0 grid."""
-    from .compare import COLUMNS
+    from ..compare import COLUMNS
     samples = []
     for ray in rays:
         trace = traces[level, ray["case"]]
@@ -347,8 +345,8 @@ def score(traces, rays, protocol, meta, data, out):
     """
     import numpy as np
     import scipy
-    from .reference import reference
-    from .compare import compare
+    from ..reference import reference
+    from ..compare import compare
 
     settings = meta["settings"]
     data["manifest"].update(
@@ -361,7 +359,7 @@ def score(traces, rays, protocol, meta, data, out):
     write_csv(out / "reference.csv", summary)
     write_csv(out / "checkpoints.csv", points)
     require(all(row["passed"] for row in summary), "R0_CONTROL")
-    answers = {r["case"]: b2.event_reference(r, protocol) for r in b2.SPEC["events"]}
+    answers = {r["case"]: b2.event_reference(r, protocol, settings) for r in b2.SPEC["events"]}
     groups, events, errors = [], [], []
     for level, h in levels(settings).items():
         info = dict(config=meta["config"], level=level, h=h, tolerance=meta["tolerance"])

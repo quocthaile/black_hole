@@ -1,23 +1,23 @@
 """Development settings shared with the CMake-generated C++ table.
 
-Read configs/af.json and configs/b2.json and return settings and
+Read configs/development.json and return settings and
 dispatch poses without writing files.
 Example: python benchmarks/run.py af --help
 """
 import math
 import struct
 
-from . import b2, targets
-from .files import ROOT, read_json, require
+from .. import b2, targets
+from ..files import ROOT, read_json, require
 
 TARGET = targets.AF_TARGET
 VARIANT = targets.AF_VARIANT
 FRAME_SCHEMA = targets.AF_FRAME_SCHEMA
-SPEC_FILE = ROOT / "configs/af.json"
+SPEC_FILE = ROOT / "configs/development.json"
 SPEC = read_json(SPEC_FILE, strict=True)
 FLAGS = SPEC["flags"]
 IMAGE_FRAMES = tuple(SPEC["image_frames"])
-TOLERANCES = {"loose": 10, "default": 1, "tight": 0.1}
+TOLERANCES = SPEC["presets"]
 
 
 def settings(label, tolerance="default"):
@@ -26,7 +26,7 @@ def settings(label, tolerance="default"):
     Parameters
     ----------
     label : str
-        Configuration key in af.json. The flag string encodes
+        Configuration key in development.json. The flag string encodes
         adaptation, early termination and motion LOD in that order.
     tolerance : {'loose', 'default', 'tight'}, optional
         Multiply both GPU tolerances by 10, 1 or 0.1, respectively.
@@ -54,12 +54,12 @@ def settings(label, tolerance="default"):
     )
     require(tolerance in TOLERANCES and (bits[0] == "1" or tolerance == "default"), "AF_TOLERANCE")
     controls = {
-        key: b2.SPEC[key]
-        for key in ("h", "maxSteps", "captureRadius", "escapeRadius", "maxObjects")
+        key: value for key, value in SPEC.items()
+        if key not in ("flags", "presets")
     }
-    controls.update(
-        {key: value for key, value in SPEC.items() if key not in ("flags", "image_frames")}
-    )
+    for key in ("h", "captureRadius", "escapeRadius"):
+        controls[key] = fp32(controls[key])
+    require(type(controls["maxObjects"]) is int and 0 < controls["maxObjects"] <= 16, "AF_OBJECT_LAYOUT")
     for key, bit in zip(b2.FLAGS, bits, strict=True):
         controls[key] = bit == "1"
     controls["atol"] *= TOLERANCES[tolerance]
@@ -72,6 +72,10 @@ def settings(label, tolerance="default"):
         "AF_ATTEMPT_LIMIT",
     )
     require(
+        type(controls["maxSteps"]) is int and 0 < controls["maxSteps"] <= controls["maxAttempts"],
+        "AF_STEP_LIMIT",
+    )
+    require(
         0 < fp32(controls["h_min"]) <= controls["h"] <= fp32(controls["h_max"]) <= 0.25
         and 0 < fp32(controls["safety"]) < 1
         and 0 < fp32(controls["minFactor"]) < 1
@@ -80,14 +84,14 @@ def settings(label, tolerance="default"):
         and 0 < fp32(controls["rtol"]) < math.inf,
         "AF_CONTROLLER",
     )
+    for key in ("atol", "rtol", "h_min", "h_max", "safety", "minFactor", "maxFactor"):
+        controls[key] = fp32(controls[key])
     return dict(
         controls,
         configuration=label,
         flags=bits,
         solver="B3" if bits[0] == "1" else "B2",
-        window=[800, 600],
-        compute=[200, 150],
-        fov_deg=60,
+        preset=tolerance,
         gravity=False,
     )
 
@@ -103,10 +107,12 @@ def path_pose(frame):
     Absolute 1/128-radian increments avoid accumulated camera drift
     over the 360-frame path.
     """
-    require(type(frame) is int and 0 <= frame < 360, "AF_PATH_FRAME")
-    outbound = min(60, max(0, frame - 89))
-    inbound = min(60, max(0, frame - 209))
-    return (outbound - inbound) / 128, fp32(math.pi / 2), fp32(6.34194e10)
+    require(type(frame) is int and 0 <= frame < SPEC["frames"], "AF_PATH_FRAME")
+    outbound = min(SPEC["path_steps"], max(0, frame - SPEC["path_outbound"]))
+    inbound = min(SPEC["path_steps"], max(0, frame - SPEC["path_inbound"]))
+    offset = fp32(fp32(outbound - inbound) / fp32(SPEC["path_divisor"]))
+    azimuth = fp32(fp32(SPEC["camera_azimuth"]) + offset)
+    return azimuth, fp32(SPEC["camera_elevation"]), fp32(SPEC["camera_radius"])
 
 
 def moving(frame):

@@ -19,7 +19,8 @@ from development import build as af_build
 from b2 import build as b2_build
 from b2.build import RUNTIME, checked_inventory, safe_path
 from b2 import check_snapshot as check_b2
-from core import af_config, b2
+from core import b2
+from core.development import config as af_config
 from core.targets import B2_SOURCE, B2_TARGET, FRAME_SCHEMA as SCHEMA, GPU_SCOPE
 from common import evidence
 from common.frame import seal as frame_seal
@@ -28,7 +29,7 @@ from b0_b1 import generate
 ADAPTER = Path(__file__).resolve()
 MODES = ("timing", "profile", "workload")
 SCENES = ("static", "camera")
-CAMERA_PATHS = {"static": "static", "camera": "manual", "path": "path-v1"}
+CAMERA_PATHS = {"static": "static", "camera": "manual", "path": af_config.SPEC["path_version"]}
 
 
 def settings():

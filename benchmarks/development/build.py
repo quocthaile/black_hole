@@ -9,7 +9,7 @@ import shutil
 
 from b2.build import CONFIGS, SHADERS, check_project, safe_path
 from common.session import ROOT, digest, hash_bytes, require
-from core import af_config
+from core.development import config as af_config
 from core.files import RAYS
 from core.targets import GPU_SCOPE
 
@@ -24,7 +24,7 @@ INPUTS = (*CONFIGS, RAYS, af_config.SPEC_FILE)
 
 def sources(root):
     """Mirror add_dp5_target byte for byte; new shared headers also invalidate old EXEs."""
-    files = [HOST.as_posix(), "src/af_settings.hpp.in", "CMakeLists.txt", "CMakePresets.json", "vcpkg.json",
+    files = [HOST.as_posix(), "src/development_settings.hpp.in", "CMakeLists.txt", "CMakePresets.json", "vcpkg.json",
              "benchmarks/common/startup.hpp", "benchmarks/common/preflight.hpp", "benchmarks/common/gpu.hpp"]
     files.extend("shaders/" + name for name in SHADERS)
     files.extend(config.relative_to(ROOT).as_posix() for config in INPUTS)
@@ -65,7 +65,7 @@ def inspect_archive(archive, original_runtime):
 def archive_build(build, archive, inspected):
     """Copy only the inputs of this target, never a private signing key or unrelated raw data."""
     runtime = build/BIN
-    extra = ["src/blackhole-evaluation/core/targets.py", "src/blackhole-evaluation/core/af_config.py"]
+    extra = ["src/blackhole-evaluation/core/targets.py", "src/blackhole-evaluation/core/development/config.py"]
     extra.extend([
         "benchmarks/development/build.py",
         "benchmarks/development/capture.py",

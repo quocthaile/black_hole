@@ -4,7 +4,7 @@ Apply these rules only to future authorized edits in the development target
 BlackHole3D, limited to the following paths.
 
 - src/black_hole.cpp
-- src/af_settings.hpp.in
+- src/development_settings.hpp.in
 - shaders/geodesic.comp
 - shaders/grid.vert
 - shaders/grid.frag
@@ -46,6 +46,7 @@ Apply these rules only to authorized edits in the following paths.
 
 - src/blackhole-evaluation/blackhole_evaluation.py
 - src/blackhole-evaluation/core/*.py
+- src/blackhole-evaluation/core/development/*.py
 - src/blackhole-evaluation/tests/*.py
 
 Follow PEP 8 and PEP 257. Use four spaces per indentation level. The project
@@ -101,7 +102,7 @@ Scope these rules to the root CMakeLists.txt and benchmarks/targets.cmake.
 
 Apply these rules only to the hand-maintained configuration files listed here.
 
-- src/blackhole-evaluation/configs/af.json
+- src/blackhole-evaluation/configs/development.json
 - src/blackhole-evaluation/configs/b2.json
 - src/blackhole-evaluation/configs/protocol.json
 - src/blackhole-evaluation/configs/rays.json

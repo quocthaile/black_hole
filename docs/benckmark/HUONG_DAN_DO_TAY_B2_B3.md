@@ -638,7 +638,7 @@ Invoke-Item "$reportF/dashboard.html"
 
 ### 11.4. Các lượt B–E, profile, workload và đường camera
 
-[Ba cờ](../../src/blackhole-evaluation/configs/af.json) theo thứ tự thích nghi, dừng sớm, LOD. Dùng một nhãn cho **mỗi** lần gọi `frame-prepare` và ID mới, không sửa plan đã tạo. Ngoài A và F:
+[Ba cờ](../../src/blackhole-evaluation/configs/development.json) theo thứ tự thích nghi, dừng sớm, LOD. Dùng một nhãn cho **mỗi** lần gọi `frame-prepare` và ID mới, không sửa plan đã tạo. Ngoài A và F:
 
 | Tham số | Flags | Solver | Dừng sớm | LOD |
 |---|---|---|---|---|

@@ -15,7 +15,7 @@ from common.session import ROOT, digest, require
 def copy_sources(root):
     # No Git metadata, sessions, keys, binaries, or build products in the source copy.
     files = [*b2.sources(ROOT), "CMakePresets.json", "vcpkg.json", "src/black_hole.cpp",
-             "src/af_settings.hpp.in", "src/blackhole-evaluation/configs/af.json",
+             "src/development_settings.hpp.in", "src/blackhole-evaluation/configs/development.json",
              "src/blackhole-evaluation/configs/rays.json",
              *("shaders/"+name for name in b2.SHADERS)]
     for variant in ("baseline", "cpu_hotpath"):
@@ -42,6 +42,24 @@ def check_build(cmake, source):
         folder = build/"bin/Release"/target
         for file in (target+".exe", *b2.RUNTIME[1:]):
             require((folder/file).is_file(), f"Missing {target}/{file}")
+
+    # Keep the EXE, change one development parameter, and reconfigure only.
+    # The new project identity must not make the previous binary acceptable.
+    spec = source / af_build.af_config.SPEC_FILE.relative_to(ROOT)
+    original = spec.read_bytes()
+    budget = af_build.af_config.SPEC["maxAttempts"]
+    token = f'"maxAttempts": {budget}'.encode()
+    require(original.count(token) == 1, "Missing development test parameter")
+    spec.write_bytes(original.replace(token, f'"maxAttempts": {budget + 1}'.encode()))
+    run("-S", source, "-B", build)
+    try:
+        af_build.inspect_build(source, build, dev)
+    except ValueError as error:
+        require("AF_STALE_EXE" in str(error), str(error))
+    else:
+        raise AssertionError("Old EXE accepted with changed maxAttempts")
+    spec.write_bytes(original)
+    run("--build", build, "--config", "Release", "--target", "BlackHole3D")
 
     # Change only the development shader. Both the staged bytes and the
     # development image identity should change; B2 must remain untouched.

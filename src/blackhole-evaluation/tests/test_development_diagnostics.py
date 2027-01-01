@@ -2,7 +2,7 @@
 
 Inputs: tracked configuration files; AF_GL_TESTS=1 also needs a Release build
 under AF_TEST_BUILD. Only temporary outputs; these tests never create a session.
-Example from src/blackhole-evaluation: python -m unittest tests.test_af_diagnostics -v
+Example from src/blackhole-evaluation: python -m unittest tests.test_development_diagnostics -v
 """
 from copy import deepcopy
 import os
@@ -13,7 +13,9 @@ import unittest
 
 import numpy as np
 
-from core import af, af_config, af_images, af_trace, b2
+from core import b2
+from core.development import config as af_config, evaluate as af
+from core.development import images as af_images, trace as af_trace
 from core.files import PROTOCOL, RAYS, ROOT, read_json, write_csv
 
 RAYS_DATA = read_json(RAYS)
@@ -26,6 +28,22 @@ class TrialReader(unittest.TestCase):
             lines = af_trace.inputs(RAYS_DATA, settings).splitlines()
             count = 8 if settings["adaptiveEnabled"] else 16
             self.assertEqual(lines, b2.inputs(RAYS_DATA).splitlines()[:count])
+
+    def test_development_trace_step_does_not_fall_back_to_b2(self):
+        settings = dict(af_config.settings("A"), h=1 / 64)
+        lines = af_trace.inputs(RAYS_DATA, settings).decode().splitlines()
+        count = len(b2.cases(RAYS_DATA))
+        self.assertEqual([float(line.split()[1]) for line in lines],
+                         [1 / 64] * count + [1 / 128] * count)
+
+    def test_object_limit_is_not_the_shader_array_length(self):
+        from unittest.mock import patch
+
+        with patch.dict(af_config.SPEC, maxObjects=2):
+            self.assertEqual(af_config.settings("A")["maxObjects"], 2)
+        with patch.dict(af_config.SPEC, maxObjects=17):
+            with self.assertRaisesRegex(ValueError, "AF_OBJECT_LAYOUT"):
+                af_config.settings("A")
 
     def setUp(self):
         # One artificial rejection followed by two accepted half steps.

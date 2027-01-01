@@ -17,7 +17,7 @@ cpp_new_line_before_while_in_do_while = true
 cpp_space_pointer_reference_alignment = left
 cpp_wrap_preserve_blocks = never
 
-[src/af_settings.hpp.in]
+[src/development_settings.hpp.in]
 indent_style = space
 indent_size = 4
 tab_width = 4
@@ -43,7 +43,7 @@ indent_style = space
 indent_size = 4
 tab_width = 4
 
-[src/blackhole-evaluation/core/*.py]
+[src/blackhole-evaluation/core/**.py]
 indent_style = space
 indent_size = 4
 tab_width = 4
@@ -65,7 +65,7 @@ indent_size = 4
 tab_width = 4
 
 # Hand-maintained JSON configuration
-[src/blackhole-evaluation/configs/af.json]
+[src/blackhole-evaluation/configs/development.json]
 indent_style = space
 indent_size = 4
 tab_width = 4

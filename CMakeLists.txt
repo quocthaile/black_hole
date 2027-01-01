@@ -64,7 +64,7 @@ function(add_dp5_target target host shader_dir)
 
     if(target STREQUAL "BlackHole3D")
         # Only development consumes the A-F matrix. Keep the snapshot's inputs independent.
-        set(af_spec "src/blackhole-evaluation/configs/af.json")
+        set(af_spec "src/blackhole-evaluation/configs/development.json")
         set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${af_spec}")
         file(READ "${af_spec}" af_json)
 
@@ -74,17 +74,63 @@ function(add_dp5_target target host shader_dir)
         endforeach()
 
         foreach(key IN ITEMS
+            h maxSteps captureRadius escapeRadius maxObjects
+            fov_deg camera_radius camera_azimuth camera_elevation
+            path_outbound path_inbound path_steps path_divisor frames
             atol rtol
             h_min h_max
             minFactor maxFactor safety maxAttempts
-            parameter_version lod_policy image_frames
+            parameter_version lod_policy path_version
         )
             string(JSON ${key} GET "${af_json}" "${key}")
         endforeach()
 
+        foreach(size IN ITEMS window compute lod_compute)
+            string(JSON ${size}_width GET "${af_json}" "${size}" 0)
+            string(JSON ${size}_height GET "${af_json}" "${size}" 1)
+        endforeach()
+        foreach(preset IN ITEMS default loose tight)
+            string(JSON scale_${preset} GET "${af_json}" presets "${preset}")
+        endforeach()
+        if(maxObjects LESS 1 OR maxObjects GREATER 16)
+            message(FATAL_ERROR "Development maxObjects must fit the 16-slot GLSL Objects block")
+        endif()
+        if(maxSteps LESS 1 OR maxAttempts LESS maxSteps OR maxAttempts GREATER 306783378)
+            message(FATAL_ERROR "Development step and attempt limits exceed workload counter bounds")
+        endif()
+        foreach(size IN ITEMS window compute lod_compute)
+            foreach(axis IN ITEMS width height)
+                if(NOT "${${size}_${axis}}" MATCHES "^[1-9][0-9]*$")
+                    message(FATAL_ERROR "Invalid development ${size} ${axis}")
+                endif()
+            endforeach()
+            math(EXPR pixels "${${size}_width} * ${${size}_height}")
+            if(pixels GREATER 2147483647)
+                message(FATAL_ERROR "Development ${size} exceeds 32-bit pixel indexing")
+            endif()
+        endforeach()
+        if(lod_compute_width GREATER compute_width OR lod_compute_height GREATER compute_height)
+            message(FATAL_ERROR "Development LOD dimensions exceed the full-resolution buffer")
+        endif()
+
+        string(JSON count LENGTH "${af_json}" image_frames)
+        set(previous -1)
+        if(count LESS 1 OR frames LESS_EQUAL 60 OR path_divisor LESS_EQUAL 0)
+            message(FATAL_ERROR "Invalid development frame count, image schedule or camera divisor")
+        endif()
+        math(EXPR last "${count} - 1")
+        foreach(index RANGE ${last})
+            string(JSON frame GET "${af_json}" image_frames ${index})
+            if(NOT frame MATCHES "^[0-9]+$" OR frame LESS_EQUAL previous OR frame GREATER_EQUAL frames)
+                message(FATAL_ERROR "Invalid development image frame ${frame}")
+            endif()
+            list(APPEND frame_indices "${frame}")
+            set(previous "${frame}")
+        endforeach()
+
         # The template expects comma-separated frame indices, not a JSON array.
-        string(REGEX REPLACE "[^-0-9,]" "" image_frames "${image_frames}")
-        configure_file(src/af_settings.hpp.in generated/af_settings.hpp @ONLY)
+        list(JOIN frame_indices "," image_frames)
+        configure_file(src/development_settings.hpp.in generated/development_settings.hpp @ONLY)
         target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
         target_compile_definitions(${target} PRIVATE BLACK_HOLE_AF)
     endif()
@@ -126,7 +172,7 @@ function(add_dp5_target target host shader_dir)
     if(target STREQUAL "BlackHole3D")
         list(APPEND frame_inputs
             ${af_spec}
-            src/af_settings.hpp.in
+            src/development_settings.hpp.in
             src/blackhole-evaluation/configs/rays.json
             CMakePresets.json
             vcpkg.json

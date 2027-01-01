@@ -3,15 +3,15 @@
 Read batch JSON with sessions and optional blocks of session IDs
 alongside revalidated frame summaries. Return per-pair rows and
 speedup groups, never pooled frames.
-Example: python blackhole_evaluation.py batch --batch inputs/af.json --out results/af
+Example: python blackhole_evaluation.py batch --batch inputs/development.json --out results/af
 """
 from collections import defaultdict
 from statistics import mean, median
 
-from . import af_config
-from .files import require
-from .frame import MIN_RUNS
-from .initial_protocol import seal
+from . import config as af_config
+from ..files import require
+from ..frame import MIN_RUNS
+from ..initial_protocol import seal
 
 # The first label is the control. LOD comparisons require ET.
 COMPARISONS = {
@@ -136,7 +136,7 @@ def pair_reason(control, candidate):
     for run in (control, candidate):
         if not run["eligible"]:
             reasons.append(run["session_id"] + ": " + (run["reason"] or "INELIGIBLE"))
-        if run["camera_path"] not in ("static", "path-v1"):
+        if run["camera_path"] not in ("static", af_config.SPEC["path_version"]):
             reasons.append("MANUAL_CAMERA_PATH")
     if control["pair_conditions"] != candidate["pair_conditions"]:
         reasons.append("CONDITIONS_MISMATCH")

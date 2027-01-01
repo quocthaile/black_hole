@@ -3,7 +3,11 @@
 
 namespace manual {
 constexpr int warmup = 60;
+#ifdef BLACK_HOLE_AF
+constexpr int total = gpu_geodesic::frameCount;
+#else
 constexpr int total = 360;
+#endif
 
 // Only completeFrame advances the counter. A key delivered by pollEvents
 // cannot turn the frame already on screen into sample zero.

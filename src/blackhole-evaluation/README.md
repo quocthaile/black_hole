@@ -20,7 +20,7 @@ Xem [kiến trúc, công thức](THIET_KE.md), [schema, đơn vị, ví dụ](DU
 | `b2 --variant B2` | `BlackHole3D_fixed_step_dp5` cấu hình A, trace theo bước ở h và h/2 | Sai số tại 83 mốc, giao đầu trên năm ca riêng và điều kiện khóa h | [Collector](../../benchmarks/b2/capture.py), [bộ đọc](core/b2.py), [kiểm thử](tests/test_b2.py) |
 | `frame --variant B2` | Phiên đo tay F8/F9 trên `BlackHole3D_fixed_step_dp5` Release | Timing toàn khung, profile CPU/GPU hoặc workload theo lượt riêng | [Hướng dẫn đo tay và batch](../../docs/benckmark/HUONG_DAN_DO_TAY_B2_B3.md) · [bộ đọc](core/frame.py) |
 | `frame --variant development` | Một lượt A–F, ticket `manual-frame-v3` | Timing / profile / workload, camera tĩnh, đường lặp hoặc chuột | [Đo tay](../../docs/benckmark/HUONG_DAN_DO_TAY_B2_B3.md#af-manual) · [ghép khối](../../docs/benckmark/HUONG_DAN_DO_TAY_B2_B3.md#af-batch) |
-| `af --variant development` | Trace hoặc ảnh của `BlackHole3D` A–F, một cấu hình mỗi phiên | Sai số so với R0, kiểm bước thử, hồi quy A, ảnh và giao đầu | [Cách thu](#af) · [giao thức](DU_LIEU.md#af) · [test](tests/test_af_diagnostics.py) |
+| `af --variant development` | Trace hoặc ảnh của `BlackHole3D` A–F, một cấu hình mỗi phiên | Sai số so với R0, kiểm bước thử, hồi quy A, ảnh và giao đầu | [Cách thu](#af) · [giao thức](DU_LIEU.md#af) · [test](tests/test_development_diagnostics.py) |
 | `compare --test-only` | CSV thử B2 hoặc B3, 8 biến tại 83 mốc λ | Chỉ thử bộ đọc XYZ, góc, trạng thái và bất biến | [Fixture](tests/test_evaluation.py). Không phải bằng chứng GPU |
 
 ## Cài đặt và chạy độc lập

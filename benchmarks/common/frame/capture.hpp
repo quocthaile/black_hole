@@ -134,9 +134,6 @@ public:
 
     void ready(Engine& e) {
         const auto& s = e.settings;
-        check(s.h == 1.0f/32 && s.maxSteps == 8192 && s.captureRadius == 1.0625f &&
-              s.escapeRadius == 40 && e.COMPUTE_WIDTH == 200 && e.COMPUTE_HEIGHT == 150 && !Gravity,
-              "Initial scene or integration parameters");
 #ifdef BLACK_HOLE_AF
         check(s.configuration == plan.configuration && s.adaptiveEnabled == plan.flags[0] - '0' &&
               s.earlyTerminationEnabled == plan.flags[1] - '0' && s.lodEnabled == plan.flags[2] - '0',
@@ -145,6 +142,9 @@ public:
                       << "\ncamera_path=" << plan.cameraPath() << '\n';
         if (countsWork()) workload.configure(s);
 #else
+        check(s.h == 1.0f/32 && s.maxSteps == 8192 && s.captureRadius == 1.0625f &&
+              s.escapeRadius == 40 && e.COMPUTE_WIDTH == 200 && e.COMPUTE_HEIGHT == 150 && !Gravity,
+              "Initial scene or integration parameters");
         check(!s.adaptiveEnabled && !s.earlyTerminationEnabled && !s.lodEnabled, "B2/A configuration");
 #endif
         b1bench::preflight(e);
@@ -190,7 +190,7 @@ public:
         if (plan.mode == "profile") b1bench::prepareQueries(true, total);
         b1bench::checkGL("manual startup");
         std::cout << BLACK_HOLE_VARIANT "/" << plan.configuration << " h=" << s.h
-                  << " budget=" << s.maxSteps << " 800x600 compute=" << w << 'x' << h
+                  << " budget=" << s.maxSteps << " " << e.WIDTH << "x" << e.HEIGHT << " compute=" << w << 'x' << h
                   << " FOV=" << fieldOfView << " gravity=" << Gravity << '\n';
         showTitle(e.window);
         opened = utcMs();
@@ -238,7 +238,7 @@ public:
         auto& frame = frames[state.count];
         glfwGetWindowSize(e.window, &frame.width, &frame.height);
         glfwGetFramebufferSize(e.window, &frame.fbWidth, &frame.fbHeight);
-        if (frame.width != 800 || frame.height != 600 || frame.fbWidth != 800 || frame.fbHeight != 600)
+        if (frame.width != e.WIDTH || frame.height != e.HEIGHT || frame.fbWidth != e.WIDTH || frame.fbHeight != e.HEIGHT)
             b1bench::events |= 4;
         frame.computeWidth = e.COMPUTE_WIDTH;
         frame.computeHeight = e.COMPUTE_HEIGHT;
@@ -252,7 +252,7 @@ public:
                      camera.radius != previous.radius;
         }
         const bool coarse = e.settings.lodEnabled && moving;
-        check(frame.computeWidth == (coarse ? 100 : 200) && frame.computeHeight == (coarse ? 75 : 150),
+        check(frame.computeWidth == (coarse ? gpu_geodesic::lodWidth : gpu_geodesic::fullWidth) && frame.computeHeight == (coarse ? gpu_geodesic::lodHeight : gpu_geodesic::fullHeight),
               "Camera/LOD mismatch");
 #endif
         frame.azimuth = camera.azimuth;

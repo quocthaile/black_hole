@@ -47,15 +47,15 @@ def cases(rays):
     return [*rays, *SPEC["events"]]
 
 
-def inputs(rays):
+def inputs(rays, *, levels=LEVELS, settings=SPEC):
     """Encode each case at h and h/2 in the GPU trace input format."""
     lines = []
-    for h in LEVELS.values():
+    for h in levels.values():
         for ray in cases(rays):
             spheres = ray.get("spheres", [])
             require(
-                len(spheres) <= SPEC["maxObjects"]
-                and 0 < ray["end"] / h <= SPEC["maxSteps"]
+                len(spheres) <= settings["maxObjects"]
+                and 0 < ray["end"] / h <= settings["maxSteps"]
                 and (ray["end"] / h).is_integer(),
                 "B2_SETTINGS",
             )
@@ -180,7 +180,7 @@ def checkpoints(traces, level, rays):
     return rows
 
 
-def event_reference(ray, protocol):
+def event_reference(ray, protocol, settings=SPEC):
     """Find the first contact independently of the GPU step stream.
 
     Parameters
@@ -190,6 +190,9 @@ def event_reference(ray, protocol):
         normalized end lambda and any sphere or disk geometry.
     protocol : dict
         Tight and control DOP853 settings and the event error limit.
+    settings : dict, optional
+        Capture and escape radii in Schwarzschild units. By default
+        use the frozen B2 parameters, not the development settings.
 
     Returns
     -------
@@ -223,9 +226,9 @@ def event_reference(ray, protocol):
             "B2_RADIAL_REFERENCE",
         )
     if name == "capture":
-        return "capture", -1, x - SPEC["captureRadius"]
+        return "capture", -1, x - settings["captureRadius"]
     if name == "escape":
-        return "escape", -1, SPEC["escapeRadius"] - x
+        return "escape", -1, settings["escapeRadius"] - x
     if name.startswith("sphere_"):
         # x(lambda) = x0 + lambda, y = z = 0. Earliest entry wins, even
         # if the first listed sphere is farther down the same segment.

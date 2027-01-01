@@ -214,6 +214,11 @@ def af_sections(data, section):
         "<p>" + escape(description) + "</p><p>Build <code>"
         + escape(raw["build_id"]) + "</code></p>"
     )
+    settings = raw["settings"]
+    body += table(
+        [{"parameter": key, "value": str(value)} for key, value in settings.items()],
+        {"parameter": "Tham số", "value": "Giá trị đã dùng"},
+    )
     body += '<p><a href="manifest.json">Hồ sơ</a> · <a href="batch_entry.json">Mục cho batch</a></p>'
     section("Bằng chứng A–F", body)
 

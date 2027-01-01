@@ -85,7 +85,12 @@ void preflight(const Engine& e) {
         glGetFramebufferAttachmentParameteriv(GL_FRAMEBUFFER, attachment, key, &bits);
         info << "pixel." << key << '=' << bits << '\n';
     }
+#ifdef BLACK_HOLE_AF
+    check(w == gpu_geodesic::windowWidth && h == gpu_geodesic::windowHeight &&
+          fw == w && fh == h && integer(GL_DOUBLEBUFFER), "Framebuffer");
+#else
     check(w == 800 && h == 600 && fw == w && fh == h && integer(GL_DOUBLEBUFFER), "Framebuffer");
+#endif
     check(!viewport[0] && !viewport[1] && viewport[2] == w && viewport[3] == h, "Initial viewport");
     check(local[0] == 16 && local[1] == 16 && local[2] == 1, "Workgroup");
     inspectBlocks(e.computeProgram);

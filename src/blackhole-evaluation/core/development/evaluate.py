@@ -8,9 +8,10 @@ python blackhole_evaluation.py af --variant development --experiment inputs/f/ch
 from itertools import zip_longest
 import sys
 
-from . import af_config, af_images, af_trace, b2, provenance
-from .files import ROOT, PROTOCOL, RAYS, digest, read_json, require, write_csv, write_json
-from .initial_protocol import seal
+from .. import b2, provenance
+from . import config as af_config, images as af_images, trace as af_trace
+from ..files import ROOT, PROTOCOL, RAYS, digest, read_json, require, write_csv, write_json
+from ..initial_protocol import seal
 
 
 def adapter():

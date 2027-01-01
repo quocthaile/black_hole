@@ -19,7 +19,9 @@ struct Plan {
 
     // A repeatable frame-indexed path is not a mouse replay.
     const char* cameraPath() const {
-        if (scene == "path") return "path-v1";
+#ifdef BLACK_HOLE_AF
+        if (scene == "path") return gpu_geodesic::pathVersion;
+#endif
         if (scene == "camera") return "manual";
         return "static";
     }

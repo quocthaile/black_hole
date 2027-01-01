@@ -7,7 +7,7 @@ Bản phát triển dùng **một** EXE `BlackHole3D`. B0/B1/B2 là đối chứ
 
 ## 1. Thay đổi nào được phép so sánh?
 
-Khi khởi động, [host C++](../../src/black_hole.cpp) chọn một cấu hình cho cả phiên. CMake sinh [bảng C++](../../src/af_settings.hpp.in) từ [af.json](../../src/blackhole-evaluation/configs/af.json); [bộ đọc Python](../../src/blackhole-evaluation/core/af_config.py) dùng cùng nguồn. Ba bit lần lượt là `adaptiveEnabled`, `earlyTerminationEnabled`, `lodEnabled`. Giữ chuỗi ba ký tự, kể cả số 0 đầu.
+Khi khởi động, [host C++](../../src/black_hole.cpp) chọn một cấu hình cho cả phiên. CMake sinh [bảng C++](../../src/development_settings.hpp.in) từ [development.json](../../src/blackhole-evaluation/configs/development.json); [bộ đọc Python](../../src/blackhole-evaluation/core/development/config.py) dùng cùng nguồn. Ba bit lần lượt là `adaptiveEnabled`, `earlyTerminationEnabled`, `lodEnabled`. Giữ chuỗi ba ký tự, kể cả số 0 đầu.
 
 | Mã | Cờ | Solver | Dừng sớm | LOD | Đối chứng chỉ thay một yếu tố |
 |---|---|---|---|---|---|
@@ -84,7 +84,7 @@ Không tái sử dụng đạo hàm cuối bước (FSAL). Mỗi bước B2 hoà
 
 Ba tia [rays.json](../../src/blackhole-evaluation/configs/rays.json) lấy đúng 33 + 33 + 17 mốc. B3 cắt bước đến mốc kế tiếp cách nhau $1/32$ trên `radial`, `circle` và $1/2$ trên `inclined`, kể cả mốc cuối. Các ca sự kiện chỉ cắt theo đích. Phần dư dương dưới $h_{\min}$ được **thử**, không được miễn kiểm tra. Không dùng nội suy để chấm tám biến; sai số nội suy Hermite chỉ liên quan đến tìm giao. Không ép lưới mốc khi render.
 
-[Trình chấm](../../src/blackhole-evaluation/core/af_trace.py) đối chiếu cả bước thử và bộ đếm rồi mới trích mốc, so với [DOP853 FP64 độc lập](../../src/blackhole-evaluation/core/reference.py) ở hai mức `tight`, `control` và nghiệm giải tích khi có. Giữ nguyên [ngưỡng R0](../../src/blackhole-evaluation/configs/protocol.json). Thử riêng `--tolerance loose`, `default`, `tight` trên trace B3: nhân cả hai tolerance GPU với 10, 1 và 0,1. Đây **không** phải tham số DOP853. Đối chiếu `convergence.csv`, `solvers.csv` và `events.csv` giữa các phiên cùng build: sai số lớn nhất, bất biến, loại giao, số loại và RHS. Nếu có nhiều mức đạt, không suy ra nghiệm tốt nhất chỉ từ số bước, hay khẳng định bậc hội tụ từ vài mức FP32. Kiểm riêng ảnh camera, nhất là E/F.
+[Trình chấm](../../src/blackhole-evaluation/core/development/trace.py) đối chiếu cả bước thử và bộ đếm rồi mới trích mốc, so với [DOP853 FP64 độc lập](../../src/blackhole-evaluation/core/reference.py) ở hai mức `tight`, `control` và nghiệm giải tích khi có. Giữ nguyên [ngưỡng R0](../../src/blackhole-evaluation/configs/protocol.json). Thử riêng `--tolerance loose`, `default`, `tight` trên trace B3: nhân cả hai tolerance GPU với 10, 1 và 0,1. Đây **không** phải tham số DOP853. Đối chiếu `convergence.csv`, `solvers.csv` và `events.csv` giữa các phiên cùng build: sai số lớn nhất, bất biến, loại giao, số loại và RHS. Nếu có nhiều mức đạt, không suy ra nghiệm tốt nhất chỉ từ số bước, hay khẳng định bậc hội tụ từ vài mức FP32. Kiểm riêng ảnh camera, nhất là E/F.
 
 ## 3. Giao đầu và lý do dừng
 
@@ -109,7 +109,7 @@ Trên cảnh `path` (`path-v1`), azimuth bằng $[\operatorname{clamp}(i-89,0,60
 
 Host cấp phát trước hai texture RGBA8, chọn trước khi ghi kích thước khung. Cùng một texture được bind cho `imageStore` và lấy mẫu trên quad. Phép chia làm tròn lên dùng local size đọc từ chương trình đã link. Shader kiểm `imageSize` trước mọi ghi. Tâm pixel, hướng nhìn, FOV, aspect 4:3 và quy ước hàng tăng hướng lên không đổi. Sau dispatch, `GL_TEXTURE_FETCH_BARRIER_BIT` và `GL_SHADER_IMAGE_ACCESS_BARRIER_BIT` tách ghi ảnh với truy cập kế tiếp. Đường đọc CPU dùng thêm `GL_TEXTURE_UPDATE_BARRIER_BIT` cho texture và `GL_BUFFER_UPDATE_BARRIER_BIT` cho SSBO; xem [OpenGL 4.3 Core, mục 7.12 và Dispatching Compute Shaders][gl]. Xóa SSBO chẩn đoán trước dispatch, chỉ đọc $P=W H$ phần tử đầu; không xem phần thừa hay invocation đệm là tia.
 
-[Kiểm ảnh](../../src/blackhole-evaluation/core/af_images.py) đọc màu texture trước khi trộn với lưới và bản đồ số nguyên ghi cùng invocation. So C/E và D/F theo khung. MAE RGB lấy trung bình trị tuyệt đối sai khác trên ba kênh, thang 0–255, tại 800 × 600 tâm pixel, nội suy song tuyến tính và kẹp biên như `GL_LINEAR` + `GL_CLAMP_TO_EDGE`. Nhãn và ID dùng láng giềng gần nhất, báo hai tỷ lệ khác nhau. So chính xác khi trở về lưới đầy đủ. Khung giảm lưới **chưa có ngưỡng chất lượng**: báo giá trị, không tự gắn đạt. Khác với so này, kiểm hồi quy ảnh A/snapshot dùng ảnh RGB cuối framebuffer 800 × 600, hàng trên trước.
+[Kiểm ảnh](../../src/blackhole-evaluation/core/development/images.py) đọc màu texture trước khi trộn với lưới và bản đồ số nguyên ghi cùng invocation. So C/E và D/F theo khung. MAE RGB lấy trung bình trị tuyệt đối sai khác trên ba kênh, thang 0–255, tại 800 × 600 tâm pixel, nội suy song tuyến tính và kẹp biên như `GL_LINEAR` + `GL_CLAMP_TO_EDGE`. Nhãn và ID dùng láng giềng gần nhất, báo hai tỷ lệ khác nhau. So chính xác khi trở về lưới đầy đủ. Khung giảm lưới **chưa có ngưỡng chất lượng**: báo giá trị, không tự gắn đạt. Khác với so này, kiểm hồi quy ảnh A/snapshot dùng ảnh RGB cuối framebuffer 800 × 600, hàng trên trước.
 
 ## 5. Chi phí và phạm vi bằng chứng
 

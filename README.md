@@ -39,7 +39,7 @@ try {
 | E | `011` | B2 | Bật | Bật |
 | F | `111` | B3 | Bật | Bật |
 
-CMake và bộ đọc dùng [cùng bảng cờ](src/blackhole-evaluation/configs/af.json).
+CMake và bộ đọc dùng [cùng bảng cờ](src/blackhole-evaluation/configs/development.json).
 Cũng có thể thay `--config F` bằng `--adaptiveEnabled 1 --earlyTerminationEnabled 1 --lodEnabled 1`.
 Không trộn hai cách; không dùng `001` hoặc `101`. Với `--manual-frame` chỉ truyền đường dẫn
 phiên: chương trình đọc cờ từ ticket khớp plan. E/F đổi 200×150 → 100×75 khi camera

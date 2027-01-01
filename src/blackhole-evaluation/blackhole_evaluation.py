@@ -109,11 +109,12 @@ def execute(a, out, data):
     if a.command == "batch":
         return evaluate_batch(a, batch, out, data)
     if a.command == "af":
-        from core import af
+        from core.development import evaluate as af
 
         return af.evaluate(track(input_path(a.experiment)), track, data, out, batch)
     if a.command == "frame":
-        from core import af_config, frame
+        from core import frame
+        from core.development import config as af_config
 
         track(frame.b2.SPEC_FILE)
         if a.variant == af_config.VARIANT:
@@ -226,7 +227,7 @@ def execute(a, out, data):
 
 def evaluate_batch(args, batch, out, data):
     """Recheck each pinned session before aggregating its metrics."""
-    from core import af_batch, af_config
+    from core.development import batch as af_batch, config as af_config
 
     records = []
     frame_runs = []
@@ -472,7 +473,7 @@ def run_report(a, out):
         inputs={},
         code={
             p.relative_to(ROOT).as_posix(): digest(p)
-            for p in [ROOT / "blackhole_evaluation.py", *sorted((ROOT / "core").glob("*.py"))]
+            for p in [ROOT / "blackhole_evaluation.py", *sorted((ROOT / "core").rglob("*.py"))]
         },
     )
     data = dict(manifest=m, issues=[])

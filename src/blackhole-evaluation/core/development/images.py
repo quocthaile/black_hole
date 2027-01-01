@@ -6,11 +6,11 @@ python benchmarks/run.py af-analyze --session benchmarks/results/f --analysis-id
 """
 import numpy as np
 
-from . import af_config
-from .files import number, read_csv, require
+from . import config as af_config
+from ..files import number, read_csv, require
 
 FRAME_COLUMNS = "frame azimuth elevation radius width height".split()
-DISPLAY = (800, 600)
+DISPLAY = tuple(af_config.SPEC["window"])
 
 
 def frames(folder, settings):
@@ -29,7 +29,7 @@ def frames(folder, settings):
         require(pose == af_config.path_pose(frame), "AF_PATH_POSE")
         reduced = settings["lodEnabled"] and af_config.moving(frame)
         width, height = int(row["width"]), int(row["height"])
-        require((width, height) == ((100, 75) if reduced else (200, 150)), "AF_IMAGE_LOD")
+        require((width, height) == tuple(settings["lod_compute"] if reduced else settings["compute"]), "AF_IMAGE_LOD")
         for suffix, stride in (("rgba", 4), ("map", 16)):
             require(
                 (folder / f"{frame}.{suffix}").stat().st_size == width * height * stride,

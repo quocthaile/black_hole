@@ -141,7 +141,7 @@ Với từng dòng thật của solver, tính lại $N=-f(dT/d\lambda)^2+(dr/d\l
 1. **B1 đã triển khai.** Xem [DU_LIEU.md](DU_LIEU.md). Bộ thu C++ riêng chạy 19 + 3 ca, đối chứng âm bỏ kiểm tra x trên bản thử. Đảm bảo `x_only` và `repeat_x` đều bị phát hiện. Test Python chỉ xác nhận khả năng phát hiện các trường bị sửa trong CSV.
 2. **Đo B0/B1.** Mỗi cảnh tĩnh, đổi camera, đổi lưới có ít nhất 5 cặp đảo chiều AB/BA. Thử thêm tỷ lệ thay đổi 0%, 10%, 50%, 100%. Ghi tỷ lệ thực. Không suy FPS từ số lần gọi API.
 3. **B2.** Đã xuất tám biến và bộ đếm tại các mốc λ chạm trực tiếp. Có thể mở rộng bộ kiểm định bằng ca tiếp tuyến, gần cực, sát chân trời và tia tới hạn.
-4. **Sự kiện và B3.** [Bộ chấm](core/af_trace.py) so từng loại giao, ID và λ với đáp án độc lập của B2. Giao đầu quyết định màu, không đồng nghĩa với điểm ngừng tích phân. Lưu riêng bộ đếm mỗi lần thử để phát hiện bước loại làm thay đổi nghiệm.
+4. **Sự kiện và B3.** [Bộ chấm](core/development/trace.py) so từng loại giao, ID và λ với đáp án độc lập của B2. Giao đầu quyết định màu, không đồng nghĩa với điểm ngừng tích phân. Lưu riêng bộ đếm mỗi lần thử để phát hiện bước loại làm thay đổi nghiệm.
 5. **Thí nghiệm tách tác động.** Chỉ ghép timing trên **cùng build** của `BlackHole3D`. Không dùng A của snapshot B2 thay A mới. Xem [§7](#af-design) và [cách chọn khối](../../docs/benckmark/HUONG_DAN_DO_TAY_B2_B3.md#af-batch).
 
 Nguồn yêu cầu gồm [AGENT_REQUIREMENTS.md, B-02, B-03 và H-01 đến H-06](https://github.com/quocthaile/black_hole/blob/f5fef575128729595c6e8fa7d01d06db9240570c/docs/AGENT_REQUIREMENTS.md), `PROTOCOL.md`, Chương 5, mục 6.3 và Phụ lục C trong gói khung KLTN ngày 25/12/2026. Các ngưỡng và số lần lặp là lựa chọn của giao thức thí nghiệm. Cấu trúc thư mục, CLI và cột bổ sung của bản thử thuộc công cụ độc lập. Đã có đường thu A–F; timing thủ công, profile, workload toàn lượt và tài nguyên: **CHƯA ĐO**.
@@ -214,10 +214,10 @@ Ba số khác nhau vì A giữ tiếp tuyến không gian B0, còn B dựng lạ
 ## 7. Kiểm chứng và tách tác động A–F
 
 [Thiết kế B3](../../docs/design/B3_design.md) mô tả hệ số, đơn vị và các điều kiện biên.
-[Bảng cấu hình](configs/af.json) là nguồn chung cho CMake và Python. Solver B2/B3 là một
+[Bảng cấu hình](configs/development.json) là nguồn chung cho CMake và Python. Solver B2/B3 là một
 lựa chọn thuật toán trong `BlackHole3D`, không phải hai bản dựng khác nhau.
 
-1. **Nghiệm ở cùng λ.** [Bộ đọc trace](core/af_trace.py) ghép hai luồng trạng thái và lần
+1. **Nghiệm ở cùng λ.** [Bộ đọc trace](core/development/trace.py) ghép hai luồng trạng thái và lần
    thử theo thứ tự ca, mức và số thứ tự. Kiểm lại quyết định, số RHS và bước đề nghị, so
    trạng thái trước/sau bước loại; chỉ lấy đầu mút đã nhận ở đúng lưới λ. Không nội suy tám
    biến, không dùng R0 thay thế dữ liệu thiếu. Ba đoạn luôn có 83 mốc và được chấm với
@@ -225,7 +225,7 @@ lựa chọn thuật toán trong `BlackHole3D`, không phải hai bản dựng k
    tolerance thích nghi và nghiệm FP64 là ba phép khảo sát khác nhau. `b2_lock.json` chỉ
    sinh ở đường snapshot. Khi so A với snapshot, đối chiếu **mọi** cột từng bước, rồi
    so ảnh RGB cuối khung; không coi đó là so sánh tốc độ.
-2. **Ảnh trên cùng đầu vào.** [Bộ đọc ảnh](core/af_images.py) so A/C và B/D trên lưới gốc:
+2. **Ảnh trên cùng đầu vào.** [Bộ đọc ảnh](core/development/images.py) so A/C và B/D trên lưới gốc:
    RGBA8, first event và ID phải trùng. Với C/E, D/F, nội suy tuyến tính tại tâm pixel
    trên 800×600, kẹp biên, lấy trung bình trị tuyệt đối chênh lệch của 3 kênh RGB thang
    0–255. Nhãn và ID dùng điểm gần nhất; tỷ lệ sai tính riêng trên 480.000 pixel.
@@ -235,7 +235,7 @@ lựa chọn thuật toán trong `BlackHole3D`, không phải hai bản dựng k
    GPU đã ghi, không lấy số invocation kể cả padding. [Bộ đọc](core/frame.py) kiểm chéo
    với lưới và tổng histogram. Mỗi bước nhận tốn 6 RHS ở B2, 7 ở B3; bước loại hoặc lỗi
    có thể dừng ở một stage trung gian. Dùng ΣRHS/ΣP và Σaccepted/ΣP trên khung 60–359.
-4. **Thời gian.** [Bộ ghép](core/af_batch.py) chỉ dùng sáu ID timing đã chọn ở từng khối,
+4. **Thời gian.** [Bộ ghép](core/development/batch.py) chỉ dùng sáu ID timing đã chọn ở từng khối,
    kiểm thứ tự F8/F9, mã cấu hình và điều kiện. Khóa so cặp bỏ nhãn, solver và ba công tắc,
    nhưng giữ máy, driver, nguồn điện, SHA, build, shader, scene, camera từng khung, tham số
    và swap. Khóa nhóm riêng thêm lại cấu hình. Với XY, tính $s_i=t_{X,i}/t_{Y,i}$ rồi mới

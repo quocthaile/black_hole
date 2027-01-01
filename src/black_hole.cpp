@@ -23,13 +23,13 @@
 #define M_PI 3.14159265358979323846
 #endif
 using Clock = std::chrono::high_resolution_clock;
-#include "af_settings.hpp"
+#include "development_settings.hpp"
 #include "startup.hpp"
 #include "gpu.hpp"
 #ifndef B1_CALIBRATION
 #define B1_CALIBRATION 10000
 #endif
-constexpr float fieldOfView = 60.0f;
+constexpr float fieldOfView = gpu_geodesic::fovDegrees;
 
 // The CPU scene uses meters, kilograms and seconds.
 double lastPrintTime = 0.0;
@@ -41,12 +41,12 @@ bool Gravity = false;
 struct Camera
 {
     glm::vec3 target = glm::vec3(0.0f, 0.0f, 0.0f); // Fixed orbit center in meters.
-    float radius = 6.34194e10f;
+    float radius = gpu_geodesic::cameraRadius;
     float minRadius = 1e10f;
     float maxRadius = 1e12f;
 
-    float azimuth = 0.0f;
-    float elevation = M_PI / 2.0f;
+    float azimuth = gpu_geodesic::cameraAzimuth;
+    float elevation = gpu_geodesic::cameraElevation;
 
     float orbitSpeed = 0.01f;
     float panSpeed = 0.01f;
@@ -206,9 +206,9 @@ namespace gpu_geodesic
     // The two rotations are exact multiples of 1/128 radian, so the return is exact.
     void applyPath(Camera& cam, int frame)
     {
-        const int outbound = std::clamp(frame - 89, 0, 60);
-        const int inbound = std::clamp(frame - 209, 0, 60);
-        cam.azimuth = float(outbound - inbound) / 128.0f;
+        const int outbound = std::clamp(frame - outboundStart, 0, pathSteps);
+        const int inbound = std::clamp(frame - inboundStart, 0, pathSteps);
+        cam.azimuth = cameraAzimuth + float(outbound - inbound) / pathDivisor;
     }
 
     // Mirror Camera, Disk and Objects at std140 bindings 1, 2 and 3.
@@ -245,8 +245,10 @@ namespace gpu_geodesic
     struct ObjectsBlock
     {
         glm::ivec4 counts;
-        glm::vec4 posRadius[maxObjects];
-        glm::vec4 color[maxObjects];
+        // The std140 arrays stay fixed even when a session uses a smaller object limit.
+        static constexpr int capacity = 16;
+        glm::vec4 posRadius[capacity];
+        glm::vec4 color[capacity];
     };
 
     // History at binding 4 uses this std430 stride. Trials at binding 6 uses one vec4 per row.
@@ -621,10 +623,10 @@ struct Engine
     std::vector<ObjectData> gridObjects;
 
     // The capture protocol requires an 800 x 600 window and framebuffer for both LODs.
-    int WIDTH = 800;               // Window width
-    int HEIGHT = 600;              // Window height
-    int COMPUTE_WIDTH = 200;       // Compute resolution width
-    int COMPUTE_HEIGHT = 150;      // Compute resolution height
+    int WIDTH = gpu_geodesic::windowWidth;               // Window width
+    int HEIGHT = gpu_geodesic::windowHeight;              // Window height
+    int COMPUTE_WIDTH = gpu_geodesic::fullWidth;       // Compute resolution width
+    int COMPUTE_HEIGHT = gpu_geodesic::fullHeight;      // Compute resolution height
     float width = 100000000000.0f; // Width of the viewport in meters
     float height = 75000000000.0f; // Height of the viewport in meters
 
@@ -679,6 +681,12 @@ struct Engine
             throw std::runtime_error("Unexpected compute work group");
         }
 
+        if (workload)
+        {
+            // Binding 5 stores two ivec4 records per full-resolution ray.
+            checkStorageSize(GLsizeiptr(COMPUTE_WIDTH) * COMPUTE_HEIGHT * 2 * sizeof(glm::ivec4));
+        }
+
         // Keep bindings valid for every mode. Only trace() expands these two buffers.
         history = createStorage(4, sizeof(gpu_geodesic::TraceRecord));
         trials = createStorage(6, sizeof(glm::vec4));
@@ -688,8 +696,8 @@ struct Engine
         }
 
         createQuad();
-        fullTexture = createTexture(200, 150);
-        motionTexture = createTexture(100, 75);
+        fullTexture = createTexture(gpu_geodesic::fullWidth, gpu_geodesic::fullHeight);
+        motionTexture = createTexture(gpu_geodesic::lodWidth, gpu_geodesic::lodHeight);
         texture = fullTexture;
         if (glGetError() != GL_NO_ERROR)
         {
@@ -716,8 +724,19 @@ struct Engine
         glfwTerminate();
     }
 
+    static void checkStorageSize(GLsizeiptr bytes)
+    {
+        GLint64 maximum = 0;
+        glGetInteger64v(GL_MAX_SHADER_STORAGE_BLOCK_SIZE, &maximum);
+        if (bytes > maximum)
+        {
+            throw std::runtime_error("Development capture exceeds GL_MAX_SHADER_STORAGE_BLOCK_SIZE");
+        }
+    }
+
     static GLuint createStorage(GLuint binding, GLsizeiptr bytes)
     {
+        checkStorageSize(bytes);
         GLuint buffer = 0;
         glGenBuffers(1, &buffer);
         glBindBuffer(GL_SHADER_STORAGE_BUFFER, buffer);
@@ -739,14 +758,14 @@ struct Engine
         // Keep dispatch bounds, sampled texture and capture dimensions in sync.
         if (reduce)
         {
-            COMPUTE_WIDTH = 100;
-            COMPUTE_HEIGHT = 75;
+            COMPUTE_WIDTH = gpu_geodesic::lodWidth;
+            COMPUTE_HEIGHT = gpu_geodesic::lodHeight;
             texture = motionTexture;
         }
         else
         {
-            COMPUTE_WIDTH = 200;
-            COMPUTE_HEIGHT = 150;
+            COMPUTE_WIDTH = gpu_geodesic::fullWidth;
+            COMPUTE_HEIGHT = gpu_geodesic::fullHeight;
             texture = fullTexture;
         }
     }
@@ -1256,6 +1275,18 @@ struct Engine
              << "\nearlyTerminationEnabled=" << settings.earlyTerminationEnabled
              << "\nlodEnabled=" << settings.lodEnabled
              << "\nh=" << std::setprecision(17) << settings.h
+             << "\nhalf_h=" << settings.h / 2.0f
+             << "\npreset=" << settings.presetName
+             << "\ncamera_path=" << gpu_geodesic::pathVersion
+             << "\nfov_deg=" << fieldOfView
+             << "\nwindow=" << WIDTH << ',' << HEIGHT
+             << "\ncompute=" << COMPUTE_WIDTH << ',' << COMPUTE_HEIGHT
+             << "\nlod_compute=" << gpu_geodesic::lodWidth << ',' << gpu_geodesic::lodHeight
+             << "\nframes=" << gpu_geodesic::frameCount
+             << "\ncamera_azimuth=" << camera.azimuth
+             << "\ncamera_elevation=" << camera.elevation
+             << "\ncamera_radius=" << camera.radius
+             << "\nglsl_version=" << glGetString(GL_SHADING_LANGUAGE_VERSION)
              << "\nmaxSteps=" << settings.maxSteps
              << "\ncaptureRadius=" << settings.captureRadius
              << "\nescapeRadius=" << settings.escapeRadius
@@ -1307,6 +1338,7 @@ struct Engine
             const gpu_geodesic::TraceCase test = gpu_geodesic::readCase(line, settings);
             const int rows =
                 1 + (settings.adaptiveEnabled ? settings.maxAttempts : test.settings.maxSteps);
+            checkStorageSize(rows * sizeof(gpu_geodesic::TraceRecord));
             glBindBuffer(GL_SHADER_STORAGE_BUFFER, history);
             glBufferData(GL_SHADER_STORAGE_BUFFER, rows * sizeof(gpu_geodesic::TraceRecord),
                          nullptr, GL_STREAM_READ);

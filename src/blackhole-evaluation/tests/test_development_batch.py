@@ -1,7 +1,7 @@
 """FIXTURE: exercise A-F block pairing and report generation without signing raw data.
 
 No external inputs. Writes CSV/HTML only in a temporary directory.
-Example (from src/blackhole-evaluation): python -m unittest tests.test_af_batch -v
+Example (from src/blackhole-evaluation): python -m unittest tests.test_development_batch -v
 """
 import argparse
 from copy import deepcopy
@@ -11,7 +11,8 @@ import unittest
 from unittest.mock import patch
 
 import blackhole_evaluation as cli
-from core import af_batch, af_config, frame, provenance
+from core import frame, provenance
+from core.development import batch as af_batch, config as af_config
 from core.files import ROOT, digest, read_csv, write_json
 
 

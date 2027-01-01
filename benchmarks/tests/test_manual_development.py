@@ -1,7 +1,7 @@
 """FIXTURE: read pinned v3 tickets in temporary directories, never launch GL.
 
 No external data or persistent output. From the repository root run:
-python -m unittest discover -s benchmarks/tests -p test_manual_af.py -v
+python -m unittest discover -s benchmarks/tests -p test_manual_development.py -v
 """
 from pathlib import Path
 import sys
@@ -14,7 +14,7 @@ from development import build as af_build
 from b2 import check_snapshot as check_b2
 from common.frame import capture as adapter
 from common.session import digest, write_json
-from core import af_config
+from core.development import config as af_config
 
 
 def fixture(label):

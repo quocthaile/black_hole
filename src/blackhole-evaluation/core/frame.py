@@ -4,7 +4,8 @@ from datetime import datetime
 from statistics import mean, median
 import math
 
-from . import af_config, b2, provenance, timing
+from . import b2, provenance, timing
+from .development import config as af_config
 from .files import PROTOCOL, number, read_csv, read_json, require, write_csv, write_json
 from .initial_protocol import seal
 from .targets import B2_SOURCE, B2_TARGET, FRAME_SCHEMA, GPU_SCOPE, GPU_STAGES
@@ -27,7 +28,7 @@ STOPS = (
     "stop_pole stop_nonfinite stop_angular_step stop_end stop_error_too_large stop_step_underflow "
     "stop_no_progress stop_attempt_budget stop_invalid_parameters"
 ).split()
-CAMERA_PATHS = {"static": "static", "camera": "manual", "path": "path-v1"}
+CAMERA_PATHS = {"static": "static", "camera": "manual", "path": af_config.SPEC["path_version"]}
 COLUMNS = {"timing": ["frame_ns"], "profile": [*CPU, "rebuilt"], "workload": WORK}
 METRICS = {"frame_ms": "ms/khung", "fps": "khung/s", "p99_ms": "ms"}
 
@@ -73,13 +74,13 @@ def check_source(meta):
     )
 
 
-def check_events(rows, prepared):
+def check_events(rows, prepared, frames=FRAMES):
     expected = [
         ("READY", 0),
         ("F8", 0),
-        ("READY_TO_SAVE", FRAMES),
-        ("F9", FRAMES),
-        ("END", FRAMES),
+        ("READY_TO_SAVE", frames),
+        ("F9", frames),
+        ("END", frames),
     ]
     require([(r["event"], int(r["frame_count"])) for r in rows] == expected, "FRAME_F8_F9")
     times = [int(r["utc_ms"]) for r in rows]
@@ -128,6 +129,11 @@ def startup(folder, meta):
     if development:
         controls = meta["settings"]
         expected.update(
+            window=",".join(map(str, controls["window"])),
+            framebuffer=",".join(map(str, controls["window"])),
+            viewport="0,0," + ",".join(map(str, controls["window"])),
+            compute=",".join(map(str, controls["compute"])),
+            fov_deg=format(af_config.fp32(controls["fov_deg"]), ".17g"),
             ubo1="144,144",
             af_configuration=controls["configuration"],
             flags=controls["flags"],
@@ -157,8 +163,10 @@ def startup(folder, meta):
             [number(v) for v in fields["shader_controller"].split(",")] == expected_controller,
             "FRAME_SHADER_CONTROLLER",
         )
+    aspect = controls["compute"][0] / controls["compute"][1] if development else 4 / 3
+    half_fov = math.radians(number(fields["fov_deg"])) / 2
     for key, pair in (
-        ("shader_projection", [math.tan(math.pi / 6), 4 / 3]),
+        ("shader_projection", [math.tan(half_fov), aspect]),
         ("shader_disk", [2.2, 5.2]),
     ):
         values = [number(v) for v in fields[key].split(",")]
@@ -190,10 +198,12 @@ def startup(folder, meta):
         ),
         "FRAME_SOFTWARE_GPU",
     )
+    elevation = controls["camera_elevation"] if development else math.pi / 2
+    radius = controls["camera_radius"] if development else 6.34194e10
     require(
-        number(fields["azimuth"]) == 0
-        and math.isclose(number(fields["elevation"]), math.pi / 2, rel_tol=1e-7)
-        and math.isclose(number(fields["radius"]), 6.34194e10, rel_tol=1e-7),
+        number(fields["azimuth"]) == (af_config.fp32(controls["camera_azimuth"]) if development else 0)
+        and math.isclose(number(fields["elevation"]), elevation, rel_tol=1e-7)
+        and math.isclose(number(fields["radius"]), radius, rel_tol=1e-7),
         "FRAME_DEFAULT_CAMERA",
     )
     bodies = [[number(v) for v in fields[f"object.{i}"].split(",")] for i in range(3)]
@@ -229,11 +239,17 @@ def workload(row, controls=None):
     """
     p, m, accepted, rejected, rhs, tests, errors, budget = [row[k] for k in WORK]
     require(p == row["compute_width"] * row["compute_height"] and m == 2, "FRAME_RAYS")
-    require(p == 30000 or (controls and controls["lodEnabled"] and p == 7500), "FRAME_RAYS")
+    step_limit = controls["maxSteps"] if controls else b2.SPEC["maxSteps"]
+    full_rays = math.prod(controls["compute"]) if controls else 30000
+    require(
+        p == full_rays
+        or (controls and controls["lodEnabled"] and p == math.prod(controls["lod_compute"])),
+        "FRAME_RAYS",
+    )
     require(
         all(row[k] >= 0 for k in WORK)
         and errors + budget <= p
-        and accepted <= p * b2.SPEC["maxSteps"]
+        and accepted <= p * step_limit
         and m * accepted <= tests <= m * (accepted + p),
         "FRAME_WORK",
     )
@@ -267,7 +283,7 @@ def workload(row, controls=None):
     else:
         require(
             rejected == 0
-            and budget * b2.SPEC["maxSteps"] <= accepted
+            and budget * step_limit <= accepted
             and 6 * accepted <= rhs <= 6 * (accepted + errors),
             "FRAME_WORK",
         )
@@ -312,7 +328,7 @@ def validate(rows, mode, scene, fields, controls=None):
     not the input event count. Only moving frames with LOD enabled
     use the coarse grid.
     """
-    require(len(rows) == FRAMES, "FRAME_COUNT")
+    require(len(rows) == (controls["frames"] if controls else FRAMES), "FRAME_COUNT")
     previous = tuple(number(fields[k]) for k in ("azimuth", "elevation", "radius"))
     moves = changed = 0
     columns = COMMON + COLUMNS[mode]
@@ -330,9 +346,12 @@ def validate(rows, mode, scene, fields, controls=None):
         pose = (row["azimuth"], row["elevation"], row["radius"])
         moved = pose != previous
         coarse = controls and controls["lodEnabled"] and moved
-        grid = [100, 75] if coarse else [200, 150]
+        window = controls["window"] if controls else [800, 600]
+        grid = controls["compute"] if controls else [200, 150]
+        if coarse:
+            grid = controls["lod_compute"]
         require(
-            [row[k] for k in COMMON[2:8]] == [800, 600, 800, 600, *grid]
+            [row[k] for k in COMMON[2:8]] == [*window, *window, *grid]
             and not row["gravity"]
             and not row["event_flags"],
             f"FRAME_WINDOW {i}",
@@ -526,7 +545,7 @@ def summarize(rows, meta, fields, floor, changed):
             driver=machine["driver"],
             power_source=machine.get("ac"),
             power_plan=machine.get("power_plan"),
-            coarse_frames=sum(r["compute_width"] == 100 for r in scored),
+            coarse_frames=sum(r["lod_level"] == "coarse" for r in scored),
         )
     metrics = []
     if mode == "timing":
@@ -607,9 +626,9 @@ def evaluate(config, track, data, out, batch):
     folder = config.parent
     fields = startup(folder, meta)
     actions = read_csv(folder / "events.csv")
-    check_events(actions, meta["utc"])
     rows = read_csv(folder / "frames.csv")
     controls = meta["settings"] if meta["schema"] == af_config.FRAME_SCHEMA else None
+    check_events(actions, meta["utc"], controls["frames"] if controls else FRAMES)
     changed = validate(rows, meta["mode"], meta["scene"], fields, controls)
     if controls and meta["mode"] == "workload":
         distribution = read_csv(folder / "distribution.csv")
@@ -618,7 +637,7 @@ def evaluate(config, track, data, out, batch):
     evidence = provenance.frame_adapter().evidence
     calibration = evidence.calibration(folder)
     if meta["mode"] == "profile":
-        attach_gpu(rows, evidence.query_intervals(folder, fields))
+        attach_gpu(rows, evidence.query_intervals(folder, fields, frames=len(rows)))
     run, metrics = summarize(rows, meta, fields, calibration["floor_ns"], changed)
     if controls:
         run.update(f8_utc_ms=int(actions[1]["utc_ms"]), f9_utc_ms=int(actions[3]["utc_ms"]))
