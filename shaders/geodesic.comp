@@ -1118,11 +1118,31 @@ vec4 march(vec3 origin, vec3 dir)
     }
 #endif
 
+    // if (hit.reason != RUNNING || stop == END)
+    // {
+    //     return color;
+    // }
+    //return shade(Event(0.0, stop, -1), ray.q);
     if (hit.reason != RUNNING || stop == END)
     {
         return color;
     }
-    return shade(Event(0.0, stop, -1), ray.q);
+
+    // No object was hit. Return the terminal color directly.
+    if (stop == CAPTURE)
+    {
+        return vec4(0.0, 0.0, 0.0, 1.0);
+    }
+    if (stop == ESCAPE)
+    {
+        return vec4(0.0);
+    }
+    if (stop == BUDGET)
+    {
+        return vec4(0.0, 0.5, 1.0, 1.0);
+    }
+
+    return vec4(1.0, 0.0, 1.0, 1.0);
 }
 
 void main()

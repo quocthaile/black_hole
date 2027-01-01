@@ -39,9 +39,12 @@ def verify(root=ROOT):
 def check_origin():
     # Compare to Git, never to the development shaders: they may change in B3.
     spec = verify()
+    # The terminal-color fix postdates the split. Check its pre-fix digest
+    # against Git; verify() checks the corrected working tree independently.
+    origin_hashes = spec["sha256"] | spec["origin_shader_overrides"]
     for name in SHADERS:
         original = git("show", f"{ORIGIN}:shaders/{name}")
-        require(hash_bytes(lf(original)) == spec["sha256"][name], f"B2_ORIGIN_SHADER {name}")
+        require(hash_bytes(lf(original)) == origin_hashes[name], f"B2_ORIGIN_SHADER {name}")
 
 
 if __name__ == "__main__":

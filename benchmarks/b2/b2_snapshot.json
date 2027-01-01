@@ -2,9 +2,12 @@
   "origin_sha": "21fb040a204ef1fa14001efab0985b4d469171ee",
   "directory": "src/fixed_step_dp5",
   "normalize": "CRLF->LF",
+  "origin_shader_overrides": {
+    "geodesic.comp": "886b30ed56780d318d7ab0e82b3814fa9ccdacb371f4c59f12818996e8d0f628"
+  },
   "sha256": {
     "black_hole.cpp": "751ad96c054b9bcddc51c5169e23aaf377670ba1fc628b4f81b38df8fdac0c31",
-    "geodesic.comp": "886b30ed56780d318d7ab0e82b3814fa9ccdacb371f4c59f12818996e8d0f628",
+    "geodesic.comp": "aa468f6a34353cfb375e94df1bac2482145f40e75366a3c8a4efbb3f538527c2",
     "grid.frag": "0d198d3f9b944a279bc2477cbe26a20d31144f8c498135ab86dce7ee846b852f",
     "grid.vert": "03d2ca432e5707e37870237e4a4ba602b074582064aaeb729b0657b180d66724"
   }
