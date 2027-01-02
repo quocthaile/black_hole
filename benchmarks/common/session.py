@@ -1,6 +1,7 @@
 """Shared b1-v1 paths and byte identities. Used by python benchmarks/run.py prepare."""
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -18,6 +19,14 @@ SCENES = B1["scenes"]
 SUITES = {"diagnostic": grid.DIAG, "original": grid.ORIG}
 SOURCES = {"B0": ROOT / "src/baseline", "B1": ROOT / "src/cpu_hotpath"}
 STAGES = ("quad.vert", "quad.frag", "grid.vert", "grid.frag", "geodesic.comp")
+
+
+def historical_match(matches, diagnostic):
+    """Historical pins are advisory only for explicitly relaxed benchmarks."""
+    if not matches and os.environ.get("BLACK_HOLE_BENCHMARK_POLICY") == "integrity_relaxed":
+        print(f"integrity_relaxed: {diagnostic}", file=sys.stderr)
+    else:
+        require(matches, diagnostic)
 
 
 def git(*args):

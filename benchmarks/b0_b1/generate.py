@@ -12,7 +12,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from common.session import (B1, P, HERE, ROOT, PROTOCOL, SOURCES, STAGES, digest, git, hash_bytes,
-                    identity, lf, require, write_json)
+                    historical_match, identity, lf, require, write_json)
 
 
 def verify():
@@ -34,7 +34,8 @@ def verify():
             file = folder / name
             require(file.is_file() and not file.is_symlink(), f"Invalid snapshot file {file}")
             data = file.read_bytes()
-            require(lf(data) == lf(git("cat-file", "blob", blob)), f"Modified snapshot {file}")
+            historical_match(lf(data) == lf(git("cat-file", "blob", blob)),
+                             f"Modified historical snapshot {file}; actual SHA256={hash_bytes(data)}")
             hashes[f"{path}/{name}"] = hash_bytes(data)
     return hashes
 

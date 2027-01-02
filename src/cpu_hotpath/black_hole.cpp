@@ -1,3 +1,6 @@
+#include <cstddef>
+#include <cstdint>
+#include <type_traits>
 #include <GL/glew.h>
 #include <GLFW/glfw3.h>
 #include <algorithm>
@@ -179,6 +182,19 @@ std::vector<ObjectData> objects = {
     {glm::vec4(0.0f, 0.0f, 0.0f, SagA.r_s), glm::vec4(0, 0, 0, 1), static_cast<float>(SagA.mass)},
 };
 
+struct alignas(16) ObjectsUBO {
+    std::int32_t numObjects;
+    float padding[3];
+    glm::vec4 posRadius[16];
+    glm::vec4 color[16];
+    float mass[16][4]; // std140 scalar arrays have a 16-byte stride.
+};
+static_assert(sizeof(float) == 4 && sizeof(std::int32_t) == 4 && sizeof(glm::vec4) == 16);
+static_assert(std::is_standard_layout<ObjectsUBO>::value && alignof(ObjectsUBO) == 16);
+static_assert(offsetof(ObjectsUBO, numObjects) == 0 && offsetof(ObjectsUBO, posRadius) == 16);
+static_assert(offsetof(ObjectsUBO, color) == 272 && offsetof(ObjectsUBO, mass) == 528);
+static_assert(sizeof(ObjectsUBO::mass[0]) == 16 && sizeof(ObjectsUBO) == 784);
+
 struct Engine
 {
     GLuint gridShaderProgram;
@@ -257,12 +273,7 @@ struct Engine
         // Objects UBO
         glGenBuffers(1, &objectsUBO);
         glBindBuffer(GL_UNIFORM_BUFFER, objectsUBO);
-        // allocate space for 16 objects:
-        // sizeof(int) + padding + 16×(vec4 posRadius + vec4 color)
-        GLsizeiptr objUBOSize = sizeof(int) + 3 * sizeof(float) +
-                                16 * (sizeof(glm::vec4) + sizeof(glm::vec4)) +
-                                16 * sizeof(float); // 16 floats for mass
-        glBufferData(GL_UNIFORM_BUFFER, objUBOSize, nullptr, GL_DYNAMIC_DRAW);
+        glBufferData(GL_UNIFORM_BUFFER, sizeof(ObjectsUBO), nullptr, GL_DYNAMIC_DRAW);
         glBindBufferBase(GL_UNIFORM_BUFFER, 3, objectsUBO); // binding = 3 matches shader
 
         auto result = QuadVAO();
@@ -624,9 +635,10 @@ struct Engine
             float _pad3;
             float tanHalfFov;
             float aspect;
-            bool moving;
+            std::int32_t moving;
             int _pad4;
-        } data;
+        } data{};
+        static_assert(offsetof(UBOData, moving) == 72 && sizeof(UBOData) == 80);
         glm::vec3 fwd = glm::normalize(cam.target - cam.position());
         glm::vec3 up = glm::vec3(0, 1, 0); // y axis is up, so disk is in x-z plane
         glm::vec3 right = glm::normalize(glm::cross(fwd, up));
@@ -647,14 +659,7 @@ struct Engine
     // Its scalar-array std140 stride must be validated before using it as a reference.
     void uploadObjectsUBO(const std::vector<ObjectData> &objs)
     {
-        struct UBOData
-        {
-            int numObjects;
-            float _pad0, _pad1, _pad2; // <-- pad out to 16 bytes
-            glm::vec4 posRadius[16];
-            glm::vec4 color[16];
-            float mass[16];
-        } data;
+        ObjectsUBO data{};
 
         std::size_t count = std::min(objs.size(), std::size_t(16));
         data.numObjects = static_cast<int>(count);
@@ -663,7 +668,7 @@ struct Engine
         {
             data.posRadius[i] = objs[i].posRadius;
             data.color[i] = objs[i].color;
-            data.mass[i] = objs[i].mass;
+            data.mass[i][0] = objs[i].mass;
         }
 
         // Upload

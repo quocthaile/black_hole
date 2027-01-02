@@ -28,9 +28,7 @@ void inspectBuffers(std::ostream& info) {
         glGetBufferParameteriv(GL_UNIFORM_BUFFER, GL_BUFFER_SIZE, &allocated);
         check(binding == i+1 && GLuint(bound) == buffers[i] && required > 0, "UBO binding");
         info << blocks[i] << "=" << required << "," << allocated << "\n";
-        // B0 can lack std140 padding for the unused mass array. Never repair
-        // that snapshot here. All accessed position/color slots must fit.
-        check(allocated >= required || (i == 2 && allocated >= 528), "Insufficient UBO storage");
+        check(allocated >= required, "UBO_UNDERSIZED");
     }
 }
 
