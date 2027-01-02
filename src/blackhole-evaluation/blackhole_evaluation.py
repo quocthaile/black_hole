@@ -22,6 +22,7 @@ from core.files import (
 )
 
 SCOPES = {
+    "b15": "CPU FP64 · Euler lịch sử, Corrected Euler và fixed DP5; không đo GPU.",
     "demo": "Dữ liệu lưới lịch sử và ba tia tính trên CPU. Chưa chạy renderer.",
     "cpu": "Kiểm tra lại hồ sơ B0/B1 lưu trữ từ Mesa tại 2c2a34b.",
     "reference": "Nghiệm số độc lập, hai ca giải tích và phép thử hội tụ CPU.",
@@ -107,7 +108,12 @@ def execute(a, out, data):
         else:
             batch = provenance.select(path)
     if a.command == "batch":
-        return evaluate_batch(a, batch, out, data)
+        passed = evaluate_batch(a, batch, out, data)
+        if batch.get("blocks"):
+            from core.complexity import export
+
+            export(out, data.get("frame_runs", []), data)
+        return passed
     if a.command == "af":
         from core.development import evaluate as af
 
@@ -167,7 +173,7 @@ def execute(a, out, data):
             for key in ("runs", "ratios", "comparisons", "pairs", "metrics"):
                 write_csv(out / (key + ".csv"), t.get(key))
             passed &= t["passed"]
-    if a.command in ("demo", "reference", "compare", "initial", "euler", "b2"):
+    if a.command in ("demo", "reference", "compare", "initial", "euler", "b2", "b15"):
         import numpy as np
         import scipy
         from core.reference import reference
@@ -211,6 +217,19 @@ def execute(a, out, data):
                     "Nghiệm tham chiếu vượt ngưỡng. Dừng chấm solver và thử hội tụ."
                 )
                 return False
+            if a.command == "b15":
+                from core import b15
+
+                m["checkout_sha"] = subprocess.check_output(
+                    ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
+                ).strip()
+                m["shader_sha256"] = {
+                    variant: digest(ROOT.parent / variant / "geodesic.comp")
+                    for variant in ("baseline", "cpu_hotpath", "fixed_step_dp5")
+                }
+                require(m["shader_sha256"]["baseline"] == m["shader_sha256"]["cpu_hotpath"],
+                        "B15_LEGACY_SHADER_REVIEW")
+                return b15.evaluate(rays, points, data, out)
             if a.command == "compare":
                 rows = read_csv(track(input_path(a.csv)), COLUMNS)
                 m["variant"] = a.variant

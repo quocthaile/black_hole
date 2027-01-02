@@ -421,3 +421,15 @@ chênh lệch công việc. Không gộp qua phiên hoặc qua máy. Cột `diag
 `summary.csv` liên kết tới các phiên được chọn có cùng EXE, build, shader đã stage,
 máy, GPU, driver và cấu hình (kể cả tolerance); không xem một trace khác tham số
 là chứng cứ cho timing. Tên phiên và ID phân tích cho phép tìm lại báo cáo con.
+
+## Đối chứng CPU và Complexity
+
+Lệnh `b15` ghi ba bảng dưới thư mục kết quả mới: `b15_checkpoints.csv`
+(498 mốc), `b15_summary.csv` (18 quỹ đạo) và `b15_comparison.csv`
+(12 so sánh). XYZ tính theo bán kính Schwarzschild, góc theo radian;
+bộ đếm RHS là số lần tính đạo hàm, không phải thời gian GPU.
+
+Replay xuất `complexity_cpu.csv`. Batch development có khối timing
+xuất `complexity_gpu.csv` theo mức và cấu hình, kèm các capture và
+SHA-256 nguồn. Giữ cả thư mục batch khi đổi mức. P3 đo A–F; bốn mức
+phụ chỉ A/B. Xem [quy trình Windows](../../docs/benckmark/BlackHole_B0_to_B3_Benchmark_Guide_Windows_MX230.md#scalability).

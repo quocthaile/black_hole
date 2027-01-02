@@ -19,7 +19,7 @@ from core.files import local
 from core.targets import GPU_STAGES
 from common import evidence
 from run import checked_gate
-from b0_b1.validation import write_template
+from b0_b1.validation import ordered, write_template
 
 
 def experiment(plan, gate, scene, inputs):
@@ -301,6 +301,30 @@ def analyze(session, out, issues):
             issues.extend(dict(scene=scene, scope="blackhole-evaluation", code=issue) for issue in t["issues"])
     for name, rows in tables.items():
         write_csv(out/(name+".csv"), rows)
+    # Separate observation types instead of joining per-case counters to
+    # every timing sample (which would multiply both counts and timings).
+    complexity = []
+    for item in plan["schedule"]:
+        if item["role"] != "validation":
+            continue
+        folder = evidence.directory(session, item)
+        for raw in ordered(folder, item["scene"]):
+            complexity.append(dict(raw, source=str(folder/"validation.csv"),
+                                   session_id=session.name, analysis_id=out.name,
+                                   validation_id=gate["validation_id"]))
+    for source, rows in {"validation": validation, **tables}.items():
+        for row in rows:
+            complexity.append(dict(row, source=source+".csv", session_id=session.name,
+                                   analysis_id=out.name, validation_id=gate["validation_id"],
+                                   equivalent=gate["equivalent"], timing_allowed=gate["timing_allowed"],
+                                   index_sha256=summary["index_sha256"]))
+    for row in complexity:
+        row.update(model_initial_vertices=676, model_initial_indices=2500,
+                   model_initial_objects=3, model_initial_contributions=2028,
+                   gate_frame_valid=gate["frame_valid"], gate_equivalent=gate["equivalent"],
+                   gate_timing_allowed=gate["timing_allowed"], index_sha256=summary["index_sha256"])
+    columns = dict.fromkeys(key for row in complexity for key in row)
+    write_csv(out/"complexity_cpu.csv", [columns | row for row in complexity])
     summary["code"] = {
         path.relative_to(HERE).as_posix(): digest(path)
         for group in ("", "common", "common/frame", "b0", "b0_b1", "b2", "development")

@@ -395,3 +395,8 @@ ngưỡng vật lý. PASS tổng cần cả hai biến thể và timestamp đạ
 Timestamp chỉ kiểm khả năng đọc hai timestamp tăng dần quanh dispatch; nếu
 không khả dụng, giữ kết quả accuracy và đánh dấu timestamp bị chặn. Không có
 mẫu timing chính thức, khóa B2 hoặc kết luận hiệu năng từ phép thử này.
+
+Để chạy đối chứng ba solver CPU FP64 từ gốc repo:
+`python src/blackhole-evaluation/blackhole_evaluation.py b15 --out results/run-b15`.
+Thư mục đầu ra phải mới. Xem [đầu ra B1.5 và Complexity](DU_LIEU.md)
+và [lịch thu P3 A–F, các mức phụ A/B](../../docs/benckmark/BlackHole_B0_to_B3_Benchmark_Guide_Windows_MX230.md#scalability).

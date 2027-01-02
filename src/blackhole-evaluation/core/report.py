@@ -596,6 +596,13 @@ def html(data):
         body += '<p class="note">Tia nghiêng dùng đối chiếu số. Dấu gạch ngang chỉ giá trị chưa có hoặc không áp dụng.</p>'
         section("Độ ổn định của nghiệm tham chiếu", body)
 
+    if "b15_comparison" in data:
+        rows = data["b15_comparison"]
+        section("Đối chứng CPU FP64", table(rows, {key: key for key in rows[0]}) +
+                "<p>Cặp đầu đổi khởi tạo, RHS và biểu diễn trạng thái khi giữ Euler. "
+                "Cặp sau chỉ đổi tích phân. Không trừ hai cực đại để phân rã sai số; "
+                "số lần gọi RHS không phải thời gian GPU.</p>")
+
     if "sweep" in data:
         body = '<p>Sai số vị trí lớn nhất trên 17 mốc λ của tia nghiêng, theo đơn vị rₛ. Trục đứng dùng thang logarit. Trục ngang là bước h.</p>'
         body += chart(data["sweep"])

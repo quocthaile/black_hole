@@ -242,3 +242,17 @@ lựa chọn thuật toán trong `BlackHole3D`, không phải hai bản dựng k
    lấy trung vị và min–max của các $s_i$. Không gộp các khung để tính lại P99. Thiếu 5 cặp
    thì giữ từng tỷ số và lý do loại nhưng để trống kết luận tổng hợp. Không tạo kết luận
    chất lượng từ timing hoặc khi chưa có bằng chứng số học/ảnh tương ứng.
+
+## Đối chứng B1.5 và thiết kế theo P
+
+Ba nhánh CPU FP64 dùng cùng tia và lưới affine chuẩn hóa, không xử lý
+sự kiện. B1 lịch sử giữ E và tái dựng dT, không tích lũy T. Cặp
+B1 → B1.5 đổi khởi tạo, hệ phương trình và biểu diễn nhưng giữ Euler.
+Cặp B1.5 → B2 chỉ đổi Euler sang fixed DP5. Sai lệch tại λ=0 và gia tốc
+xuyên tâm tại cùng trạng thái được báo riêng; không trừ hai cực đại để
+phân bổ sai số. R0 Cartesian DOP853 độc lập phải đạt trước khi chấm.
+
+P3 giữ tám đối chiếu; P1/P2/P4/P5 chỉ đo AB với năm khối xen kẽ.
+Khối lượng thực lấy từ tổng bộ đếm chia tổng tia, không dùng số mốc
+hay thời gian chẩn đoán làm đại diện cho tốc độ. Chỉ so thời gian từ
+các cặp timing đủ điều kiện; hồ sơ thiếu không tạo ra số đo.

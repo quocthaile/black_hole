@@ -4,7 +4,7 @@
 
 [README dự án](../../README.md) · [Kết quả đo B0–B2](TONG_HOP_KET_QUA_DO_B0_B2.md) · [CLI của blackhole-evaluation](../../src/blackhole-evaluation/README.md#commands)
 
-**Scalability Study P1–P5.** Dùng [§09.1](#scalability) để đo hai solver trên cùng EXE. Bắt đầu với P3. Đo đủ A–F ở từng mức trong kế hoạch.
+**Scalability Study P1–P5.** Dùng [§09.1](#scalability) để đo hai solver trên cùng EXE. Bắt đầu với P3. Chỉ P3 đo A–F; P1/P2/P4/P5 chỉ đo A/B.
 
 Dùng một cửa sổ **Developer PowerShell x64 của Visual Studio 2026**. Mỗi khối lệnh thực hiện một việc. Đọc điều kiện ở cuối bước trước khi tiếp tục. Trong VS Code, nhấn **Ctrl+Shift+V** để xem bản trình bày hoặc mở **Outline** để chuyển thẳng đến một bước. Các hàm PowerShell dưới đây chỉ tồn tại trong cửa sổ đó. Bắt đầu từ gốc repository. Các khối cần đổi thư mục sẽ tự chuyển và quay lại. Không cần tải thêm script hỗ trợ.
 
@@ -19,7 +19,7 @@ Dùng một cửa sổ **Developer PowerShell x64 của Visual Studio 2026**. M�
 | Cần bảng và hồ sơ cho khóa luận | [10 · Đọc số liệu](#report) → [11 · Đóng gói](#archive) |
 | Cần đo tay snapshot B2 hoặc gặp lỗi | [Phụ lục A · B2 riêng](#manual-b2) · [Phụ lục B · Chẩn đoán](#trouble) · [Nguồn đối chiếu](#sources) |
 
-**Giữ đủ đối chứng.** Đợt renderer dùng một đường camera `path`, sáu cấu hình **A–F**, bảy cặp thay một yếu tố và cặp tổng hợp **A→F**. Precision tại B2 giữ cả hai mức bước. Các con số dưới đây là lịch đo và tiêu chí nghiệm thu. Chỉ điền kết quả khi có hồ sơ đúng máy.
+**Giữ đủ đối chứng.** Đợt P3 dùng một đường camera `path`, sáu cấu hình **A–F**, bảy cặp thay một yếu tố và cặp tổng hợp **A→F**. Precision tại B2 giữ cả hai mức bước. Các con số dưới đây là lịch đo và tiêu chí nghiệm thu. Chỉ điền kết quả khi có hồ sơ đúng máy.
 
 | Phép đo | Chương trình thực hiện | Việc bạn làm | Đầu ra quyết định |
 |---|---|---|---|
@@ -28,7 +28,9 @@ Dùng một cửa sổ **Developer PowerShell x64 của Visual Studio 2026**. M�
 | B2 gốc | `BlackHole3D_fixed_step_dp5` | Chạy trace và chấm | 83 mốc và 5 sự kiện ở mỗi mức, `b2_lock.json` |
 | Precision tại B2 | Python, GLFW, PyOpenGL, compute shader | Chấm rồi chạy timing riêng | 332 trạng thái, 24 lượt kernel |
 | B2 → A, trace và ảnh A–F | `BlackHole3D`, `variant=development` | Thực hiện hồi quy trước | 6 phiên trace, 6 phiên ảnh |
-| Renderer A–F tại mỗi mức P | Cùng một `BlackHole3D.exe` | Mỗi phiên bấm F8 và F9 | 30 lượt timing dự kiến, thêm 6 workload và 6 profile riêng |
+| Renderer A–F tại P3 | Cùng một `BlackHole3D.exe` | Mỗi phiên bấm F8 và F9 | 30 lượt timing dự kiến, thêm 6 workload và 6 profile riêng |
+| Renderer tại P1/P2/P4/P5 | A/B từng mức | 14 phiên F8/F9 mỗi mức | 10 timing, 2 workload, 2 profile; thêm 2 trace, 2 ảnh |
+| B1.5 CPU FP64 | Evaluator, không mở EXE | Chạy một lần | So hai cặp tại cùng mốc R0 |
 
 ```mermaid
 flowchart TD
@@ -380,7 +382,7 @@ Mỗi cảnh có 6 cặp đổi thứ tự B0→B1 rồi B1→B0. Lịch đầy 
 
 <a id="reference"></a>
 
-## 05 · CPU DOP853 FP64 và B2 gốc
+## 05 · R0, đối chứng B1.5 CPU FP64 và B2 gốc
 
 ### 05.1 · Thu mới
 
@@ -392,6 +394,18 @@ Assert-BHNew "$ev/results/$tag-reference"
 Invoke-BHChecked $py @($cli,'reference','--out',"results/$tag-reference")
 Import-Csv "$ev/results/$tag-reference/reference.csv" | Format-Table -Property @('case','samples','checkpoints','max_control_xyz','passed')
 ```
+
+```powershell
+# Đối chứng B1.5 sau R0, trước B2. Chạy một lần trên CPU.
+Invoke-BHChecked $py @($cli,'b15','--out',"results/$tag-b15")
+foreach ($entry in @{checkpoints=498;summary=18;comparison=12}.GetEnumerator()) {
+    $rows = @(Import-Csv "$ev/results/$tag-b15/b15_$($entry.Key).csv")
+    if ($rows.Count -ne $entry.Value) { throw "Sai số dòng $($entry.Key)" }
+}
+Import-Csv "$ev/results/$tag-b15/b15_comparison.csv" | Format-Table
+```
+
+Đọc sai lệch ban đầu trong `b15_summary.csv`; E của B1 được tái dựng. Tách bảng CPU khỏi `initial_summary.csv`, `euler_summary.csv` của B0 và `solvers.csv`, `events.csv` của B2 GPU thật. Không đổi nhãn trace B0 sang B1.
 
 ```powershell
 Assert-BHNew $b2
@@ -577,7 +591,7 @@ Cả sáu dùng FP32, cùng EXE development, preset `default`, Gravity tắt, FO
 
 ### 07.1 · Thu A ở từng mức và kiểm hồi quy ở P3
 
-Bắt đầu với P3. Khi quét các mức mở rộng, xem [§09.1](#scalability) trước khi gọi hàm. Đã có B2 thì nạp §05.2. Nếu chỉ cần chạy tiếp A–F của một tag cũ, đặt lại đúng tag trong §01.1 và trỏ `$b2` về phiên nguồn tại §01.2. Trace và ảnh không dùng F8/F9. Hàm sau gọi runner từng phiên và chỉ định đúng chiều `--against`. Giữ cùng một `$prefix` cho đủ 12 phiên.
+Bắt đầu với P3. Khi quét các mức mở rộng, xem [§09.1](#scalability) trước khi gọi hàm. Đã có B2 thì nạp §05.2. Nếu chỉ cần chạy tiếp A–F của một tag cũ, đặt lại đúng tag trong §01.1 và trỏ `$b2` về phiên nguồn tại §01.2. Trace và ảnh không dùng F8/F9. Hàm sau gọi runner từng phiên và chỉ định đúng chiều `--against`. Giữ cùng một `$prefix` cho 12 phiên tại P3 hoặc 4 phiên ở mỗi mức phụ.
 
 ```powershell
 $afSpec = Read-BHJson "$ev/configs/development.json"
@@ -647,7 +661,7 @@ if ($afLevel -eq 'P3') {
 
 Kiểm thêm dashboard A đạt tiêu chí vật lý và sự kiện. Riêng P3 yêu cầu mọi hàng hồi quy trùng, kể cả ảnh RGB 800 × 600. Khi lệch, xem `differences.csv`, `difference.ppm` nếu có và kiểm build gốc. Không thay EXE snapshot bằng EXE khác.
 
-### 07.2 · Thu nốt 5 trace và 6 phiên ảnh
+### 07.2 · Chỉ P3: thu nốt 5 trace và 6 phiên ảnh
 
 Chạy lần lượt. Nếu đã có một số phiên, chỉ chạy các dòng còn thiếu sau khi kiểm lại ID, build và trạng thái. Khi một lệnh bị chặn, xử lý phiên đó trước các phiên dùng nó làm đối chứng.
 
@@ -678,7 +692,7 @@ Có 12 mốc ảnh mỗi cấu hình. [Collector](../../benchmarks/development/c
 
 ## 08 · Đo toàn khung trên đường camera path
 
-### 08.1 · Tạo lịch đúng một lần
+### 08.1 · Chỉ P3: tạo lịch đúng một lần
 
 Mẫu này lưu lịch vào `build/<tag>/frame-schedule.csv`. Mỗi dòng ứng với một lần mở EXE. Chưa có số đo ở bước tạo lịch. Để tiếp tục lịch sẵn có, bỏ khối tạo và xem lại bằng `Import-Csv $schedule | Format-Table`.
 
@@ -791,7 +805,7 @@ Invoke-BHFrame $item.session_id $item.mode $item.config $item.analysis_id $frame
 
 <a id="batch"></a>
 
-## 09 · Ghép khối và giữ đủ tám tỷ số
+## 09 · P3: ghép khối và giữ đủ tám tỷ số
 
 Đoạn dưới đọc **lịch đã chọn**, không quét lấy phiên mới nhất. Chỉ `timing` được thêm vào `blocks`. Đặt `$includeDiagnostics = $true` sau khi đủ 42 dòng và 12 phiên trace/ảnh. Đặt `$false` nếu muốn xem riêng timing sau dòng 36. Nếu lịch có thêm lượt bù, chỉ chọn các khối đầy đủ và hợp lệ về thứ tự, đồng thời giữ nguyên nhật ký của lượt bị loại. Mỗi lần tổng hợp sinh một batch ID mới.
 
@@ -877,24 +891,32 @@ Phải có **ít nhất 5 cặp hợp lệ riêng cho từng kết luận**. Khi
 
 **Đo cả B2 và B3 trong cùng bản phát triển.** Cặp chính là A (Fixed-step DP5, `000`) và B (Adaptive DP5(4), `100`). Cả hai tắt Early Termination và Dynamic LOD. Mỗi điểm trên đường A hoặc B dùng số tia cố định trong mọi frame. Chỉ thay độ phân giải compute giữa các mức. Giữ nguyên cửa sổ và framebuffer 800 × 600, FOV 60°, FP32, `h=1/32` ở A, preset `default` ở B, `path-v1`, Gravity tắt và hai vật thể được xét giao.
 
-P3 là cấu hình gốc. Chạy [hồi quy snapshot B2 → A](#regression) tại P3 trước. Dùng chính các phiên P3 đạt điều kiện ở [§08](#frame) và [§09](#batch) cho điểm giữa của đồ thị. Tại P1, P2, P4 và P5, tạo build riêng cho từng mức, thu lại A–F. Không lấy timing của `BlackHole3D_fixed_step_dp5.exe` ghép với B. Không lặp B0/B1 hay Precision Trade-off theo P.
+P3 là cấu hình gốc. Chạy [hồi quy snapshot B2 → A](#regression) tại P3 trước. Dùng chính các phiên P3 đạt điều kiện ở [§08](#frame) và [§09](#batch) cho điểm giữa của đồ thị. Tại P1, P2, P4 và P5, tạo build riêng cho từng mức, chỉ thu A/B. Không lấy timing của `BlackHole3D_fixed_step_dp5.exe` ghép với B. Không lặp B0/B1 hay Precision Trade-off theo P.
 
 ### Năm mức tải và số tia dự kiến
 
 Đặt P bằng chiều rộng nhân chiều cao của lưới compute đầy đủ. P thay đổi số tia ở đầu vào. A–D giữ mức này suốt phiên. E/F dùng lưới nhỏ khi camera di chuyển. Bảng dưới là **số tia tính từ cấu hình** cho từng phiên 300 frame sau warmup. Kiểm lại bằng lượt `workload` trước khi đưa vào báo cáo.
 
-| Mức | `compute` | P đầy đủ | `lod_compute` | P lúc E/F di chuyển | A–D trong 300 frame | E/F trong 300 frame |
-|---|---:|---:|---:|---:|---:|---:|
-| P1 | 100 × 75 | 7.500 | 48 × 36 | 1.728 | 2.250.000 | 1.557.360 |
-| P2 | 160 × 120 | 19.200 | 80 × 60 | 4.800 | 5.760.000 | 4.032.000 |
-| **P3** | **200 × 150** | **30.000** | **100 × 75** | **7.500** | **9.000.000** | **6.300.000** |
-| P4 | 320 × 240 | 76.800 | 160 × 120 | 19.200 | 23.040.000 | 16.128.000 |
-| P5 | 400 × 300 | 120.000 | 200 × 150 | 30.000 | 36.000.000 | 25.200.000 |
+| Mức | Lưới đầy đủ | P/từng frame A/B | Tổng tia A/B sau warmup |
+|---|---:|---:|---:|
+| P1 | 100 × 75 | 7.500 | 2.250.000 |
+| P2 | 160 × 120 | 19.200 | 5.760.000 |
+| P3 | 200 × 150 | 30.000 | 9.000.000 |
+| P4 | 320 × 240 | 76.800 | 23.040.000 |
+| P5 | 400 × 300 | 120.000 | 36.000.000 |
+- **Kiểm số tia tại P3.** Trong 300 frame thống kê có 180 frame đầy đủ và 120 frame chuyển động từ 90–149 và 210–269. Chỉ P3 đo E/F: 6.300.000 tia. Tổng của E/F là 180 × P đầy đủ + 120 × P giảm. Kiểm khôi phục ở frame 150, 270. Loại invocation đệm ngoài biên. Đối chiếu tổng P thực, số bước nhận, bước bị loại, RHS và số lỗi ở từng mức.
+- **Đối chứng đầy đủ.** Chỉ P3 dùng 5 khối xoay A–F; mức phụ dùng AB/BA. Đọc AB trước, CD khi bật Early Termination và EF khi bật thêm LOD. AC/BD đo dừng sớm. CE/DF đo LOD khi đã bật dừng sớm. AF đo tác động tổng hợp. Riêng CE, DF và AF có thể khác số tia giữa hai vế nên phải báo cả sai lệch ảnh. B0/B1 vốn đã dừng sớm; cờ ET phát triển chỉ đổi việc dừng sau DISK/OBJECT. Đối chiếu giao đầu, ID, λ và màu riêng với lý do dừng; AF không phải speedup so với B0.
 
-- **P1 là một lựa chọn thiết kế.** Chia đôi 100 × 75 cho chiều cao 37,5. Chọn 48 × 36 bằng cách làm tròn xuống theo bội 4 × 3 để giữ tỉ lệ ảnh. Lúc chuyển động E/F còn 23,04% số tia ở P1, so với 25% ở P2–P5. Khi phân tích LOD, ghi rõ ngoại lệ này. Không gộp ảnh LOD của P3 với phiên độc lập P1.
-- **Kiểm số tia.** Trong 300 frame thống kê có 180 frame đầy đủ và 120 frame chuyển động từ 90–149 và 210–269. Tổng của E/F là 180 × P đầy đủ + 120 × P giảm. Kiểm khôi phục ở frame 150, 270. Loại invocation đệm ngoài biên. Đối chiếu tổng P thực, số bước nhận, bước bị loại, RHS và số lỗi ở từng mức.
-- **Đối chứng đầy đủ.** Mỗi P vẫn dùng 5 khối xoay A–F. Đọc AB trước, CD khi bật Early Termination và EF khi bật thêm LOD. AC/BD đo dừng sớm. CE/DF đo LOD khi đã bật dừng sớm. AF đo tác động tổng hợp. Riêng CE, DF và AF có thể khác số tia giữa hai vế nên phải báo cả sai lệch ảnh.
-- **Khối lượng.** Mỗi mức có 30 lượt timing, 6 workload, 6 profile, 6 trace và 6 ảnh. Năm mức có 150 lượt timing và 120 lượt chẩn đoán, tổng 270 phiên development theo kế hoạch. Đã đủ hồ sơ P3 tương thích thì còn 120 lượt timing và 96 lượt chẩn đoán. Các con số này chưa tính lượt bị loại, B0/B1, snapshot B2 hay precision.
+| Mức | Cấu hình | Timing | Workload | Profile | Trace | Ảnh | F8/F9 | Tổng |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| P1 | A/B | 10 | 2 | 2 | 2 | 2 | 14 | 18 |
+| P2 | A/B | 10 | 2 | 2 | 2 | 2 | 14 | 18 |
+| P3 | A–F | 30 | 6 | 6 | 6 | 6 | 42 | 54 |
+| P4 | A/B | 10 | 2 | 2 | 2 | 2 | 14 | 18 |
+| P5 | A/B | 10 | 2 | 2 | 2 | 2 | 14 | 18 |
+| Tổng | 14 tổ hợp | 70 | 14 | 14 | 14 | 14 | 98 | 126 |
+
+Có P3 hợp lệ thì còn 72 phiên, trong đó 56 phiên F8/F9. Không tính lượt hỏng, đo tài nguyên, B0/B1, R0, B1.5, snapshot hay Precision.
 
 ### Chọn mức trong bản đã tích hợp
 
@@ -939,7 +961,30 @@ finally { Pop-Location }
 ```
 
 4. Xác nhận GPU và bằng chứng driver của `BlackHole3D` theo §02.3. Trỏ `$b2` về **phiên snapshot gốc** đã kiểm ở P3 theo §01.2. Nạp lại §05.2 để đọc `$base` và `$lock`. Nạp lại phần khai báo và hàm ở §07.1 trong cửa sổ đang dùng để đọc đúng lưới mới, sau đó thu A. Tại P1, P2, P4 và P5, A chạy trace độc lập và chấm với reference. Không gắn `--snapshot-session`, không yêu cầu ảnh bằng snapshot và không ghi nhận đã vượt qua hồi quy B2→A ở các mức này. Dùng manifest của A tại chính mức hiện tại làm `$first`.
-5. Hoàn thành §07.2, §08 và §09 cho đúng mức. Kiểm `plan.json`, `frames.csv`, GPU, `build_id`, lưới và chữ ký. Lưu kết quả theo từng tag. Khi P5 gây lỗi driver, hết ngân sách hoặc mất focus, giữ dữ liệu và lý do loại. Không giảm âm thầm số bước, độ phân giải hay số frame.
+5. **Mức phụ**: bỏ §07.2, §08.1 và batch §09. Giữ $aid='verify'. Sau A trace ở bước 4, không thu lại A:
+
+```powershell
+Invoke-BHDiagnostic 'B' 'trace'
+Invoke-BHDiagnostic 'A' 'images'
+Invoke-BHDiagnostic 'B' 'images'
+Invoke-BHChecked $py @('tools/b3/plan_ab_scalability.py','plan',$tag,'--pairs','5')
+Get-Content "build/$tag/ab-level.json"
+Import-Csv -LiteralPath $schedule | Format-Table
+```
+
+Nạp hàm §08.2, chạy lại khối **chọn một dòng** §08.3 cho từng phiên. Dòng 1–2 workload AB, 3–12 timing AB/BA/AB/BA/AB, 13–14 profile AB. Kiểm điều kiện timing từ dòng 3. Sau gián đoạn mở lịch cũ, không chạy lại plan. Giữ phiên hỏng và lý do; không chèn lượt muộn vào khối đã qua. Planner yêu cầu các khối timing xen kẽ trước profile. Nếu đã qua profile và thiếu cặp, dùng tag mới, dự trù thêm khối bằng --pairs ngay khi lập lịch.
+
+```powershell
+$batchId = "$tag-batch-" + (Get-Date -Format 'yyyyMMdd-HHmmss')
+Invoke-BHChecked $py @('tools/b3/plan_ab_scalability.py','select',$tag,'--batch-id',$batchId)
+& $py $cli batch --batch "inputs/$batchId.json" --out "results/$batchId"
+$code = $LASTEXITCODE
+if ($code -notin 0,1) { throw 'Kiểm tra hồ sơ, ID, lưới và thứ tự capture' }
+if ($code -eq 1) { Write-Warning 'Có kết quả trượt, xem từng báo cáo con' }
+Import-Csv "$ev/results/$batchId/speedups.csv" | Format-Table
+```
+
+Mỗi mức phụ chỉ có tỷ số AB. Luôn chia thời gian trung bình A cho B ngay cả khi thu BA. Báo trung vị, min–max và số cặp hợp lệ/bị loại. Đọc được batch không đồng nghĩa đủ năm cặp.
 6. Chấm xong và đóng gói theo §11 **trước khi chuyển mức**. Nếu mở lại, chọn đúng mức trong checkout của cùng revision và kiểm SHA256 của `development.json` với bản sao trong hồ sơ. Khôi phục đúng build và phiên gốc. Bộ kiểm [đối chiếu cấu hình đã lưu với checkout](../../benchmarks/development/build.py). Sau đợt cuối, trở về mặc định bằng khối sau. Đối chiếu SHA-256 với bản P3 gốc đã lưu. Nếu khác, xem diff trước khi tiếp tục. Bảo toàn các sửa đổi khác của người dùng.
 
 ```powershell
@@ -951,9 +996,22 @@ Get-FileHash "$ev/configs/development.json" -Algorithm SHA256
 Invoke-BHChecked git @('diff','HEAD','--','src/blackhole-evaluation/configs/development.json')
 ```
 
+### Kiểm bảng Complexity trước khi đổi mức
+
+Lưu complexity_gpu.csv của batch với manifest và bảng pairs, speedups, accuracy, image_summary. Mỗi dòng là một cấu hình tại một mức: trung vị giữa các lượt trong từng chế độ; chỉ timing eligible tham gia. complexity_captures.csv giữ riêng từng lượt, số query và lý do loại. Ô trống là chưa có số đo. Sau khi trở về P3, chỉ định rõ các batch đã lưu:
+
+```powershell
+$folders = @((Read-Host 'Các batch ID cách nhau bởi dấu cách') -split ' ' | Where-Object { $_ } | ForEach-Object { "results/$_" })
+Invoke-BHChecked $py (@("$ev/merge_complexity.py") + $folders + @('--out',"results/$tag-trend"))
+```
+
+Replay xuất complexity_cpu.csv theo nguồn và phiên. V=676, I=2500, N_c=3 cho 2028 đóng góp mỗi lần dựng đủ (suy từ mã, khác M=2 cầu GPU). B0: O(V(1+N_c)+I) mỗi lần. B1: khởi tạo O(V+I), kiểm tối đa O(1+N_c), khi đổi cộng O(V(1+N_c)+N_c). Tái sử dụng vẫn phải vẽ. VBO/EBO theo ca, lookup_total tích lũy. grid_ns bao cả trả về sớm; draw_grid_ns và frame_ns khác phạm vi.
+
+GPU khởi tạo O(P), rồi thử bước, kiểm đĩa/biên và duyệt cầu. Khi số vòng tinh chỉnh bị chặn, công việc O(P + Σ(Aᵢ+Jᵢ+Rᵢ+Xᵢ)); Xᵢ ≤ M(1+Aᵢ) kể cả ứng viên loại nhanh. Chưa đếm riêng vòng tinh chỉnh. Euler/fixed/adaptive đủ stage dùng 1/6/7 RHS, báo RHS thực. Chia ns cho 10⁶ để ra ms; timestamp compute bao dispatch, không tách thời gian từng RHS, không cộng thời gian CPU và GPU. Năm điểm khảo sát P ở M=2, không chứng minh tiệm cận.
+
 ### Đọc kết quả và tìm khoảng giao hiệu năng
 
-Mỗi mức tạo một batch riêng. Lấy năm tỷ số cùng khối tại P đang xét, rồi tính trung vị như §10.1. Mỗi tỷ số cần ít nhất 5 cặp hợp lệ. Thiếu cặp thì bổ sung khối theo §08, tuyệt đối không mượn cặp của P khác.
+Mỗi mức tạo một batch riêng. Lấy năm tỷ số cùng khối tại P đang xét, rồi tính trung vị như §10.1. Mỗi tỷ số cần ít nhất 5 cặp hợp lệ. Thiếu cặp thì bổ sung theo thiết kế đang dùng (§08 ở P3, planner AB ở mức phụ), tuyệt đối không mượn cặp của P khác.
 
 | Câu hỏi | Cách lập bảng hoặc biểu đồ |
 |---|---|
@@ -1097,7 +1155,7 @@ Giữ bản gốc, SHA-256 của ZIP, mã phiên và kết luận từng phép k
 - [ ] B0 ghi riêng số mẫu thu được và số trượt điều kiện vật lý. B1 có 19 + 3 ca và đối chứng âm.
 - [ ] Tách quyền công bố thời gian lưới và toàn khung B0/B1. Ghi số cặp và nguyên nhân loại theo cảnh.
 - [ ] CPU reference và B2 đúng hai mức. Có khóa đúng phiên. Precision có 4 tổ hợp, 166 cặp chẩn đoán FP32 với B2, 332 trạng thái và 24 lượt timing chính hoặc lý do bị chặn.
-- [ ] A khớp snapshot B2 tại P3. Đủ trace, ảnh và workload A–F. Xem riêng lỗi ảnh ở lưới giảm và hai mốc phục hồi.
+- [ ] A khớp snapshot B2 tại P3. Đủ trace, ảnh và workload A–F tại P3; chỉ A/B tại mức phụ. Xem riêng lỗi ảnh ở lưới giảm và hai mốc phục hồi.
 - [ ] Bảy cặp thay một yếu tố và A→F trực tiếp đều có số cặp hợp lệ. Đánh dấu kết luận nào còn thiếu 5 cặp.
 - [ ] Mỗi P có JSON, build ID, tag, batch và dữ liệu riêng. Kiểm P thực ở E/F. Ghi những mức còn thiếu trước khi vẽ đường scalability.
 - [ ] ZIP gồm raw, index, chữ ký và pin của phiên frame, inputs, reports, batch JSON, lịch, nhật ký và bằng chứng driver. Không có khóa riêng.
