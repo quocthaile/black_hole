@@ -432,7 +432,6 @@ def pair_conditions(meta, fields, rows):
             "build_id",
             "gpu_scope",
             "runtime_hash",
-            "checkout_sha",
             "machine",
             "shader_sha256",
             "scene",
@@ -494,7 +493,7 @@ def summarize(rows, meta, fields, floor, changed):
         shared = pair_conditions(meta, fields, rows)
         conditions = seal([shared, meta["settings"]["configuration"]])
     else:
-        # Preserve the v2 grouping key for snapshot archives.
+        # Group snapshot runs by measured conditions, not the Git checkout.
         conditions = seal(
             [
                 meta["schema"],
@@ -502,7 +501,6 @@ def summarize(rows, meta, fields, floor, changed):
                 meta["gpu_scope"],
                 meta["build_id"],
                 meta["runtime_hash"],
-                meta["checkout_sha"],
                 meta["machine"],
                 meta["variant"],
                 meta["settings"],

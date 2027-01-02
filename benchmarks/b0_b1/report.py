@@ -134,12 +134,12 @@ def render(session, out):
         dashboard = EVALUATION/"results"/session.name/out.name/scene/"dashboard.html"
         require(scene in SCENES and Path(link["path"]) == dashboard and dashboard.is_file(), "REPORT_LINK")
     tables["totals"] = suite_totals(tables["validation"])
-    data = dict(summary, **tables, issues=read_json(out/"issues.json"))
+    data = dict(summary, branch=plan["branch"], dirty_paths=plan["dirty_paths"], **tables, issues=read_json(out/"issues.json"))
     write_json(out/"dashboard.json", data)
     status = summary["context"]
     title = f'B1 · {summary["session_id"]} / {summary["analysis_id"]}'
     lines = [f'Windows {summary["machine"]["windows_build"]} · {status["gl_renderer"]} · {status["gl_version"]}',
-             f'Snapshot {summary["snapshot_sha"]} · Checkout {summary["checkout_sha"]}',
+             f'Nhánh {plan["branch"] or "(detached HEAD)"} · Snapshot {summary["snapshot_sha"]} · Checkout {summary["checkout_sha"]}',
              f'Validation {summary["validation_id"]} · Raw {summary["raw_session"]}',
              f'{status["vsync_status"]} · {status["gl_status"]} · Objects cần {status["ubo3"].split(",")[0]} byte, cấp {status["ubo3"].split(",")[1]} byte',
              "Chỉ xác nhận trùng bit trên driver này. Barrier gốc chỉ dùng SHADER_IMAGE_ACCESS. Chưa đánh giá độ chính xác vật lý.",

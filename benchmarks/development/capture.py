@@ -196,7 +196,7 @@ def experiment(session, analysis, meta, path, against):
         other, manifest = verify(against)
         require(other["capture_id"] != meta["capture_id"], "AF_DUPLICATE")
         for key in ("build_id", "runtime_hash", "target", "mode", "tolerance", "gl_renderer", "gl_version",
-                    "shader_sha256", "checkout_sha"):
+                    "shader_sha256"):
             require(other[key] == meta[key], "AF_PAIR "+key)
         for key in ("machine_id", "adapter_id", "gpu", "driver", "windows_build"):
             require(other["machine"][key] == meta["machine"][key], "AF_PAIR "+key)

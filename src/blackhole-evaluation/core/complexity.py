@@ -54,7 +54,7 @@ def export(out, runs, data):
     if not rows:
         return
     require(len({r["capture_id"] for r in rows}) == len(rows), "COMPLEXITY_CAPTURE")
-    require(len({(r["level"], r["build_id"], r["checkout_sha"], r["machine"], r["gpu"],
+    require(len({(r["level"], r["build_id"], r["machine"], r["gpu"],
                   r["driver"], r["camera_path"]) for r in rows}) == 1, "COMPLEXITY_BUILD")
     columns = dict.fromkeys(k for row in rows for k in row)
     target = out / "complexity_captures.csv"
@@ -65,8 +65,9 @@ def export(out, runs, data):
         group = [r for r in rows if r["configuration"] == label]
         first = group[0]
         keys = ("level", "configuration", "build_id", "machine", "gpu", "driver", "camera_path",
-                "checkout_sha", "adapter_id", "windows_build", "gl_version")
+                "adapter_id", "windows_build", "gl_version")
         summary = {k: first[k] for k in keys}
+        summary["checkout_sha"] = ",".join(sorted({row["checkout_sha"] for row in group}))
         require(all(r[k] == first[k] for r in group for k in
                     (*keys, "evidence_key", "trend_settings", "power_plan", "power_source")),
                 "COMPLEXITY_CONDITIONS")

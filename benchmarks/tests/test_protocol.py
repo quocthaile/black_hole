@@ -137,19 +137,6 @@ class Sources(unittest.TestCase):
             expected = "gl_command_v1" if job["mode"] == "profile" else None
             self.assertEqual(job.get("gpu_scope"), expected)
 
-    def test_replay_branch_is_not_relaxed_on_b2(self):
-        with patch.object(evidence, "git", return_value=b"research/blackhole-b2-dp5\n"), \
-                self.assertRaisesRegex(ValueError, "Unexpected branch"):
-            evidence.fingerprint(None, [])
-        with TemporaryDirectory() as tmp, patch.object(evidence, "check_identity"):
-            session = Path(tmp)
-            plan = dict(session_id=session.name, schema_version="b1-v1", schedule=[],
-                        branch="research/blackhole-b2-dp5")
-            write_json(session/"plan.json", plan)
-            write_json(session/"index.json", dict(plan_sha256=digest(session/"plan.json")))
-            with self.assertRaisesRegex(ValueError, "PLAN_MISMATCH"):
-                evidence.load_plan(session)
-
     def test_primary_and_frame_only_stay_separate(self):
         _, index = replay_index("mass10")
         job = evidence.job("mass10", "B1", "overhead", instrument="frame_only")

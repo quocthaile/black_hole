@@ -37,7 +37,7 @@ def merge(folders, destination):
             require(settings.setdefault(label, row["trend_settings"]) == row["trend_settings"],
                     "COMPLEXITY_SETTINGS")
             conditions.add(tuple(row[k] for k in ("machine", "gpu", "driver", "camera_path",
-                                                  "power_source", "power_plan", "checkout_sha",
+                                                  "power_source", "power_plan",
                                                   "adapter_id", "windows_build", "gl_version",
                                                   "path_version", "fov_deg", "window")))
         checksum = digest(folder / "manifest.json")

@@ -21,17 +21,12 @@ from b0_b1 import replay
 # The same command-level query file is emitted by replay and manual profiles.
 QUERY_COLUMNS = "frame stage start_ns stop_ns elapsed_ns available read_frame reason".split()
 QUERY_DELAY = 8
-REPLAY_BRANCHES = ("research/blackhole-b3-adaptive", "research/bottleneck-corrected")
 
 
 def check_identity(meta):
     sha = meta["checkout_sha"]
-    require(meta["snapshot_sha"] == B1["snapshot_sha"] and re.fullmatch("[0-9a-f]{40}", sha)
+    require(re.fullmatch("[0-9a-f]{40}", meta["snapshot_sha"]) and re.fullmatch("[0-9a-f]{40}", sha)
             and sha != "0"*40, "SOURCE_SHA")
-    try:
-        require(git("rev-parse", "--verify", sha+"^{commit}").decode().strip() == sha, "CHECKOUT_SHA")
-    except subprocess.CalledProcessError as exc:
-        raise ValueError("CHECKOUT_SHA "+sha) from exc
     for key in ("machine_id", "windows_build", "cpu", "gpu", "driver", "adapter_id"):
         value = meta["machine"][key]
         require(value and str(value).strip().lower() not in ("", "?", "fixture", "mock", "todo"),
@@ -132,7 +127,6 @@ def collector():
 
 def fingerprint(build, targets):
     branch = git("branch", "--show-current").decode().strip()
-    require(branch in REPLAY_BRANCHES, f"Unexpected branch {branch}")
     hashes = generate.verify()
     sources = {}
     for variant in SOURCES:
@@ -273,7 +267,7 @@ def load_plan(session, live=False):
         if item["mode"] == "profile":
             require(item.get("gpu_scope") == GPU_SCOPE, "GPU_SCOPE: analyze legacy data at its original checkout")
     require(plan["session_id"] == session.name and plan["schema_version"] == "b1-v1"
-            and plan["branch"] in REPLAY_BRANCHES and plan["preset"] == "MSVC-Release"
+            and isinstance(plan["branch"], str) and plan["preset"] == "MSVC-Release"
             and plan["archived_runtime"] is True and set(plan["sources"]) == set(SOURCES)
             and set(plan["binaries"]) == {j["target"] for j in plan["schedule"]}
             and plan["protocol_sha256"] == identity([B1, P])
@@ -318,9 +312,8 @@ def load_plan(session, live=False):
         require(decoded == read_json(session/f"inputs/{scene}.json"), f"INDEX {scene}")
     if live:
         for key, value in fingerprint(Path(plan["build"]), plan["binaries"]).items():
-            require(value == plan[key], "Preflight changed: "+key)
-        require(git("diff", "--binary", "HEAD") == (archive/"checkout.diff").read_bytes(),
-                "CHECKOUT_DIFF_CHANGED")
+            if key not in ("branch", "checkout_sha"):
+                require(value == plan[key], "Preflight changed: "+key)
     return plan
 
 

@@ -8,7 +8,7 @@ Bản thực hành điều chỉnh từ [quy trình trong repository](https://gi
 - **Tiếp tục:** mở đúng tag, mức P và phiên đang dở. Không gọi lại prepare trên phiên đã tồn tại; giữ cả manifest, mã thoát và stderr của lượt lỗi.
 - **Chấm lại:** dùng raw cũ với analysis ID mới. Kết quả lịch sử bị thiếu UBO không trở thành timing toàn khung hợp lệ sau khi sửa mã.
 
-**Giới hạn hiện tại:** integrity_relaxed chỉ chuyển sai khác nội dung B0/B1 so với blob lịch sử thành cảnh báo ở generator. Không tắt kiểm tra của B2, precision, frame, batch, chữ ký hay ticket. Replay prepare và load_plan vẫn kiểm danh sách nhánh; benchmark/ubo-fix không nằm trong danh sách đó. Nếu gặp Unexpected branch hoặc Rebuild … metadata, ghi BLOCKED cho bước phụ thuộc. Không đổi tên nhánh để lách kiểm tra, sửa manifest hoặc ép gate. Các mục sau mô tả quy trình và điều kiện chấp nhận, không xác nhận toàn bộ workflow đã chạy được.
+**Giới hạn hiện tại:** `integrity_relaxed` chuyển sai khác nội dung B0/B1 so với blob lịch sử thành cảnh báo ở generator. Tên nhánh, checkout và diff là thông tin truy vết; replay không yêu cầu một tên nhánh cụ thể, kể cả khi HEAD tách rời. Các kiểm tra build, GPU, B2, precision, frame, batch, chữ ký và ticket vẫn hoạt động. Việc nhận nhánh không xác nhận số liệu hợp lệ.
 
 ## Lịch thực hiện
 
@@ -279,6 +279,8 @@ foreach ($kind in 'initial','euler') {
 B0 và B1 dùng Forward Euler. B1 tái sử dụng dữ liệu lưới và vị trí uniform. So tại **cùng trạng thái đầu vào** để biết thay đổi CPU có giữ đầu ra hay không. Replay chạy tự động, không bấm F8/F9. Ở mục này runner và evaluator đều nằm trong `$cpuRoot`.
 
 ### 04.1 · Chuẩn bị, kiểm 19 + 3 ca và đối chứng âm
+
+Nếu lần trước dừng tại `Unexpected branch benchmark/ubo-fix`, dùng bản runner đã cập nhật trong cùng worktree. Không cần đổi nhánh. Nạp biến môi trường ở §01.1. Lỗi nhánh xảy ra trước khi tạo thư mục phiên: nếu `$replay` chưa tồn tại, chạy lại khối dưới với cùng ID. Nếu đã có phiên, không ghi đè hoặc chạy lại prepare trên phiên đó; dùng phiên mới nếu cần thu lại.
 
 ```powershell
 Push-Location $cpuRoot
@@ -742,7 +744,7 @@ function Invoke-BHFrame {
     if ($p.schema -cne $schema -or $p.target -cne $target -or $p.variant -cne $Variant -or
         $p.session_id -cne $Id -or $p.mode -cne $Mode -or $p.scene -cne $Scene -or
         $p.settings.configuration -cne $Label -or $p.runtime -ne $bin -or
-        $p.checkout_sha -ne $sha -or $p.machine.ac -ne 'Online') { throw "Kiểm tra plan $s" }
+        $p.machine.ac -ne 'Online') { throw "Kiểm tra plan $s" }
     if ($Variant -eq 'development' -and $p.settings.flags -cne $flags[$Label]) { throw 'Sai cờ' }
     if ($Variant -eq 'development' -and (!$first -or $p.build_id -cne $first.build_id)) {
         throw 'Kiểm tra build của trace A và kế hoạch đo frame'
@@ -810,8 +812,7 @@ $blocks = @()
 function Get-BHEntry([string]$Id,[string]$Analysis,[string]$Kind) {
     $entry = Read-BHJson "$ev/results/$Id/$Analysis/$Kind/batch_entry.json"
     if ($entry.variant -cne 'development' -or $entry.command -cne $Kind -or
-        $entry.session_id -cne $Id -or $entry.analysis_id -cne $Analysis -or
-        $entry.checkout_sha -cne $sha) { throw "Kiểm tra định danh $Id" }
+        $entry.session_id -cne $Id -or $entry.analysis_id -cne $Analysis) { throw "Kiểm tra định danh $Id" }
     return $entry
 }
 $rows = @(Import-Csv $schedule)

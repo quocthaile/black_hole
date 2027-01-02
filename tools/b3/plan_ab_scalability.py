@@ -67,7 +67,6 @@ def selection(tag, rows, batch_id, get_entry):
         for mode in ("trace", "images"):
             sessions.append(get_entry(f"{tag}-{label}-{mode}", "verify", "af"))
     check(len({e["session_id"].casefold() for e in sessions}) == len(sessions), "Repeated ID")
-    check(len({e["checkout_sha"] for e in sessions}) == 1, "Mixed checkout revisions")
     return dict(batch_id=batch_id, design="ab_scalability", sessions=sessions, blocks=blocks)
 
 

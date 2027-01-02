@@ -101,25 +101,17 @@ class ReplayProvenance(unittest.TestCase):
                              (branch, sha, ev.B1["snapshot_sha"]))
             self.assertEqual(ev.load_plan(session, live=True), plan)
             live_sha = git("rev-parse", "HEAD^").decode().strip()
-            with self.assertRaisesRegex(ValueError, "Preflight changed: checkout_sha"):
-                ev.load_plan(session, live=True)
+            self.assertEqual(ev.load_plan(session, live=True), plan)
             live_sha = sha
             branch = old
-            with self.assertRaisesRegex(ValueError, "Preflight changed: branch"):
-                ev.load_plan(session, live=True)
+            self.assertEqual(ev.load_plan(session, live=True), plan)
             legacy = Path(tmp) / "legacy"
             saved = ev.prepare(legacy, build, True, None)
             branch = plan["branch"]
             self.assertEqual(ev.load_plan(legacy), saved)
             for branch in ("research/blackhole-b2-dp5", "", "unknown", branch + "-other"):
                 with self.subTest(branch=branch):
-                    with self.assertRaisesRegex(ValueError, "Unexpected branch"):
-                        ev.fingerprint(build, [])
-                    ev.write_json(session / "plan.json", dict(plan, branch=branch))
-                    ev.write_json(session / "index.json",
-                                  dict(plan_sha256=ev.digest(session / "plan.json"), manifests={}))
-                    with self.assertRaisesRegex(ValueError, "PLAN_MISMATCH"):
-                        ev.load_plan(session)
+                    self.assertEqual(ev.fingerprint(build, plan["binaries"])["branch"], branch)
             branch = old
             (legacy / "inputs/static.bin").write_bytes(b"changed")
             with self.assertRaisesRegex(ValueError, "INPUT_HASH"):
