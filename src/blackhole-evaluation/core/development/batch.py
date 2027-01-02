@@ -1,4 +1,4 @@
-"""Pair verified development timings in ordered six-run blocks.
+"""Pair verified development timings in ordered A-F or explicitly selected A/B blocks.
 
 Read batch JSON with sessions and optional blocks of session IDs
 alongside revalidated frame summaries. Return per-pair rows and
@@ -11,6 +11,7 @@ from statistics import mean, median
 from . import config as af_config
 from ..files import require
 from ..frame import MIN_RUNS
+from ..provenance import AB_DESIGN
 from ..initial_protocol import seal
 
 # The first label is the control. LOD comparisons require ET.
@@ -143,8 +144,37 @@ def pair_reason(control, candidate):
     return " · ".join(dict.fromkeys(reasons))
 
 
-def pair_blocks(runs, blocks):
-    """Compare explicitly selected A–F runs within each timing block.
+def check_ab_runs(runs):
+    """Keep P3 on the six-way protocol. Require one common path, machine, build and grid."""
+    grids = {(100, 75), (160, 120), (320, 240), (400, 300)}
+    timings = [r for r in runs if r["mode"] == "timing"]
+    require(timings, "AB_NO_TIMING")
+    first = timings[0]
+    for run in runs:
+        require(
+            run["schema"] == af_config.FRAME_SCHEMA and run["variant"] == af_config.VARIANT
+            and run["target"] == af_config.TARGET and run["mode"] in ("timing", "profile", "workload")
+            and run["configuration"] in ("A", "B")
+            and run["flags"] == {"A": "000", "B": "100"}[run["configuration"]]
+            and run["scene"] == "path" and run["camera_path"] == "path-v1"
+            and run["preset"] == "default" and run["samples"] == 300
+            and run["power_source"] == "Online",
+            "AB_SCOPE",
+        )
+        require(
+            tuple(run["compute"]) in grids
+            and all(run[k] == first[k] for k in ("compute", "machine", "build_id", "gpu")),
+            "AB_GRID_OR_BUILD",
+        )
+    # As in the manual A-F guide, different timing conditions need separate batches.
+    require(first["pair_conditions"] and all(
+        r["pair_conditions"] == first["pair_conditions"] for r in timings
+    ), "AB_CONDITIONS")
+    return {r["session_id"] for r in timings}
+
+
+def pair_blocks(runs, blocks, *, design=None):
+    """Compare explicitly selected development runs within each timing block.
 
     Parameters
     ----------
@@ -152,7 +182,9 @@ def pair_blocks(runs, blocks):
         Revalidated session summaries, identified by session and
         capture IDs.
     blocks : list of list of str
-        Six distinct timing session IDs per block, in capture order.
+        Six distinct timing IDs per block, or two for ab_scalability, in capture order.
+    design : str or None
+        Default preserves A-F. ab_scalability selects AB, BA, AB, ... outside P3.
 
     Returns
     -------
@@ -173,11 +205,17 @@ def pair_blocks(runs, blocks):
     the pairs. Rotate the starting configuration by one position
     between blocks in each machine, build and scene series.
     """
+    require(design in (None, AB_DESIGN), "BATCH_SCHEMA")
+    reduced = design == AB_DESIGN
+    labels = "AB" if reduced else "ABCDEF"
+    width = len(labels)
+    comparisons = {"AB": COMPARISONS["AB"]} if reduced else COMPARISONS
     by_session = {r["session_id"]: r for r in runs}
     require(
         len(runs) == len(by_session) == len({r["capture_id"] for r in runs}),
         "DUPLICATE_CAPTURE",
     )
+    expected_ids = check_ab_runs(runs) if reduced else None
     seen = set()
     last_order = {}
     last_stop = {}
@@ -185,11 +223,11 @@ def pair_blocks(runs, blocks):
     for index, block in enumerate(blocks, start=1):
         require(
             isinstance(block, list)
-            and len(block) == 6
+            and len(block) == width
             and all(isinstance(name, str) and name in by_session for name in block),
             "AF_BLOCK_MEMBERS",
         )
-        require(len(set(block)) == 6 and seen.isdisjoint(block), "AF_BLOCK_REUSE")
+        require(len(set(block)) == width and seen.isdisjoint(block), "AF_BLOCK_REUSE")
         seen.update(block)
         members = [by_session[name] for name in block]
         for run in members:
@@ -201,7 +239,9 @@ def pair_blocks(runs, blocks):
                 "AF_BLOCK_SOURCE",
             )
         order = "".join(r["configuration"] for r in members)
-        require(len(order) == 6 and order in "ABCDEFABCDE", "AF_BLOCK_ORDER")
+        require(len(order) == width and order in labels + labels[:-1], "AF_BLOCK_ORDER")
+        if reduced and index == 1:
+            require(order == labels, "AB_FIRST_ORDER")
         series = (members[0]["machine"], members[0]["build_id"], members[0]["scene"])
         if series in last_order:
             previous = last_order[series]
@@ -214,7 +254,7 @@ def pair_blocks(runs, blocks):
             )
             last_stop[series] = run["f9_utc_ms"]
         by_label = {run["configuration"]: run for run in members}
-        for pair, effect in COMPARISONS.items():
+        for pair, effect in comparisons.items():
             control, candidate = (by_label[label] for label in pair)
             reason = pair_reason(control, candidate)
             speedup = None
@@ -237,6 +277,8 @@ def pair_blocks(runs, blocks):
                     reason=reason,
                 )
             )
+    if reduced:
+        require(seen == expected_ids, "AB_UNUSED_TIMING")
     return pairs
 
 

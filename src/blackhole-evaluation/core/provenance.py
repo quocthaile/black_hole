@@ -40,15 +40,33 @@ def session_path(name):
     return path
 
 
+AB_DESIGN = "ab_scalability"
+
+
+def check_batch_schema(batch):
+    """A reduced plan must be explicit. Never infer it from an incomplete A-F block."""
+    require(isinstance(batch, dict), "BATCH_SCHEMA")
+    keys = set(batch)
+    if "design" in batch:
+        require(
+            keys == {"batch_id", "sessions", "blocks", "design"}
+            and batch["design"] == AB_DESIGN,
+            "BATCH_SCHEMA",
+        )
+        require(isinstance(batch["blocks"], list) and batch["blocks"], "BATCH_BLOCKS")
+    else:
+        require(
+            keys in ({"batch_id", "sessions"}, {"batch_id", "sessions", "blocks"}),
+            "BATCH_SCHEMA",
+        )
+        require(isinstance(batch.get("blocks", []), list), "BATCH_BLOCKS")
+
+
 def select(path):
     """Pin one analysis per capture, before computing any statistics."""
     require(path.is_relative_to(ROOT / "inputs"), "BATCH_PATH")
     batch = read_json(path, strict=True)
-    require(
-        set(batch) in ({"batch_id", "sessions"}, {"batch_id", "sessions", "blocks"}),
-        "BATCH_SCHEMA",
-    )
-    require(isinstance(batch.get("blocks", []), list), "BATCH_BLOCKS")
+    check_batch_schema(batch)
     identifier(batch["batch_id"])
     entries = batch["sessions"]
     require(isinstance(entries, list) and entries, "EMPTY_BATCH")
@@ -66,6 +84,8 @@ def select(path):
             "BATCH_SCHEMA",
         )
         kind = entry["command"]
+        if batch.get("design") == AB_DESIGN:
+            require(kind in ("frame", "af") and entry["variant"] == AF_VARIANT, "AB_SOURCE")
         require(kind in VARIANTS and entry["variant"] in VARIANTS[kind], "BATCH_VARIANT")
         identifier(entry["analysis_id"])
         session = session_path(entry["session_id"])

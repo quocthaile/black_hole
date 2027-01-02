@@ -385,7 +385,10 @@ def frame_sections(data, section):
             '<p><a href="pairs.csv">Từng cặp và lý do loại</a> · '
             '<a href="speedups.csv">Tổng hợp</a></p>'
         )
-        section("Speedup theo khối A–F", body)
+        if data.get("manifest", {}).get("design") == "ab_scalability":
+            section("Scalability theo P · A/B", body)
+        else:
+            section("Speedup theo khối A–F", body)
 
 
 def html(data):

@@ -66,29 +66,15 @@ if ($LASTEXITCODE) { throw 'Không clone được repository' }
 Set-Location -LiteralPath .\black_hole
 ```
 
-**Chọn đường replay trước khi build.** Tại [1a2d8a0](https://github.com/quocthaile/black_hole/blob/1a2d8a085a658ee333fc332368373db517ae57db/benchmarks/common/evidence.py#L24), replay đã chấp nhận nhánh B3. [Entry point](https://github.com/quocthaile/black_hole/blob/1a2d8a085a658ee333fc332368373db517ae57db/benchmarks/run.py#L177-L237) dùng alias `precision_capture`. Một checkout đủ cho cả B0–B3. Bảng dưới giữ phương án tương thích cho riêng §04 khi dùng mã cũ.
-
-| Mã đang có trên máy | Giá trị `$replayOnB3` | Cách chạy |
-|---|---|---|
-| Bản đã sửa, chấp nhận nhánh B3 và đã giải quyết trùng tên `capture` | `$true` | Một checkout, dùng `benchmarks/run.py` và `benchmarks/b0_b1/` |
-| `5a5b8c6` nguyên bản hoặc chưa xác minh hai sửa đổi | `$false` | Dùng thêm checkout [b3d9477](https://github.com/quocthaile/black_hole/blob/b3d9477f66f814ec41eb99fb92b66519b4475242/benchmarks/b1/run.py#L155-L191) cho replay. Giữ riêng dữ liệu và phạm vi GPU của bản này |
-
-Để nhận diện bản cục bộ, xem kết quả ba lệnh dưới đây. Nếu bản đã sửa import bằng alias thì lời gọi precision cũng phải dùng alias đó. Nếu có thay đổi cục bộ, lưu diff và kiểm lại test trước khi đo. Không sửa tên nhánh hay điều kiện kiểm để ép một phiên cũ chạy tiếp.
-
-```powershell
-git rev-parse HEAD
-Select-String -Path benchmarks/common/evidence.py -Pattern 'REPLAY_BRANCH|Unexpected branch'
-Select-String -Path benchmarks/run.py -Pattern 'from b2.precision import|capture\(session, plan'
-```
+Trên Windows với GeForce MX230, dùng bản mới nhất của nhánh `research/blackhole-b3-adaptive` khi bắt đầu đợt đo. Chạy cả B0–B3 trong cùng một checkout và giữ nguyên revision cho đến hết đợt.
 
 ### 01.1 · Khai báo chung
 
-Giá trị mặc định ứng với GitHub `1a2d8a0`. Chỉ đổi `$replayOnB3` khi dùng bản cũ theo bảng trên. Đợt mới dùng tag tự sinh. Để tiếp tục đợt cũ, gõ đúng tag đã lưu khi được hỏi. Ghi lại tag, đường dẫn và SHA mà lệnh in ra.
+Đợt mới dùng tag tự sinh. Để tiếp tục đợt cũ, gõ đúng tag đã lưu khi được hỏi. Ghi lại tag, đường dẫn và SHA mà lệnh in ra.
 
 ```powershell
 $ErrorActionPreference = 'Stop'
 $env:PYTHONUTF8 = '1'
-$replayOnB3 = $true
 $root = git rev-parse --show-toplevel
 if ($LASTEXITCODE -ne 0 -or !$root) { throw 'Hãy mở thư mục black_hole' }
 Set-Location -LiteralPath $root
@@ -114,11 +100,6 @@ New-Item -ItemType Directory -Force -Path $notes | Out-Null
 $cpuRoot = $root
 $cpuRun = $run
 $cpuTools = 'benchmarks/b0_b1'
-if (!$replayOnB3) {
-    $cpuRoot = Join-Path (Split-Path $root -Parent) 'black_hole_replay'
-    $cpuRun = 'benchmarks/b1/run.py'
-    $cpuTools = 'benchmarks/b1'
-}
 $replay = "$prefix-replay"
 $b2 = "$prefix-b2"
 $pre = "$prefix-precision-check"
@@ -144,21 +125,6 @@ function Assert-BHNew([string]$Path) {
 "Tag = $tag | B3 = $root | HEAD = $sha | Replay = $cpuRoot"
 ```
 
-**Chỉ với hai checkout**, chạy khối sau. Nếu đã có checkout replay, có thể gán lại `$cpuRoot` bằng đường dẫn tuyệt đối của nó. Không trộn `benchmarks/results` của hai repository.
-
-```powershell
-if (!$replayOnB3) {
-    if (!(Test-Path -LiteralPath $cpuRoot)) {
-        Invoke-BHChecked git @('clone','--branch','research/bottleneck-corrected',
-            'https://github.com/quocthaile/black_hole.git',$cpuRoot)
-    }
-    if ((git -C $cpuRoot branch --show-current) -cne 'research/bottleneck-corrected' -or
-        (git -C $cpuRoot rev-parse HEAD) -ne 'b3d9477f66f814ec41eb99fb92b66519b4475242') {
-        throw 'Kiểm tra lại nhánh và revision của checkout replay'
-    }
-    git -C $cpuRoot status --short
-}
-```
 
 <a id="resume"></a>
 
@@ -202,9 +168,9 @@ Invoke-BHChecked $py @('benchmarks/b0_b1/generate.py','--check')
 Invoke-BHChecked $py @('benchmarks/b2/check_snapshot.py','--check')
 ```
 
-Nếu chỉ gói Python bổ sung cho Precision gặp lỗi, ghi `BLOCKED` ở §06. Tiếp tục các bước độc lập khi môi trường cơ sở đã đạt. Generator kiểm 7 file B0, 4 file B1. B2 có manifest riêng và thay đổi trả màu cuối shader ở [dòng 555–570](https://github.com/quocthaile/black_hole/blob/1a2d8a085a658ee333fc332368373db517ae57db/src/fixed_step_dp5/geodesic.comp#L555-L570). Kiểm hash và kiểm số học là hai việc riêng.
+Nếu chỉ gói Python bổ sung cho Precision gặp lỗi, ghi `BLOCKED` ở §06. Tiếp tục các bước độc lập khi môi trường cơ sở đã đạt. Generator kiểm 7 file B0, 4 file B1. B2 có manifest riêng và thay đổi trả màu cuối shader ở [shader B2](../../src/fixed_step_dp5/geodesic.comp). Kiểm hash và kiểm số học là hai việc riêng.
 
-### 02.2 · Build một lần cho mỗi checkout
+### 02.2 · Build một lần cho B0–B3
 
 ```powershell
 $replayTargets = @('B0_validation','B1_validation','B1_negative_x','B0_profile','B1_profile',
@@ -220,7 +186,6 @@ function Build-BHRelease([string]$Folder, [string]$Generator, [string]$Tests) {
     } finally { Pop-Location }
 }
 Build-BHRelease $root 'benchmarks/b0_b1/generate.py' 'benchmarks/tests'
-if (!$replayOnB3) { Build-BHRelease $cpuRoot 'benchmarks/b1/generate.py' 'benchmarks/b1/tests' }
 Push-Location $ev
 try { Invoke-BHChecked $py @('-m','unittest','discover','-s','tests','-v') }
 finally { Pop-Location }
@@ -283,7 +248,7 @@ New-BHDriverFile $cpuRoot $cpuDriver $replayTargets
 New-BHDriverFile $root $frameDriver @('BlackHole3D')
 ```
 
-Thiếu bằng chứng vẫn có thể kiểm số học, so đầu ra và chạy chẩn đoán. Tạo phiên mới sau khi xác minh để lấy timing chính. Mỗi hồ sơ driver được lưu cạnh ảnh hoặc ZIP trong `build/`. Nếu cấu hình đã đổi, dùng bằng chứng và tên tệp JSON mới. Trong phiên chính, kiểm cả `swap_requested`, `swap_error`, `swap_first`, `swap_last` và `glfw_error` theo [evaluator](https://github.com/quocthaile/black_hole/blob/1a2d8a085a658ee333fc332368373db517ae57db/src/blackhole-evaluation/core/frame.py#L480-L496).
+Thiếu bằng chứng vẫn có thể kiểm số học, so đầu ra và chạy chẩn đoán. Tạo phiên mới sau khi xác minh để lấy timing chính. Mỗi hồ sơ driver được lưu cạnh ảnh hoặc ZIP trong `build/`. Nếu cấu hình đã đổi, dùng bằng chứng và tên tệp JSON mới. Trong phiên chính, kiểm cả `swap_requested`, `swap_error`, `swap_first`, `swap_last` và `glfw_error` theo [evaluator](../../src/blackhole-evaluation/core/frame.py).
 
 <a id="baseline"></a>
 
@@ -411,7 +376,7 @@ Chỉ công bố `S_grid` hay `S_frame` khi có ít nhất 5 cặp timing hợp 
 | `mass50` | Mỗi 2 frame | 300 / 150 |
 | `mass100` | Mỗi frame | 300 / 300 |
 
-Mỗi cảnh có 6 cặp đổi thứ tự B0→B1 rồi B1→B0. Lịch đầy đủ gồm **60 lượt chính**, 40 lượt kiểm nhiễu `primary` so với `frame_only` và tối đa 20 profile khi đủ GPU query. Kiểm `runs.csv`, `comparisons.csv`, `scenes.csv`, `overhead.csv`, `profile.csv` và `analysis.json`. Nếu `instrumentation_sensitive` đúng, nêu giới hạn khi diễn giải chênh lệch nhỏ. Ghi lý do loại trong `issues.json`. Không cộng kết quả giữa hai checkout.
+Mỗi cảnh có 6 cặp đổi thứ tự B0→B1 rồi B1→B0. Lịch đầy đủ gồm **60 lượt chính**, 40 lượt kiểm nhiễu `primary` so với `frame_only` và tối đa 20 profile khi đủ GPU query. Kiểm `runs.csv`, `comparisons.csv`, `scenes.csv`, `overhead.csv`, `profile.csv` và `analysis.json`. Nếu `instrumentation_sensitive` đúng, nêu giới hạn khi diễn giải chênh lệch nhỏ. Ghi lý do loại trong `issues.json`.
 
 <a id="reference"></a>
 
@@ -707,7 +672,7 @@ Invoke-BHDiagnostic 'F' 'images' 'D'
 | Ảnh AC và BD | `images.csv` phải khớp RGBA, nhãn sự kiện và ID trên cùng lưới. |
 | Ảnh CE và DF | Kiểm lưới đầy đủ và khôi phục ở frame 150, 270. Lúc giảm lưới, báo `mae_rgb` thang 0–255 cùng `event_fraction` và `id_fraction` nhân 100 để ra %. Ô trống khác giá trị 0. Chưa có ngưỡng chất lượng chung cho lúc giảm. |
 
-Có 12 mốc ảnh mỗi cấu hình. [Collector](https://github.com/quocthaile/black_hole/blob/1a2d8a085a658ee333fc332368373db517ae57db/benchmarks/development/capture.py#L193-L210) chỉ nhận `--against` cho AC, BD ở trace và AC, BD, CE, DF ở ảnh. **AB, CD, EF vẫn có đối chứng đầy đủ** bằng cách chấm mỗi solver với cùng reference rồi so timing theo khối. Không truyền `--against A` cho B.
+Có 12 mốc ảnh mỗi cấu hình. [Collector](../../benchmarks/development/capture.py) chỉ nhận `--against` cho AC, BD ở trace và AC, BD, CE, DF ở ảnh. **AB, CD, EF vẫn có đối chứng đầy đủ** bằng cách chấm mỗi solver với cùng reference rồi so timing theo khối. Không truyền `--against A` cho B.
 
 <a id="frame"></a>
 
@@ -975,7 +940,7 @@ finally { Pop-Location }
 
 4. Xác nhận GPU và bằng chứng driver của `BlackHole3D` theo §02.3. Trỏ `$b2` về **phiên snapshot gốc** đã kiểm ở P3 theo §01.2. Nạp lại §05.2 để đọc `$base` và `$lock`. Nạp lại phần khai báo và hàm ở §07.1 trong cửa sổ đang dùng để đọc đúng lưới mới, sau đó thu A. Tại P1, P2, P4 và P5, A chạy trace độc lập và chấm với reference. Không gắn `--snapshot-session`, không yêu cầu ảnh bằng snapshot và không ghi nhận đã vượt qua hồi quy B2→A ở các mức này. Dùng manifest của A tại chính mức hiện tại làm `$first`.
 5. Hoàn thành §07.2, §08 và §09 cho đúng mức. Kiểm `plan.json`, `frames.csv`, GPU, `build_id`, lưới và chữ ký. Lưu kết quả theo từng tag. Khi P5 gây lỗi driver, hết ngân sách hoặc mất focus, giữ dữ liệu và lý do loại. Không giảm âm thầm số bước, độ phân giải hay số frame.
-6. Chấm xong và đóng gói theo §11 **trước khi chuyển mức**. Nếu mở lại, chọn đúng mức trong checkout của cùng revision và kiểm SHA256 của `development.json` với bản sao trong hồ sơ. Khôi phục đúng build và phiên gốc. Bộ kiểm [đối chiếu cấu hình đã lưu với checkout](https://github.com/quocthaile/black_hole/blob/1a2d8a085a658ee333fc332368373db517ae57db/benchmarks/development/build.py#L35-L58). Sau đợt cuối, trở về mặc định bằng khối sau. Đối chiếu SHA-256 với bản P3 gốc đã lưu. Nếu khác, xem diff trước khi tiếp tục. Bảo toàn các sửa đổi khác của người dùng.
+6. Chấm xong và đóng gói theo §11 **trước khi chuyển mức**. Nếu mở lại, chọn đúng mức trong checkout của cùng revision và kiểm SHA256 của `development.json` với bản sao trong hồ sơ. Khôi phục đúng build và phiên gốc. Bộ kiểm [đối chiếu cấu hình đã lưu với checkout](../../benchmarks/development/build.py). Sau đợt cuối, trở về mặc định bằng khối sau. Đối chiếu SHA-256 với bản P3 gốc đã lưu. Nếu khác, xem diff trước khi tiếp tục. Bảo toàn các sửa đổi khác của người dùng.
 
 ```powershell
 Invoke-BHChecked $py @('tools/b3/select_scalability_level.py','P3','--apply')
@@ -1003,7 +968,7 @@ Mẫu bảng tổng hợp thủ công cho báo cáo, mỗi dòng ứng với m�
 level,config,full_width,full_height,full_rays,lod_width,lod_height,observed_rays_300,valid_runs,median_mean_frame_ms,median_fps,median_p99_ms,accepted_per_ray,rejected_per_ray,rhs_per_ray,errors,budget,build_id,batch_id
 ```
 
-**Giới hạn kết luận.** Thí nghiệm quét P trong khoảng 7.500–120.000 tia ở cùng cảnh với M = 2. Phân bố số bước S được quan sát theo các tia, chưa được điều khiển độc lập. Không suy rộng đến một triệu tia, các số lượng vật thể khác hoặc phần cứng khác. Xem [Scalability Study trong báo cáo](https://github.com/quocthaile/astrophysical-simulation-thesis/blob/b41ef6a8ebc7928894cb8b68b74244c7f25cbf2e/chapters/experiments-blackhole.tex#L229-L246).
+**Giới hạn kết luận.** Thí nghiệm quét P trong khoảng 7.500–120.000 tia ở cùng cảnh với M = 2. Phân bố số bước S được quan sát theo các tia, chưa được điều khiển độc lập. Không suy rộng đến một triệu tia, các số lượng vật thể khác hoặc phần cứng khác. Xem [Scalability Study trong báo cáo](https://github.com/quocthaile/astrophysical-simulation-thesis/blob/HEAD/chapters/experiments-blackhole.tex#L229-L246).
 
 <a id="report"></a>
 
@@ -1011,7 +976,7 @@ level,config,full_width,full_height,full_rays,lod_width,lod_height,observed_rays
 
 ### 10.1 · Quy tắc tính
 
-Với 300 frame sau warmup, tổng thời gian T tính bằng ns và dãy thời gian đã sắp tăng theo hạng từ 1, dùng [frame_stats](https://github.com/quocthaile/black_hole/blob/1a2d8a085a658ee333fc332368373db517ae57db/src/blackhole-evaluation/core/timing.py#L212-L244).
+Với 300 frame sau warmup, tổng thời gian T tính bằng ns và dãy thời gian đã sắp tăng theo hạng từ 1, dùng [frame_stats](../../src/blackhole-evaluation/core/timing.py).
 
 $$
 \bar t_{\mathrm{ms}}=\frac{T}{300\times10^6},\qquad
@@ -1060,7 +1025,7 @@ Kiểm `queries.csv` với 360 × 3 = 1.080 dòng theo thứ tự frame và stag
 | Sau Ablation Study | A→F riêng, cùng đường camera. Nêu giới hạn chất lượng khi giảm lưới | `pairs.csv` lọc `pair=AF`, `speedups.csv` và báo cáo ảnh CE, DF |
 | Chương 6, 7 và phụ lục | Điều kiện đo, quy trình, số bị loại, kết luận theo RQ, phạm vi một máy và một đường camera | `plan.json`, manifest, ID, bằng chứng driver, nhật ký và checksum |
 
-Trong [Chương 5](https://github.com/quocthaile/astrophysical-simulation-thesis/blob/b41ef6a8ebc7928894cb8b68b74244c7f25cbf2e/chapters/chapter5.tex#L858-L868), phần thực nghiệm nạp [experiments-blackhole.tex](https://github.com/quocthaile/astrophysical-simulation-thesis/blob/b41ef6a8ebc7928894cb8b68b74244c7f25cbf2e/chapters/experiments-blackhole.tex#L257-L303). Giữ bốn tiểu mục đồng cấp **Precision Trade-off**, **Adaptive Geodesic Marching**, **Early Termination**, **Dynamic Ray/Resolution LOD**. Biểu đồ tốc độ nên có đủ 7 cặp và một hàng AF riêng, đường chuẩn S=1. Khi vẽ sai số ảnh, đặt điểm đúng 12 frame đã thu. Với năm mức cùng đường `path`, chỉ kết luận về xu hướng theo số tia P trong phạm vi khảo sát.
+Trong [Chương 5](https://github.com/quocthaile/astrophysical-simulation-thesis/blob/HEAD/chapters/chapter5.tex#L858-L868), phần thực nghiệm nạp [experiments-blackhole.tex](https://github.com/quocthaile/astrophysical-simulation-thesis/blob/HEAD/chapters/experiments-blackhole.tex#L257-L303). Giữ bốn tiểu mục đồng cấp **Precision Trade-off**, **Adaptive Geodesic Marching**, **Early Termination**, **Dynamic Ray/Resolution LOD**. Biểu đồ tốc độ nên có đủ 7 cặp và một hàng AF riêng, đường chuẩn S=1. Khi vẽ sai số ảnh, đặt điểm đúng 12 frame đã thu. Với năm mức cùng đường `path`, chỉ kết luận về xu hướng theo số tia P trong phạm vi khảo sát.
 
 ### 10.3 · Tra cứu kết quả các đợt trước
 
@@ -1076,7 +1041,7 @@ Ghi vào nhật ký ngoài raw cho từng lượt tối thiểu các trường s
 session_id,analysis_id,checkout_sha,build_id,gpu,driver,mode,scene,config,block,start_utc,end_utc,status,reason
 ```
 
-Đoạn sau tạo ZIP **ngoài repository**, giữ đường dẫn tương đối. Mỗi checkout có một thư mục riêng trong ZIP. Danh sách chọn theo tag hiện tại, cộng các ID cũ bạn đã gán tại §01.2. Bổ sung ID khác ở `$extraIds` khi cần, kể cả phiên A–F hoặc batch cũ. Xem lại danh sách trước khi xác nhận. Nếu có phiên còn `ready.key`, đoạn mã bỏ qua thư mục phiên đó và cảnh báo. Giữ riêng phiên dở, không xóa khóa thủ công. Chỉ chọn các phiên đã đóng để bàn giao. Nếu cần giữ log lỗi của phiên dở, lưu bản sao log đã kiểm tra trong thư mục nhật ký. Lệnh này không gửi dữ liệu đi.
+Đoạn sau tạo ZIP **ngoài repository**, giữ đường dẫn tương đối. Danh sách chọn theo tag hiện tại, cộng các ID cũ bạn đã gán tại §01.2. Bổ sung ID khác ở `$extraIds` khi cần, kể cả phiên A–F hoặc batch cũ. Xem lại danh sách trước khi xác nhận. Nếu có phiên còn `ready.key`, đoạn mã bỏ qua thư mục phiên đó và cảnh báo. Giữ riêng phiên dở, không xóa khóa thủ công. Chỉ chọn các phiên đã đóng để bàn giao. Nếu cần giữ log lỗi của phiên dở, lưu bản sao log đã kiểm tra trong thư mục nhật ký. Lệnh này không gửi dữ liệu đi.
 
 ```powershell
 $extraIds = @()
@@ -1084,28 +1049,22 @@ $ids = @($b2,$pre,$timed,$replay) | ForEach-Object { Split-Path $_ -Leaf }
 $zip = Join-Path (Split-Path $root -Parent) "$tag-results.zip"
 Assert-BHNew $zip
 $paths = @()
-$roots = @($root,$cpuRoot) | Select-Object -Unique
-foreach ($folder in $roots) {
-    $relativeRoot = Split-Path $folder -Leaf
-    if ((Split-Path $folder -Parent) -ne (Split-Path $root -Parent)) {
-        throw 'Hai checkout cần cùng thư mục cha cho lệnh ZIP này. Có thể đóng gói riêng từng checkout.'
-    }
-    foreach ($sub in $raw,"$ev/inputs","$ev/results") {
-        if (!(Test-Path "$folder/$sub")) { continue }
-        foreach ($entry in Get-ChildItem -LiteralPath "$folder/$sub" -Force) {
-            $name = $entry.Name
-            $label = if ($entry.PSIsContainer) { $name } else { $entry.BaseName }
-            if ($name -notlike "$tag-*" -and $label -notin $ids -and $label -notin $extraIds) { continue }
-            if ($sub -eq $raw -and $entry.PSIsContainer) {
-                if (Test-Path -LiteralPath "$($entry.FullName)/ready.key") {
-                    Write-Warning "Giữ riêng phiên dở $name. Bỏ qua phiên này."
-                    continue
-                }
-                $pin = "$raw/.frame-locks/$name"
-                if (Test-Path -LiteralPath "$folder/$pin") { $paths += "$relativeRoot/$pin" }
+$relativeRoot = Split-Path $root -Leaf
+foreach ($sub in $raw,"$ev/inputs","$ev/results") {
+    if (!(Test-Path "$root/$sub")) { continue }
+    foreach ($entry in Get-ChildItem -LiteralPath "$root/$sub" -Force) {
+        $name = $entry.Name
+        $label = if ($entry.PSIsContainer) { $name } else { $entry.BaseName }
+        if ($name -notlike "$tag-*" -and $label -notin $ids -and $label -notin $extraIds) { continue }
+        if ($sub -eq $raw -and $entry.PSIsContainer) {
+            if (Test-Path -LiteralPath "$($entry.FullName)/ready.key") {
+                Write-Warning "Giữ riêng phiên dở $name. Bỏ qua phiên này."
+                continue
             }
-            $paths += "$relativeRoot/$sub/$name"
+            $pin = "$raw/.frame-locks/$name"
+            if (Test-Path -LiteralPath "$root/$pin") { $paths += "$relativeRoot/$pin" }
         }
+        $paths += "$relativeRoot/$sub/$name"
     }
 }
 $paths += "$(Split-Path $root -Leaf)/build/$tag"
@@ -1200,7 +1159,6 @@ Xem `summary.csv` từng lượt và `groups.csv` nếu có. Chỉ công bố th
 
 | Dấu hiệu | Việc cần kiểm tra |
 |---|---|
-| `Unexpected branch` hoặc `UnboundLocalError` liên quan `capture` | Xem bảng §01. Dùng đúng runner và checkout cho replay. Không tiếp tục plan đã tạo bởi collector khác. |
 | `CONFIG_HASH`, `MANIFEST_HASH`, `B2_SNAPSHOT_HASH` | Kiểm revision đầy đủ, byte cấu hình, shader và manifest. Đọc hồ sơ cũ bằng revision tương thích. Không sửa hash. |
 | `STALE_EXE`, `AF_STALE_EXE`, `AF_SNAPSHOT_BUILD`, `FRAME_STAGE` | Kiểm đúng Release, đường runtime, EXE, DLL và shader nạp thật. Nếu phải build lại, thu lại các phiên phụ thuộc. |
 | `VSYNC_UNVERIFIED` hoặc `POWER_UNVERIFIED` | Kiểm bằng chứng theo đúng EXE, swap interval, nguồn và power plan. Không suy tốc độ từ profile. |
@@ -1219,6 +1177,6 @@ Xem `summary.csv` từng lượt và `groups.csv` nếu có. Chỉ công bố th
 
 [Thiết kế B2](../design/B2_design.md) · [Thiết kế B3](../design/B3_design.md) · [Giao thức B1](B1_performance_validation.md) · [Nhật ký kiểm chứng B1](B1_verification.md) · [Tổng hợp kết quả B0–B2](TONG_HOP_KET_QUA_DO_B0_B2.md)
 
-**Mốc đối chiếu trước khi tích hợp P1–P5.** GitHub `research/blackhole-b3-adaptive` tại `1a2d8a0`. Khi đo, ghi SHA của checkout thực tế có công cụ chọn lưới. Đối chiếu [entry point](https://github.com/quocthaile/black_hole/blob/1a2d8a085a658ee333fc332368373db517ae57db/benchmarks/run.py#L177-L237), [protocol B0/B1](https://github.com/quocthaile/black_hole/blob/1a2d8a085a658ee333fc332368373db517ae57db/benchmarks/b0_b1/protocol.json#L1-L18), [ngưỡng số học](https://github.com/quocthaile/black_hole/blob/1a2d8a085a658ee333fc332368373db517ae57db/src/blackhole-evaluation/configs/protocol.json#L1-L25), [chấm B2](https://github.com/quocthaile/black_hole/blob/1a2d8a085a658ee333fc332368373db517ae57db/src/blackhole-evaluation/core/b2.py#L297-L377), [timing precision](https://github.com/quocthaile/black_hole/blob/1a2d8a085a658ee333fc332368373db517ae57db/benchmarks/b2/precision/timing.py#L54-L132), [cấu hình A–F](https://github.com/quocthaile/black_hole/blob/1a2d8a085a658ee333fc332368373db517ae57db/src/blackhole-evaluation/configs/development.json#L1-L43), [hồi quy](https://github.com/quocthaile/black_hole/blob/1a2d8a085a658ee333fc332368373db517ae57db/src/blackhole-evaluation/core/development/evaluate.py#L139-L205), [các cặp](https://github.com/quocthaile/black_hole/blob/1a2d8a085a658ee333fc332368373db517ae57db/src/blackhole-evaluation/core/development/batch.py#L16-L26) và [quy tắc ghép khối](https://github.com/quocthaile/black_hole/blob/1a2d8a085a658ee333fc332368373db517ae57db/src/blackhole-evaluation/core/development/batch.py#L173-L279). Replay tương thích dùng [b3d9477](https://github.com/quocthaile/black_hole/blob/b3d9477f66f814ec41eb99fb92b66519b4475242/benchmarks/b1/evidence.py#L120-L134). Ghi đúng SHA thực đo nếu máy có bản khác.
+**Nguồn đối chiếu:** [runner](../../benchmarks/run.py), [protocol B0/B1](../../benchmarks/b0_b1/protocol.json), [ngưỡng số học](../../src/blackhole-evaluation/configs/protocol.json) và [cấu hình A–F](../../src/blackhole-evaluation/configs/development.json).
 
 **Phạm vi sử dụng.** Lịch chạy và các ngưỡng trong tài liệu là căn cứ kiểm tra. Chỉ ghi nhận kết quả thực nghiệm khi có hồ sơ của đúng phiên, thiết bị và bản dựng.

@@ -277,6 +277,11 @@ def evaluate_batch(args, batch, out, data):
                 reason="",
             )
             if kind == "af":
+                if batch.get("design") == provenance.AB_DESIGN:
+                    require(
+                        raw["config"] in ("A", "B") and raw["tolerance"] == "default",
+                        "AB_DIAGNOSTIC",
+                    )
                 info["scene"] = raw["scene"]
                 records.extend(af_batch.diagnostics(info, report_data["af"]))
                 accuracy.extend(af_batch.accuracy_rows(raw, info["report"], report_data["af"]))
@@ -418,7 +423,12 @@ def evaluate_batch(args, batch, out, data):
             row["status"] = "ĐẠT" if row["passed"] else "KHÔNG ĐẠT"
     if batch.get("blocks"):
         # Validate every block before publishing aggregate CSVs.
-        pairs = af_batch.pair_blocks(frame_runs, batch["blocks"])
+        design = batch.get("design")
+        if design == provenance.AB_DESIGN:
+            data["manifest"]["design"] = design
+            keys = {r["evidence_key"] for r in frame_runs}
+            require(set(evidence).issubset(keys), "AB_DIAGNOSTIC_BUILD")
+        pairs = af_batch.pair_blocks(frame_runs, batch["blocks"], design=design)
         data.update(af_pairs=pairs, speedups=af_batch.speedups(pairs))
     if accuracy:
         data["af_accuracy"] = accuracy
