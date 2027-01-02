@@ -1,10 +1,11 @@
-"""Measure paired FP32/Mixed fixed-step kernels on the verified MX230.
+"""Measure paired FP32/Mixed fixed-step kernels on the selected discrete GPU.
 
 Inputs: a passing precision session and a B2 lock from the same GPU/driver.
 Output: a fresh session with per-dispatch timestamps and paired summaries.
 Usage: python benchmarks/run.py precision-timing --help
 """
 import argparse
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 from statistics import median
@@ -114,8 +115,9 @@ def cli(argv):
     errors = capture.preflight_errors(meta.get("variants"))
     require(not errors, "PRECISION_PREFLIGHT: " + "; ".join(errors))
     require(meta["experiment"] == "b2-precision-preflight-v1" and meta["status"] == "PASS"
-            and meta["levels"] == capture.b2.LEVELS and "MX230" in meta["RENDERER"],
-            "PRECISION_PREFLIGHT")
+            and meta["levels"] == capture.b2.LEVELS and meta.get("RENDERER")
+            and meta["RENDERER"] == os.environ.get("BH_DGPU_RENDERER"),
+            "PRECISION_PREFLIGHT: verify selected dGPU and BH_DGPU_RENDERER")
     require(inventory(pre / "raw/precision") == meta["artifacts"], "PRECISION_PREFLIGHT_FILES")
     for file in (capture.SHADER, capture.b2.SPEC_FILE, RAYS, PROTOCOL):
         require(meta["inputs"][file.relative_to(ROOT).as_posix()] == digest(file),

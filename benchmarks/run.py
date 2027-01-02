@@ -193,7 +193,7 @@ def main():
             return trace_cli(sys.argv[1:])
     parser = argparse.ArgumentParser(description=__doc__, epilog=(
         "B2 precision preflight: precision-check --session PATH (no formal timing). "
-        "Paired MX230 kernel measurements: precision-timing --help. "
+        "Paired dGPU kernel measurements: precision-timing --help. "
         "Development: af --config A..F --mode trace|images --session PATH --build PATH; "
         "af-analyze --session PATH --analysis-id ID [--against PATH]. "
         "For manual A-F use frame-prepare --variant development --config A..F, including --scene path. "

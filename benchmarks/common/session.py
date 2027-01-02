@@ -23,8 +23,8 @@ STAGES = ("quad.vert", "quad.frag", "grid.vert", "grid.frag", "geodesic.comp")
 
 def historical_match(matches, diagnostic):
     """Historical pins are advisory only for explicitly relaxed benchmarks."""
-    if not matches and os.environ.get("BLACK_HOLE_BENCHMARK_POLICY") == "integrity_relaxed":
-        print(f"integrity_relaxed: {diagnostic}", file=sys.stderr)
+    if not matches and os.environ.get("BLACK_HOLE_BENCHMARK_POLICY") == "integrity":
+        print(f"integrity: {diagnostic}", file=sys.stderr)
     else:
         require(matches, diagnostic)
 

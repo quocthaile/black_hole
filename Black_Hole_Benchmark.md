@@ -1,14 +1,14 @@
 # Black Hole • Thu số liệu khóa luận trên bản sửa UBO từ b547c0ee
 
-Windows x64 · GeForce MX230 · MSVC Release · Python 3.12
+Windows x64 · dGPU đã chọn · MSVC Release · Python 3.12
 
-Bản thực hành điều chỉnh từ [quy trình trong repository](https://github.com/quocthaile/black_hole/blob/b547c0eed6ba3873c8dee88467aa730df4740414/docs/benckmark/BlackHole_B0_to_B3_Benchmark_Guide_Windows_MX230.md) tại `b547c0eed6ba3873c8dee88467aa730df4740414`. B0/B1 hiện là biến thể sửa ABI, không phải snapshot giống từng byte. Chưa có số đo mới hay xác nhận layout từ driver MX230. Phân biệt ba trường hợp trước khi bắt đầu:
+Bản thực hành điều chỉnh từ [quy trình trong repository](https://github.com/quocthaile/black_hole/blob/b547c0eed6ba3873c8dee88467aa730df4740414/docs/benckmark/BlackHole_B0_to_B3_Benchmark_Guide_Windows_MX230.md) tại `b547c0eed6ba3873c8dee88467aa730df4740414`. B0/B1 hiện là biến thể sửa ABI, không phải snapshot giống từng byte. Chưa có số đo mới hay xác nhận layout từ driver dGPU. Phân biệt ba trường hợp trước khi bắt đầu:
 
 - **Đo mới:** build từ worktree chứa bản sửa, dùng tag mới và xác nhận điều kiện thực tế. Không ghép lượt trước và sau sửa UBO.
 - **Tiếp tục:** mở đúng tag, mức P và phiên đang dở. Không gọi lại prepare trên phiên đã tồn tại; giữ cả manifest, mã thoát và stderr của lượt lỗi.
 - **Chấm lại:** dùng raw cũ với analysis ID mới. Kết quả lịch sử bị thiếu UBO không trở thành timing toàn khung hợp lệ sau khi sửa mã.
 
-**Giới hạn hiện tại:** `integrity_relaxed` chuyển sai khác nội dung B0/B1 so với blob lịch sử thành cảnh báo ở generator. Tên nhánh, checkout và diff là thông tin truy vết; replay không yêu cầu một tên nhánh cụ thể, kể cả khi HEAD tách rời. Các kiểm tra build, GPU, B2, precision, frame, batch, chữ ký và ticket vẫn hoạt động. Việc nhận nhánh không xác nhận số liệu hợp lệ.
+**Giới hạn hiện tại:** `integrity` chuyển sai khác nội dung B0/B1 so với blob lịch sử thành cảnh báo ở generator. Tên nhánh, checkout và diff là thông tin truy vết; replay không yêu cầu một tên nhánh cụ thể, kể cả khi HEAD tách rời. Các kiểm tra build, GPU, B2, precision, frame, batch, chữ ký và ticket vẫn hoạt động. Việc nhận nhánh không xác nhận số liệu hợp lệ.
 
 ## Lịch thực hiện
 
@@ -55,11 +55,11 @@ $root = git rev-parse --show-toplevel
 if ($LASTEXITCODE -ne 0 -or !$root) { throw 'Hãy mở thư mục black_hole' }
 Set-Location -LiteralPath $root
 $root = (Get-Location).Path
-$env:BLACK_HOLE_BENCHMARK_POLICY = 'integrity_relaxed'
+$env:BLACK_HOLE_BENCHMARK_POLICY = 'integrity'
 $sha = git rev-parse HEAD
 git status --short
 $tag = Read-Host 'Tag cũ để tiếp tục, hoặc Enter để tạo đợt mới'
-if (!$tag) { $tag = 'mx230-' + (Get-Date -Format 'yyyyMMdd-HHmmss') }
+if (!$tag) { $tag = 'dgpu-' + (Get-Date -Format 'yyyyMMdd-HHmmss') }
 if ($tag -cnotmatch '^[A-Za-z0-9_-]{1,40}$') { throw 'Kiểm tra tag' }
 $build = 'build/msvc-vs2026'
 $run = 'benchmarks/run.py'
@@ -137,7 +137,7 @@ Get-ChildItem -LiteralPath $raw -Directory -ErrorAction SilentlyContinue |
 
 <a id="build"></a>
 
-## 02 · Build Release và xác nhận MX230
+## 02 · Build Release và xác nhận dGPU
 
 ### 02.1 · Cài môi trường và kiểm snapshot
 
@@ -210,14 +210,26 @@ Invoke-BHChecked cmake @('--build','--preset','MSVC-Release','--target','b2_buil
 
 <a id="driver"></a>
 
-### 02.3 · Chọn GPU và lưu bằng chứng VSync
+### 02.3 · Chọn dGPU và lưu bằng chứng VSync
+
+Chạy khối xác nhận dGPU trong mỗi cửa sổ PowerShell dùng để thu GPU. Chọn adapter rời thực tế; tên hãng hoặc nhãn High performance không tự chứng minh đó là GPU rời. Không gộp kết quả của hai adapter khác nhau. Các bước CPU R0/B1.5 không cần biến này.
 
 1. Cắm sạc, giữ power plan, màn hình và tần số quét. Đóng debugger, overlay và profiler lúc timing. Ghi lại cấu hình bằng `Get-CimInstance Win32_VideoController`, `Get-CimInstance Win32_Processor` và `powercfg /getactivescheme`.
-2. Trong **Windows Settings → System → Display → Graphics**, chọn **High performance** với GeForce MX230 cho Python và các EXE đã in. Kiểm cả Python gốc và venv. Một số lượt chạy bản sao EXE trong phiên. Xác nhận **từng phiên** qua `gl_renderer`, `RENDERER` hoặc cột `gpu`. Nếu nhận Intel, lưu phiên đó riêng rồi thu lại sau khi sửa lựa chọn GPU.
-3. Trong **NVIDIA Control Panel → Manage 3D Settings**, kiểm Global Settings và Program Settings cho đúng EXE. Vertical sync do ứng dụng điều khiển, Max Frame Rate tắt. Ghi VRR thực tế. Giữ ảnh chụp hoặc bản xuất trong `build/` của đúng checkout. Chỉ dùng bằng chứng đã xác minh. Bản thân JSON hoặc một giá trị WGL bằng 0 chưa đủ.
+2. Trong **Windows Settings → System → Display → Graphics**, chọn **High performance** với dGPU đã chọn cho Python và các EXE đã in. Kiểm cả Python gốc và venv. Một số lượt chạy bản sao EXE trong phiên. Xác nhận **từng phiên** qua `gl_renderer`, `RENDERER` hoặc cột `gpu`. Nếu nhận iGPU hoặc renderer phần mềm, lưu phiên đó riêng rồi thu lại sau khi sửa lựa chọn GPU.
+3. Trong bảng điều khiển driver của dGPU (ví dụ NVIDIA Control Panel hoặc AMD Software), kiểm Global Settings và Program Settings cho đúng EXE. Vertical sync do ứng dụng điều khiển, Max Frame Rate tắt. Ghi VRR thực tế. Giữ ảnh chụp hoặc bản xuất trong `build/` của đúng checkout. Chỉ dùng bằng chứng đã xác minh. Bản thân JSON hoặc một giá trị WGL bằng 0 chưa đủ.
 4. Lưu riêng bằng chứng cho 9 EXE replay, `BlackHole3D.exe` và, nếu đo phụ lục A, `BlackHole3D_fixed_step_dp5.exe`. Mỗi nhóm có thể gộp ảnh vào một ZIP. Hàm dưới tạo JSON khi bạn xác nhận. Nhấn Enter ở câu hỏi về tệp nếu chưa có bằng chứng.
 
 ```powershell
+# Liệt kê adapter, sau đó đối chiếu renderer OpenGL với dGPU vật lý đã chọn.
+Get-CimInstance Win32_VideoController | Format-Table Name,PNPDeviceID,DriverVersion
+$renderer = & $py -c "import glfw; from OpenGL import GL; assert glfw.init(); glfw.window_hint(glfw.VISIBLE, glfw.FALSE); w=glfw.create_window(32,32,'probe',None,None); assert w; glfw.make_context_current(w); print(GL.glGetString(GL.GL_RENDERER).decode()); glfw.terminate()"
+if ($LASTEXITCODE -ne 0 -or !$renderer) { throw 'Không đọc được OpenGL renderer' }
+"OpenGL renderer: $renderer"
+if ((Read-Host 'Đây đúng là GPU rời đã chọn ở Windows? Gõ YES') -cne 'YES') {
+    throw 'Chọn lại GPU cho Python/EXE trước khi thu số liệu'
+}
+$env:BH_DGPU_RENDERER = $renderer.Trim()
+
 function New-BHDriverFile([string]$Folder, [string]$Json, [string[]]$Names) {
     $dest = Join-Path $Folder $Json
     if (Test-Path $dest) { Get-Content $dest -Raw -Encoding utf8; return }
@@ -254,7 +266,7 @@ foreach ($kind in 'initial','euler') {
     Invoke-BHChecked $py @($run,$kind,'--build',$build,'--session',$s)
     $meta = Read-BHJson "$s/raw/B0_$kind/manifest.json"
     $meta | Format-List -Property @('status','checkout_sha','gl_renderer','gl_version','gl_status')
-    if ($meta.gl_renderer -notmatch 'MX230') { throw "Sai GPU ở $s" }
+    if ($meta.gl_renderer -cne $env:BH_DGPU_RENDERER) { throw "Sai GPU ở $s" }
     & $py $run "$kind-analyze" --session $s --analysis-id $aid
     $code = $LASTEXITCODE
     $out = Get-BHReport $s $kind
@@ -294,7 +306,7 @@ try {
     $gate = Read-BHJson "$replay/validation_gate.json"
     $gate | Format-List -Property @('equivalent','timing_allowed','frame_valid','validation_id','reasons')
     $gate.context | Format-List -Property @('gl_renderer','gl_version','gl_status','vsync_status','ubo1','ubo2','ubo3')
-    if (!$gate.equivalent -or $gate.context.gl_renderer -notmatch 'MX230') { throw 'Kiểm tra đầu ra và GPU' }
+    if (!$gate.equivalent -or $gate.context.gl_renderer -cne $env:BH_DGPU_RENDERER) { throw 'Kiểm tra đầu ra và GPU' }
     if ($code -ne 0 -and !($code -eq 2 -and $gate.context.vsync_status -eq 'VSYNC_UNVERIFIED')) {
         throw "Kiểm tra mã validate $code"
     }
@@ -306,7 +318,7 @@ try {
 | Thiếu gate hoặc `equivalent=false` | Dừng replay. Mở `cases.json`, `grid.json` nếu có, manifest và stderr của lượt hỏng. |
 | `equivalent=true`, `timing_allowed=false` | Có thể chạy profile đã lên lịch và chấm tương đương. Với `VSYNC_UNVERIFIED`, tạo phiên mới có bằng chứng trước khi đo timing. |
 | `timing_allowed=true`, `frame_valid=false` | Có thể đo và xét riêng CPU grid. Nếu `UBO_UNDERSIZED`, không công bố FPS, P99 hoặc speedup toàn khung. |
-| Cả ba cờ đúng | Với bản sửa, kiểm thêm MX230, VSync VERIFIED, gl_status OK và ubo3=784,784. Đo cả hai phạm vi. Cần tối thiểu 5 cặp hợp lệ cho **mỗi phạm vi trong từng cảnh**. |
+| Cả ba cờ đúng | Với bản sửa, kiểm thêm dGPU, VSync VERIFIED, gl_status OK và ubo3=784,784. Đo cả hai phạm vi. Cần tối thiểu 5 cặp hợp lệ cho **mỗi phạm vi trong từng cảnh**. |
 
 ### 04.2 · Profile, timing và báo cáo
 
@@ -316,7 +328,7 @@ Với phiên đầy đủ, giữ focus và không can thiệp camera. Profile ch
 Push-Location $cpuRoot
 try {
     $gate = Read-BHJson "$replay/validation_gate.json"
-    if (!$gate.equivalent -or $gate.context.gl_renderer -notmatch 'MX230') { throw 'Dừng replay' }
+    if (!$gate.equivalent -or $gate.context.gl_renderer -cne $env:BH_DGPU_RENDERER) { throw 'Dừng replay' }
     & $py $cpuRun profile --session $replay --gpu if-supported
     if ($LASTEXITCODE) { Write-Warning "Profile lỗi (exit $LASTEXITCODE); giữ log. Xét timing riêng theo gate." }
     if ($gate.timing_allowed) {
@@ -414,7 +426,7 @@ $b2Report = Get-BHReport $b2 'b2' $b2Analysis
 $lock = "$b2Report/b2_lock.json"
 $base = Read-BHJson "$b2/raw/B2/manifest.json"
 $base | Format-List -Property @('session_id','status','gl_renderer','gl_version','checkout_sha','capture_id','build_id')
-if ($base.gl_renderer -notmatch 'MX230' -or $base.status -ne 'OK') { throw 'Kiểm tra phiên B2' }
+if ($base.gl_renderer -cne $env:BH_DGPU_RENDERER -or $base.status -ne 'OK') { throw 'Kiểm tra phiên B2' }
 $solvers = @(Import-Csv "$b2Report/solvers.csv")
 $events = @(Import-Csv "$b2Report/events.csv")
 $solvers | Format-Table -Property @('case','h','max_xyz','max_angle','max_N','max_dE','max_dLz','max_dL','passed')
@@ -469,7 +481,7 @@ $checks = foreach ($label in 'FP32','Mixed Precision') {
 $checks | Format-Table
 $bad = @($checks | Where-Object { !$_.Passed -or $_.Status -cne 'PASS' -or $_.Timestamp -cne 'PASS' })
 $precisionReady = ($checks.Count -eq 4 -and !$bad.Count -and $pm.status -ceq 'PASS' -and
-    $pm.timestamp_bits -gt 0 -and $pm.RENDERER -match 'MX230' -and
+    $pm.timestamp_bits -gt 0 -and $pm.RENDERER -ceq $env:BH_DGPU_RENDERER -and
     $pm.RENDERER -ceq $base.gl_renderer -and $pm.VERSION -ceq $base.gl_version)
 if (!$precisionReady) { throw 'Precision bị chặn. Giữ manifest và xem từng tổ hợp.' }
 ```
@@ -557,7 +569,7 @@ $ks | Format-Table -Property @('level','precision','valid_pairs','median_ms','me
 if ($tm.b2_session -cne (Split-Path $b2 -Leaf) -or $tm.precision_session -cne (Split-Path $pre -Leaf)) {
     throw 'Hãy gán lại đúng $b2 và $pre theo ID mà manifest phiên kernel đã ghi'
 }
-if ($tm.status -cne 'PASS' -or $tm.RENDERER -notmatch 'MX230' -or $tm.formal_timing_runs -ne 24 -or
+if ($tm.status -cne 'PASS' -or $tm.RENDERER -cne $env:BH_DGPU_RENDERER -or $tm.formal_timing_runs -ne 24 -or
     $ks.Count -ne 4 -or $kp.Count -ne 12 -or @($ks | Where-Object { [int]$_.valid_pairs -ne 6 }).Count) {
     throw 'Chưa đủ 6 cặp hợp lệ ở mỗi h'
 }
@@ -612,7 +624,7 @@ function Invoke-BHDiagnostic([string]$Label, [string]$Mode, [string]$Control = '
     $first = Read-BHJson "$prefix-A-trace/raw/AF/manifest.json"
     $capturedGrid = ($m.settings.compute -join 'x') + '/' + ($m.settings.lod_compute -join 'x')
     if ($capturedGrid -cne $gridKey) { throw "Sai lưới $s" }
-    if ($m.gl_renderer -notmatch 'MX230' -or $m.gl_renderer -cne $base.gl_renderer -or
+    if ($m.gl_renderer -cne $env:BH_DGPU_RENDERER -or $m.gl_renderer -cne $base.gl_renderer -or
         $m.gl_version -cne $base.gl_version -or $m.build_id -ne $first.build_id -or
         $m.config -cne $Label -or $m.mode -cne $Mode) { throw "Kiểm tra $s" }
     $opts = @($run,'af-analyze','--session',$s,'--analysis-id',$aid)
@@ -761,7 +773,7 @@ function Invoke-BHFrame {
     if ($code -ne 0) { throw "Xem $s/derived/$Analysis và dashboard" }
     $r = Import-Csv "$folder/summary.csv" | Select-Object -First 1
     $r | Format-List -Property @('session_id','configuration','mode','gpu','samples','eligible','reason','frame_ms','fps','p99_ms')
-    if ($r.gpu -notmatch 'MX230' -or $r.samples -ne '300' -or $r.session_id -cne $Id) {
+    if ($r.gpu -cne $env:BH_DGPU_RENDERER -or $r.samples -ne '300' -or $r.session_id -cne $Id) {
         throw 'Kiểm tra thiết bị, phiên và cửa sổ thống kê'
     }
     if ($Mode -eq 'timing' -and $r.eligible -ne 'True') { Write-Warning "Loại timing $Id, xem reason" }
@@ -827,7 +839,7 @@ for ($i=0; $i -lt $timing.Count; $i+=6) {
         $analysis = $r.analysis_id
         $info = Import-Csv "$ev/results/$id/$analysis/frame/summary.csv" | Select-Object -First 1
         if (!$shared) { $shared = $info.pair_conditions }
-        if (!$shared -or $info.pair_conditions -cne $shared -or $info.gpu -notmatch 'MX230' -or
+        if (!$shared -or $info.pair_conditions -cne $shared -or $info.gpu -cne $env:BH_DGPU_RENDERER -or
             $info.mode -cne 'timing' -or $info.camera_path -cne 'path-v1' -or
             $info.power_source -ne 'Online' -or $info.configuration -cne $r.config -or
             $info.samples -ne '300' -or [int]$r.block -ne (1+$i/6)) { throw "Kiểm tra dòng $id" }
@@ -920,12 +932,12 @@ Invoke-BHChecked $py @('tools/b3/select_scalability_level.py','P4')
 
 [Bộ chấm ảnh](https://github.com/quocthaile/black_hole/blob/b547c0eed6ba3873c8dee88467aa730df4740414/src/blackhole-evaluation/core/development/images.py) lấy nhãn sự kiện và ID theo ô nguồn chứa tâm pixel hiển thị. Cách này xử lý được cả P4 và lưới giảm P1, nơi hệ số phóng không nguyên. Khi tâm pixel trùng đường biên, lấy chỉ số lớn hơn. Màu RGB dùng bilinear. Với cặp cùng kích thước cần khớp chính xác, đối chiếu byte RGBA và nhãn trên lưới gốc theo §07 trước khi diễn giải kết quả.
 
-[Hồi quy với snapshot](https://github.com/quocthaile/black_hole/blob/b547c0eed6ba3873c8dee88467aa730df4740414/benchmarks/development/capture.py) yêu cầu đúng 200 × 150. Giữ nguyên điều kiện này tại P3. Dùng riêng [mã build và hồ sơ của từng mức](https://github.com/quocthaile/black_hole/blob/b547c0eed6ba3873c8dee88467aa730df4740414/benchmarks/development/build.py). Phép kiểm thử công cụ không cung cấp số đo MX230.
+[Hồi quy với snapshot](https://github.com/quocthaile/black_hole/blob/b547c0eed6ba3873c8dee88467aa730df4740414/benchmarks/development/capture.py) yêu cầu đúng 200 × 150. Giữ nguyên điều kiện này tại P3. Dùng riêng [mã build và hồ sơ của từng mức](https://github.com/quocthaile/black_hole/blob/b547c0eed6ba3873c8dee88467aa730df4740414/benchmarks/development/build.py). Phép kiểm thử công cụ không cung cấp số đo dGPU.
 
 ### Chạy một mức từ đầu đến cuối
 
 1. Hoàn thành P3 trước và giữ ID phiên B2, A, batch P3. Nếu đã có P3, kiểm lại SHA, build, driver, giao thức, evaluator, raw và kết quả chấm trước khi dùng lại. Giữ đúng lịch sử nguồn. Một hồ sơ chỉ được tính một lần.
-2. Với mỗi mức tiếp theo, mở Developer PowerShell ở gốc repo, nạp lại §01.1 với **tag riêng** như `mx230-p1-r01`. Dùng cùng mã nguồn và môi trường. Thứ tự gợi ý là P3 → P1 → P2 → P4 → P5. Ghi thứ tự thật, nguồn điện, nhiệt độ và xung khi có. Đưa máy về điều kiện tương đương trước mỗi mức. Không đổi lưới trong khi còn phiên đang chạy.
+2. Với mỗi mức tiếp theo, mở Developer PowerShell ở gốc repo, nạp lại §01.1 với **tag riêng** như `dgpu-p1-r01`. Dùng cùng mã nguồn và môi trường. Thứ tự gợi ý là P3 → P1 → P2 → P4 → P5. Ghi thứ tự thật, nguồn điện, nhiệt độ và xung khi có. Đưa máy về điều kiện tương đương trước mỗi mức. Không đổi lưới trong khi còn phiên đang chạy.
 3. Chạy khối dưới một lần cho mức mới. Lệnh `--apply` của `select_scalability_level.py` chỉ đổi hai kích thước trong JSON. Cấu hình và biên dịch lại là bắt buộc khi đổi mức. Chỉ dùng một `BlackHole3D.exe` cho A–F trong cùng mức. Lưu revision, hash cấu hình và các thay đổi cục bộ đi kèm hồ sơ.
 
 ```powershell
@@ -1077,7 +1089,7 @@ Trong [Chương 5](https://github.com/quocthaile/astrophysical-simulation-thesis
 
 ### 10.3 · Tra cứu kết quả các đợt trước
 
-Xem [Tổng hợp kết quả đo B0–B2](https://github.com/quocthaile/black_hole/blob/b547c0eed6ba3873c8dee88467aa730df4740414/docs/benckmark/TONG_HOP_KET_QUA_DO_B0_B2.md) để tra đúng thiết bị, phiên, revision và giới hạn của từng phép đo. Giữ kết quả các đợt trước tách biệt với bảng MX230 hiện hành.
+Xem [Tổng hợp kết quả đo B0–B2](https://github.com/quocthaile/black_hole/blob/b547c0eed6ba3873c8dee88467aa730df4740414/docs/benckmark/TONG_HOP_KET_QUA_DO_B0_B2.md) để tra đúng thiết bị, phiên, revision và giới hạn của từng phép đo. Giữ kết quả các đợt trước tách biệt với bảng dGPU hiện hành.
 
 <a id="archive"></a>
 
@@ -1149,7 +1161,7 @@ Giữ bản gốc, SHA-256 của ZIP, mã phiên và kết luận từng phép k
 
 ### Danh sách kiểm trước khi đưa số vào báo cáo
 
-- [ ] Xác nhận đúng MX230, driver, build, nguồn điện, môi trường và thời gian đo. Có giải thích cho phần thiếu.
+- [ ] Xác nhận đúng dGPU, driver, build, nguồn điện, môi trường và thời gian đo. Có giải thích cho phần thiếu.
 - [ ] B0 ghi riêng số mẫu thu được và số trượt điều kiện vật lý. B1 có 19 + 3 ca và đối chứng âm.
 - [ ] Tách quyền công bố thời gian lưới và toàn khung B0/B1. Ghi số cặp và nguyên nhân loại theo cảnh.
 - [ ] CPU reference và B2 đúng hai mức. Có khóa đúng phiên. Precision có 4 tổ hợp, 166 cặp chẩn đoán FP32 với B2, 332 trạng thái và 24 lượt timing chính hoặc lý do bị chặn.

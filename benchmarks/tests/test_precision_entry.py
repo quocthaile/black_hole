@@ -93,12 +93,12 @@ class PrecisionEntry(unittest.TestCase):
         meta = dict(variants=self.variants, levels=capture.b2.LEVELS, artifacts={},
                     inputs={p.relative_to(capture.ROOT).as_posix(): digest(p) for p in
                             (capture.SHADER, capture.b2.SPEC_FILE, capture.RAYS, capture.PROTOCOL)},
-                    experiment="b2-precision-preflight-v1", status="PASS", RENDERER="MX230",
+                    experiment="b2-precision-preflight-v1", status="PASS", RENDERER="Test discrete GPU",
                     VERSION="test")
         path = self.b2 / "raw/B2/manifest.json"
         path.parent.mkdir(parents=True)
         write_json(path, dict(capture_id="id", build_id="build", status="OK",
-                              gl_renderer="MX230", gl_version="test"))
+                              gl_renderer="Test discrete GPU", gl_version="test"))
         index = self.b2 / "index.json"
         write_json(index, dict(manifest_sha256=digest(path)))
         lock = dict(capture_id="id", build_id="build", index_sha256=digest(index),
@@ -112,7 +112,7 @@ class PrecisionEntry(unittest.TestCase):
                 changed["RENDERER"] = "other"
             write_json(self.pre / "manifest.json", changed)
             write_json(self.root / "lock.json", dict(lock, capture_id="bad") if case == "lock" else lock)
-            with self.subTest(case=case), patch.object(timing.glfw, "init", return_value=False) as gl, \
+            with self.subTest(case=case), patch.dict("os.environ", BH_DGPU_RENDERER="Test discrete GPU"), patch.object(timing.glfw, "init", return_value=False) as gl, \
                     patch.object(timing.glfw, "terminate"), self.assertRaisesRegex(ValueError, reason):
                 timing.cli(self.argv)
             self.assertEqual(gl.called, case == "valid")
